@@ -39,6 +39,21 @@ interface Row {
 const SEARCH_DEBOUNCE_MS = 250;
 const ALL_PROJECTS = "*";
 
+function sessionKey(session: { provider: string; sessionId: string }): string {
+  return `${session.provider}:${session.sessionId}`;
+}
+
+function toolLabel(tool: string): string {
+  if (tool === "codex") return "Codex";
+  if (tool === "cursor") return "Cursor";
+  if (tool === "claude") return "Claude";
+  return tool;
+}
+
+function canResume(session: ConversationSummary): boolean {
+  return session.resumeSupported !== false && session.resumable;
+}
+
 function shortPath(cwd: string | null): string {
   if (!cwd) return "";
   const parts = cwd.split(/[\\/]/).filter(Boolean);
@@ -61,8 +76,9 @@ function useRelativeTime(locale: string) {
 }
 
 /**
- * Browse, search and resume past Claude Code conversations. Lists come from the
+ * Browse, search and resume past agent conversations. Lists come from the
  * main process (head-only scan, cached); search and previews are read on demand.
+ * Claude can reopen in a pane. Codex and Cursor can be read here.
  */
 export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
   const { t, locale } = useLocale();
@@ -165,12 +181,12 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
       setSelectedId(null);
       return;
     }
-    if (!selectedId || !rows.some((r) => r.summary.sessionId === selectedId)) {
-      setSelectedId(rows[0]!.summary.sessionId);
+    if (!selectedId || !rows.some((r) => sessionKey(r.summary) === selectedId)) {
+      setSelectedId(sessionKey(rows[0]!.summary));
     }
   }, [rows, selectedId]);
 
-  const selected = rows.find((r) => r.summary.sessionId === selectedId)?.summary ?? null;
+  const selected = rows.find((r) => sessionKey(r.summary) === selectedId)?.summary ?? null;
 
   // Load the preview for the selected session.
   useEffect(() => {
@@ -190,8 +206,11 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
             // Fill in the message count the list scan does not compute.
             const full = r.detail.summary;
             setSessions((prev) =>
-              prev?.map((s) => (s.sessionId === full.sessionId ? { ...s, messageCount: full.messageCount } : s)) ??
-              prev,
+              prev?.map((s) =>
+                s.provider === full.provider && s.sessionId === full.sessionId
+                  ? { ...s, messageCount: full.messageCount }
+                  : s,
+              ) ?? prev,
             );
           }
         })
@@ -205,12 +224,13 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
   }, [open, selected?.provider, selected?.sessionId, selected?.updatedAt]);
 
   useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-session-id="${selectedId}"]`);
+    const esc = selectedId && typeof CSS !== "undefined" && CSS.escape ? CSS.escape(selectedId) : selectedId;
+    const el = esc ? listRef.current?.querySelector<HTMLElement>(`[data-session-id="${esc}"]`) : null;
     el?.scrollIntoView({ block: "nearest" });
   }, [selectedId]);
 
   const resume = async (session: ConversationSummary) => {
-    if (resuming || !session.resumable) return;
+    if (resuming || !canResume(session)) return;
     setResuming(true);
     setNotice(null);
     try {
@@ -234,22 +254,23 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
     // Row buttons take list navigation; other buttons / the select keep their own keys.
     if (target.tagName === "SELECT") return;
     if (target.tagName === "BUTTON" && !target.dataset.sessionId) return;
-    const idx = rows.findIndex((r) => r.summary.sessionId === selectedId);
+    const idx = rows.findIndex((r) => sessionKey(r.summary) === selectedId);
     if (e.key === "ArrowDown") {
       e.preventDefault();
       const next = rows[Math.min(rows.length - 1, idx + 1)];
-      if (next) setSelectedId(next.summary.sessionId);
+      if (next) setSelectedId(sessionKey(next.summary));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       const prev = rows[Math.max(0, idx - 1)];
-      if (prev) setSelectedId(prev.summary.sessionId);
+      if (prev) setSelectedId(sessionKey(prev.summary));
     } else if (e.key === "Enter" && selected) {
       e.preventDefault();
       if (rowsCurrent) void resume(selected);
     }
   };
 
-  const shown = detail && selected && detail.summary.sessionId === selected.sessionId ? detail : null;
+  const shown =
+    detail && selected && sessionKey(detail.summary) === sessionKey(selected) ? detail : null;
   const shownSummary = shown?.summary ?? selected;
 
   return (
@@ -336,9 +357,9 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
               <>
                 {rows.map((row) => {
                   const s = row.summary;
-                  const active = s.sessionId === selectedId;
+                  const active = sessionKey(s) === selectedId;
                   return (
-                    <div key={`${s.provider}:${s.sessionId}`}>
+                    <div key={sessionKey(s)}>
                       {row.header && (
                         <div
                           className="sticky top-0 z-[1] truncate border-b border-chrome-border-subtle bg-chrome-surface px-3 py-1 text-[10.5px] font-medium text-chrome-text-muted"
@@ -349,8 +370,8 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
                       )}
                       <button
                         type="button"
-                        data-session-id={s.sessionId}
-                        onClick={() => setSelectedId(s.sessionId)}
+                        data-session-id={sessionKey(s)}
+                        onClick={() => setSelectedId(sessionKey(s))}
                         onDoubleClick={() => void resume(s)}
                         className={`block w-full cursor-pointer border-b border-chrome-border-subtle px-3 py-2 text-left last:border-b-0 ${
                           active ? "bg-chrome-hover-strong" : "hover:bg-chrome-hover"
@@ -363,6 +384,7 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
                           <div className="mt-0.5 line-clamp-2 text-[11px] text-chrome-text-muted">{row.snippet}</div>
                         )}
                         <div className="mt-0.5 flex min-w-0 gap-2 text-[10.5px] text-chrome-text-dim">
+                          <span className="shrink-0">{toolLabel(s.tool)}</span>
                           <span className="shrink-0">{relTime(s.updatedAt)}</span>
                           {(project !== null || trimmed) && s.cwd && (
                             <span className="truncate" title={s.cwd}>
@@ -431,8 +453,14 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
                     type="button"
                     variant="chromeSolid"
                     size="sm"
-                    disabled={!shownSummary.resumable || resuming}
-                    title={shownSummary.resumable ? t("conversations.resumeTitle") : t("conversations.notResumable")}
+                    disabled={!canResume(shownSummary) || resuming}
+                    title={
+                      canResume(shownSummary)
+                        ? t("conversations.resumeTitle")
+                        : shownSummary.resumeSupported === false
+                          ? t("conversations.resumeUnsupported")
+                          : t("conversations.notResumable")
+                    }
                     onClick={() => void resume(shownSummary)}
                     className="shrink-0 text-[12px]"
                   >
@@ -444,9 +472,11 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
                     {t("conversations.resume")}
                   </Button>
                 </div>
-                {!shownSummary.resumable && (
+                {!canResume(shownSummary) && (
                   <p className="border-b border-chrome-border-subtle px-3 py-1.5 text-[11px] text-chrome-text-muted">
-                    {t("conversations.notResumable")}
+                    {shownSummary.resumeSupported === false
+                      ? t("conversations.resumeUnsupported")
+                      : t("conversations.notResumable")}
                   </p>
                 )}
                 <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 py-2.5">
@@ -469,7 +499,7 @@ export function ConversationHistoryDialog({ open, onClose, onResume }: Props) {
                           }`}
                         >
                           <div className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-chrome-text-dim">
-                            {m.role === "user" ? t("conversations.roleUser") : t("conversations.roleAssistant")}
+                            {m.role === "user" ? t("conversations.roleUser") : toolLabel(shownSummary.tool)}
                           </div>
                           <div className="whitespace-pre-wrap break-words text-[12px] leading-relaxed text-chrome-text">
                             {m.text}

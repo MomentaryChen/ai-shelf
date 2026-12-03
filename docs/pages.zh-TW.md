@@ -338,7 +338,8 @@ Quick scan 會先回傳基本資料，再在背景 enrich。例：**Cursor** 可
 常見能力：
 
 - 日彙總與供應商拆分（Claude、Codex、Cursor、Gemini、Copilot，視憑證而定；OpenCode、Crush、Goose 直接讀取本機工作階段資料，不需金鑰；Aider 沒有可讀取的用量紀錄，顯示為不提供）
-- 每週預算目標；依工具與 Profile 歸因花費
+- 每週預算目標；依工具歸因花費
+- Profile 群組可以打開這一週：哪個儲存庫、跑了什麼、本機 transcript 估得出的花費。供應商合計仍在這個成本頁
 - 憑證在可用時以 OS `safeStorage` 保存；部分供應商需在 App 內設定 API 金鑰或帳號 cookie
 
 從標題列開啟 **Inventory → 成本**，或用命令面板跳轉。

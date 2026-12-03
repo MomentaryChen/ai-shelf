@@ -120,6 +120,7 @@ interface SidebarProps {
   onCreateGroup?: () => void;
   onRenameGroup?: (groupId: string) => void;
   onDeleteGroup?: (groupId: string) => void;
+  onOpenWeekSheet?: (groupId: string) => void;
   onCreateProfile?: (groupId: string) => void;
   onProfileSelect?: (profileId: string) => void;
   onProfileReorder?: (dragProfileId: string, dropProfileId: string) => void;
@@ -169,6 +170,7 @@ export function Sidebar({
   onCreateGroup,
   onRenameGroup,
   onDeleteGroup,
+  onOpenWeekSheet,
   onCreateProfile,
   onProfileSelect,
   onProfileReorder,
@@ -307,6 +309,7 @@ export function Sidebar({
             onCreateGroup={onCreateGroup}
             onRenameGroup={onRenameGroup}
             onDeleteGroup={onDeleteGroup}
+            onOpenWeekSheet={onOpenWeekSheet}
           />
         </div>
         {draggingProfileId && onProfileMoveToGroup && !collapsed && groups.length > 1 && (

@@ -147,9 +147,9 @@ Ignored while typing in inputs (e.g. profile rename). Every app shortcut (these,
 | **Ctrl+Shift+W**    | Close focused pane (plain **Ctrl+W** also closes outside the terminal; inside the terminal **Ctrl+W** is passed to the shell) |
 | **Ctrl+\\**         | Split right (horizontal)                                                                                                      |
 | **Ctrl+Shift+\\**   | Split down (vertical)                                                                                                         |
-| **Ctrl+Shift+J**    | Jump to the next terminal that is waiting for input                                                                          |
+| **Ctrl+Shift+J**    | Jump to the next terminal that is waiting for input                                                                           |
 | **Ctrl+Shift+T**    | Reopen the last closed pane                                                                                                   |
-| **Alt+Shift+1–4**   | Layout preset: columns, rows, grid, main + side                                                                              |
+| **Alt+Shift+1–4**   | Layout preset: columns, rows, grid, main + side                                                                               |
 
 ---
 
@@ -375,7 +375,8 @@ The **Re-check All** button at the top re-runs the version scan for all tools wi
 Typical capabilities:
 
 - Daily rollups and provider breakdowns (Claude, Codex, Cursor, Gemini, Copilot where credentials allow; OpenCode, Crush and Goose read from their local session data with no key; Aider is shown as not available because it keeps no readable usage history)
-- Weekly budget targets and attribution by tool and profile
+- Weekly budget targets and attribution by tool
+- A profile group can open this calendar week: which repository, what ran, and the cost a local transcript can price. Supplier totals stay on this page
 - Credentials stored via OS `safeStorage` when available; some providers need API keys or account cookies configured in-app
 
 Open **Inventory → Costs** from the header, or jump via the command palette.

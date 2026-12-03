@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronsUpDown, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarRange, Check, ChevronsUpDown, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +41,7 @@ interface WorkspaceSwitcherProps {
   onCreateGroup?: () => void;
   onRenameGroup?: (groupId: string) => void;
   onDeleteGroup?: (groupId: string) => void;
+  onOpenWeekSheet?: (groupId: string) => void;
 }
 
 function initialOf(name: string): string {
@@ -80,6 +81,7 @@ export function WorkspaceSwitcher({
   onCreateGroup,
   onRenameGroup,
   onDeleteGroup,
+  onOpenWeekSheet,
 }: WorkspaceSwitcherProps) {
   const { t } = useLocale();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -255,6 +257,13 @@ export function WorkspaceSwitcher({
         </DropdownMenuItem>
         {current && (
           <>
+            <DropdownMenuItem
+              onSelect={() => onOpenWeekSheet?.(current.id)}
+              className="gap-2 text-[12.5px] focus:bg-chrome-hover focus:text-chrome-text"
+            >
+              <CalendarRange aria-hidden className="h-3.5 w-3.5" />
+              {t("weekSheet.open")}
+            </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => onRenameGroup?.(current.id)}
               className="gap-2 text-[12.5px] focus:bg-chrome-hover focus:text-chrome-text"

@@ -400,6 +400,7 @@ contextBridge.exposeInMainWorld("api", {
   conversationsList: (opts) => ipcRenderer.invoke("conversations-list", opts),
   conversationsRead: (provider, sessionId) => ipcRenderer.invoke("conversations-read", provider, sessionId),
   conversationsSearch: (query) => ipcRenderer.invoke("conversations-search", query),
+  weekSheetGet: (groupId) => ipcRenderer.invoke("week-sheet-get", groupId),
   gitChangeReviewEnsure: (req) => ipcRenderer.invoke("git-change-review-ensure", req),
   gitChangeReviewList: (req) => ipcRenderer.invoke("git-change-review-list", req),
   gitChangeReviewDiff: (req) => ipcRenderer.invoke("git-change-review-diff", req),

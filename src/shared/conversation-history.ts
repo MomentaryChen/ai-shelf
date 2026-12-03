@@ -2,15 +2,18 @@
  * Conversation history: browse, search and resume past AI agent sessions.
  *
  * Pure helpers (no fs / Electron) shared by the main-process scanner, the renderer
- * and tests. Only Claude Code transcripts (`<config>/projects/<encoded-cwd>/<uuid>.jsonl`)
- * are understood today; other tools join by adding a provider in
- * src/electron/conversation-history-providers.ts with their own line parser here.
+ * and tests. Claude Code transcripts (`<config>/projects/<encoded-cwd>/<uuid>.jsonl`)
+ * are parsed here. Codex and Cursor keep their parsers in their own modules.
  *
  * Transcripts are private: callers must never log line contents or JSON parse errors
  * (Node embeds a snippet of the input in `SyntaxError` messages).
+ *
+ * Claude's line format stays in this file. Codex and Cursor parse their own
+ * transcripts (`codex-transcript.ts`, `cursor-transcript.ts`) and only share
+ * the summary, grouping and search helpers below.
  */
 
-export type ConversationProviderId = "claude";
+export type ConversationProviderId = "claude" | "codex" | "cursor";
 
 export interface ConversationSummary {
   provider: ConversationProviderId;
@@ -31,6 +34,11 @@ export interface ConversationSummary {
   sizeBytes: number;
   /** Whether `cwd` still exists on disk and matches the transcript's project folder. */
   resumable: boolean;
+  /**
+   * False when this tool can be listed and read but not reopened in a pane.
+   * Omitted means the tool supports resume (Claude).
+   */
+  resumeSupported?: boolean;
 }
 
 export type ConversationRole = "user" | "assistant";

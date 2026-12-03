@@ -25,6 +25,7 @@ import type {
   ConversationSearchResult,
   ConversationSummary,
 } from "../shared/conversation-history.js";
+import type { WeekSheet } from "../shared/week-sheet.js";
 import type {
   InstructionApplyResultItem,
   InstructionPreviewResult,
@@ -1334,6 +1335,10 @@ export interface ElectronAPI {
   conversationsSearch: (
     query: string,
   ) => Promise<{ success: boolean; result?: ConversationSearchResult; error?: string }>;
+  /** This calendar week for one profile group: repos, what ran, local cost. */
+  weekSheetGet: (
+    groupId: string,
+  ) => Promise<{ success: true; sheet: WeekSheet } | { success: false; error?: string }>;
   /** Take a pane's change-review baseline unless it already has one. */
   gitChangeReviewEnsure: (req: ChangeReviewRequest) => Promise<ChangeReviewActionResult>;
   /** Files changed in the pane's repo since its baseline (takes the baseline on first call). */
