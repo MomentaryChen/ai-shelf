@@ -29,6 +29,7 @@ import {
 } from "./components/AppModeSwitch";
 import { InventoryNav, type NavItem } from "./components/InventoryNav";
 import type { Command } from "./components/CommandPalette";
+import type { TaskPromptFill } from "./components/TasksTab";
 import { ViewTransition } from "./components/ViewTransition";
 import { UsageBillingAlertToast } from "./components/UsageBillingAlertToast";
 import { AppUpdatedToast } from "./components/AppUpdatedToast";
@@ -356,6 +357,8 @@ const IS_MAC =
 export function App() {
   const { t } = useLocale();
   const [appMode, setAppMode] = useState<AppMode>("terminal");
+  const [taskPromptFill, setTaskPromptFill] = useState<TaskPromptFill | null>(null);
+  const taskFillNonce = useRef(0);
   const titleBarTone: TitleBarTone = appMode === "terminal" ? "chrome" : "default";
   useTitleBarOverlaySync(titleBarTone);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
@@ -421,6 +424,12 @@ export function App() {
   const handleModeChange = useCallback((mode: AppMode) => {
     startTransition(() => setAppMode(mode));
   }, []);
+
+  const fillTaskPrompt = useCallback((taskId: string | null, prompt: string) => {
+    taskFillNonce.current += 1;
+    setTaskPromptFill({ nonce: taskFillNonce.current, taskId, prompt });
+    handleModeChange("tasks");
+  }, [handleModeChange]);
 
   const {
     data,
@@ -930,6 +939,7 @@ export function App() {
               onRequestTerminalMode={requestTerminalMode}
               onRegisterTaskRunner={registerTaskRunner}
               onTaskPanesChange={setOpenTaskIds}
+              onFillTaskPrompt={fillTaskPrompt}
             />
           </Suspense>
         </main>
@@ -1034,6 +1044,8 @@ export function App() {
               onRunTask={runTask}
               openTaskIds={openTaskIds}
               availableTools={taskTools}
+              promptFill={taskPromptFill}
+              onPromptFillConsumed={() => setTaskPromptFill(null)}
             />
           </Suspense>
         </div>

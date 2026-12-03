@@ -84,7 +84,12 @@ describe("savedCommandNameFor", () => {
 
 describe("command history registry", () => {
   it("registers per session and notifies listeners", () => {
-    const src: CommandHistorySource = { list: () => [], jump: () => true, outputText: () => null };
+    const src: CommandHistorySource = {
+      list: () => [],
+      jump: () => true,
+      outputText: () => null,
+      lastOutputText: () => null,
+    };
     let calls = 0;
     const off = subscribeCommandHistory(() => calls++);
     const v0 = getCommandHistoryVersion();
@@ -98,8 +103,18 @@ describe("command history registry", () => {
   });
 
   it("a stale unregister does not remove a newer source", () => {
-    const a: CommandHistorySource = { list: () => [], jump: () => true, outputText: () => null };
-    const b: CommandHistorySource = { list: () => [], jump: () => true, outputText: () => null };
+    const a: CommandHistorySource = {
+      list: () => [],
+      jump: () => true,
+      outputText: () => null,
+      lastOutputText: () => null,
+    };
+    const b: CommandHistorySource = {
+      list: () => [],
+      jump: () => true,
+      outputText: () => null,
+      lastOutputText: () => null,
+    };
     const offA = registerCommandHistorySource("s2", a);
     const offB = registerCommandHistorySource("s2", b);
     offA();

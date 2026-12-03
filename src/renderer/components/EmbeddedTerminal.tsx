@@ -585,6 +585,7 @@ function EmbeddedTerminalInner({
       list: commandMarks.listCommands,
       jump: commandMarks.jumpToCommand,
       outputText: commandMarks.commandOutputText,
+      lastOutputText: commandMarks.lastOutputText,
     });
     const unbindClipboard = bindTerminalClipboard(term, el, {
       onOpenFind: () => openFindRef.current(),

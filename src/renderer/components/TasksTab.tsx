@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Copy,
@@ -50,6 +50,7 @@ import {
 } from "../tasks/task-utils.js";
 import { TASK_TEMPLATES, localizeTemplate } from "../tasks/task-templates.js";
 import { extractTaskVariables, fillTaskVariables } from "../../shared/task-variables.js";
+import { appendHandoffToPrompt } from "../../shared/pane-handoff.js";
 import { formatCostUsd } from "../tasks/task-utils.js";
 import { TaskVariablesDialog, type PendingVariableRun } from "./TaskVariablesDialog";
 import { RunStatusPill, TaskRunsDialog, useRunTime } from "./TaskRunsDialog";
@@ -148,6 +149,15 @@ function toInput(state: EditorState): TaskInput {
   };
 }
 
+/** A pane handoff dropped into a task draft. The editor opens; nothing is saved or started. */
+export interface TaskPromptFill {
+  /** Changes on every request so the same text can be applied again. */
+  nonce: number;
+  /** Null opens a new task. */
+  taskId: string | null;
+  prompt: string;
+}
+
 /**
  * Tasks mode: saved prompts as cards. Clicking a card opens a terminal pane in the task's
  * profile with its agent CLI and types the prompt once the agent is ready. A task keeps one
@@ -158,6 +168,8 @@ export function TasksTab({
   onRunTask,
   openTaskIds,
   availableTools,
+  promptFill = null,
+  onPromptFillConsumed,
 }: {
   active: boolean;
   onRunTask: (req: RunTaskRequest) => Promise<RunTaskResult>;
@@ -165,6 +177,9 @@ export function TasksTab({
   openTaskIds?: readonly string[];
   /** Installed agent tool ids from the inventory scan; defaults to every known agent CLI. */
   availableTools?: string[];
+  /** When set, the editor opens with this text in the prompt once tasks have loaded. */
+  promptFill?: TaskPromptFill | null;
+  onPromptFillConsumed?: () => void;
 }) {
   const { t, locale } = useLocale();
   const [tasks, setTasks] = useState<TaskDef[]>([]);
@@ -190,6 +205,11 @@ export function TasksTab({
 
   const reload = useCallback(() => setReloadTick((n) => n + 1), []);
   const openIds = useMemo(() => new Set(openTaskIds ?? []), [openTaskIds]);
+  const promptFillRef = useRef(promptFill);
+  promptFillRef.current = promptFill;
+  const appliedFillNonce = useRef<number | null>(null);
+  const onPromptFillConsumedRef = useRef(onPromptFillConsumed);
+  onPromptFillConsumedRef.current = onPromptFillConsumed;
 
   // Reload tasks and profiles each time the page becomes visible (profiles change in Terminal mode).
   useEffect(() => {
@@ -203,14 +223,39 @@ export function TasksTab({
       .then(([list, forestRes]) => {
         if (cancelled) return;
         setTasks(list);
+        let nextGroups: ProfileGroupNode[] = [];
         if (forestRes.success && "forest" in forestRes && forestRes.forest) {
-          setGroups(forestRes.forest.groups);
+          nextGroups = forestRes.forest.groups;
+          setGroups(nextGroups);
           setLastActiveProfileId(forestRes.forest.lastActiveProfileId);
           setForestLoaded(true);
         }
+        const fill = promptFillRef.current;
+        if (!fill || appliedFillNonce.current === fill.nonce) return;
+        appliedFillNonce.current = fill.nonce;
+        const task = fill.taskId ? list.find((item) => item.id === fill.taskId) : undefined;
+        if (task) {
+          const base = editorFromTask(task, nextGroups);
+          setEditor({ ...base, prompt: appendHandoffToPrompt(base.prompt, fill.prompt) });
+        } else {
+          setEditor({
+            name: "",
+            description: "",
+            profileId: "",
+            tool: "",
+            prompt: fill.prompt,
+          });
+        }
+        onPromptFillConsumedRef.current?.();
       })
       .catch(() => {
-        if (!cancelled) setLoadFailed(true);
+        if (cancelled) return;
+        setLoadFailed(true);
+        const fill = promptFillRef.current;
+        if (!fill || appliedFillNonce.current === fill.nonce) return;
+        appliedFillNonce.current = fill.nonce;
+        setEditor({ name: "", description: "", profileId: "", tool: "", prompt: fill.prompt });
+        onPromptFillConsumedRef.current?.();
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -218,7 +263,7 @@ export function TasksTab({
     return () => {
       cancelled = true;
     };
-  }, [active, reloadTick]);
+  }, [active, reloadTick, promptFill?.nonce]);
 
   // Last-run badges: on show, after a run starts or a terminal closes, and after history edits.
   const openKey = [...openIds].sort().join(" ");

@@ -4,6 +4,7 @@ import { claudeProjectDirMatches, isValidAgentSessionId } from "../shared/agent-
 import {
   ClaudeFullCollector,
   ClaudeHeadCollector,
+  ClaudeLastAssistantCollector,
   ClaudeSearchCollector,
   pickResumeCwd,
   searchTerms,
@@ -35,6 +36,15 @@ export interface ConversationProvider {
     query: string,
     opts: { limit: number; shouldStop: () => boolean },
   ): Promise<ConversationSearchResult>;
+  /**
+   * Latest assistant reply, for handing that text to a different conversation.
+   * Null when the session is not in this store. Empty text when the session
+   * has no assistant reply.
+   */
+  readLastAssistant(
+    sessionId: string,
+    opts?: { maxChars?: number },
+  ): Promise<{ text: string; truncated: boolean } | null>;
 }
 
 /** Head bytes read for a list row (the first prompt can sit behind large request records). */
@@ -275,6 +285,18 @@ export class ClaudeConversationProvider implements ConversationProvider {
       messages: full.messages,
       truncated: full.truncated,
     };
+  }
+
+  async readLastAssistant(
+    sessionId: string,
+    opts: { maxChars?: number } = {},
+  ): Promise<{ text: string; truncated: boolean } | null> {
+    const file = await this.fileFor(sessionId);
+    if (!file) return null;
+    const col = new ClaudeLastAssistantCollector(opts.maxChars ?? 12_000);
+    for await (const line of readJsonlLines(file.path)) col.add(line);
+    if (!col.found) return { text: "", truncated: false };
+    return { text: col.text, truncated: col.truncated };
   }
 
   async searchSessions(
