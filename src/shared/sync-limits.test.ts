@@ -37,9 +37,9 @@ function bundleWithProfiles(count: number): SyncBundle {
 
 describe("validateSyncBundle profile caps", () => {
   it("allows up to MAX_SYNC_PROFILES", () => {
-    assert.equal(MAX_SYNC_PROFILES, 60);
-    assert.equal(MAX_SYNC_LAYOUTS, 60);
-    const result = validateSyncBundle(bundleWithProfiles(44));
+    assert.equal(MAX_SYNC_PROFILES, 500);
+    assert.equal(MAX_SYNC_LAYOUTS, 500);
+    const result = validateSyncBundle(bundleWithProfiles(MAX_SYNC_PROFILES));
     assert.equal(result.ok, true);
   });
 
