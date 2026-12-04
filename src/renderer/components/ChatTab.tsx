@@ -92,6 +92,7 @@ import {
   ConversationHistoryDialog,
   type ConversationResumeOutcome,
 } from "./ConversationHistoryDialog";
+import { WeekSheetDialog } from "./WeekSheetDialog";
 import type { ConversationSummary } from "../../shared/conversation-history.js";
 import { savedCommandNameFor } from "../terminal/command-history";
 import {
@@ -112,11 +113,12 @@ import {
 import { shouldIgnoreShortcutForIme } from "../terminal/ime-keys";
 import { getActiveKeybindings } from "../shortcuts/active-keybindings";
 import { openShortcutCheatsheet } from "../shortcuts/open-shortcuts";
-import { clearTerminalSession } from "../terminal/terminal-session-actions";
+import { clearTerminalSession, pasteToTerminalSession } from "../terminal/terminal-session-actions";
 import { matchShortcut, resolveKeybindings } from "../shortcuts/keybindings";
 import { shortcutKeys } from "../shortcuts/shortcut-registry";
 import { applyLayoutPreset, isLayoutPreset, type LayoutPreset } from "../terminal/layout-presets";
 import { LayoutPresetMenu } from "./LayoutPresetMenu";
+import { PaneHandoffDialog, type HandoffPane } from "./PaneHandoffDialog";
 import {
   collectPanes,
   equalizeRunAroundPane,
@@ -264,6 +266,22 @@ function profileKeyOf(profile: { workspaceId: string; id: string }): string {
   return `${profile.workspaceId}:${profile.id}`;
 }
 
+function toHandoffPane(
+  pane: PaneInfo,
+  label: string,
+  agentStatus: HandoffPane["agentStatus"],
+): HandoffPane {
+  return {
+    id: pane.id,
+    sessionId: pane.sessionId,
+    tool: pane.tool,
+    cwd: pane.cwd,
+    ...(pane.agentSessionId ? { agentSessionId: pane.agentSessionId } : {}),
+    label,
+    agentStatus,
+  };
+}
+
 /** Main and chat windows restore the same profile independently — keep their views apart. */
 function viewStoreKey(profileKey: string): string {
   const route = window.location.hash.replace(/^#\/?/, "").split("?")[0];
@@ -278,6 +296,7 @@ function ChatTabInner({
   onRequestTerminalMode,
   onRegisterTaskRunner,
   onTaskPanesChange,
+  onFillTaskPrompt,
 }: {
   data: ProviderEntry[];
   active?: boolean;
@@ -287,6 +306,11 @@ function ChatTabInner({
   onRegisterTaskRunner?: (runner: TaskRunner | null) => void;
   /** Ids of the tasks that have a live terminal (in any loaded profile). */
   onTaskPanesChange?: (taskIds: string[]) => void;
+  /**
+   * Drop a handoff into a task draft and show Tasks. The editor opens; the task
+   * is not saved or started.
+   */
+  onFillTaskPrompt?: (taskId: string | null, prompt: string) => void;
 }) {
   const { t } = useLocale();
   const [layout, setLayout] = useState<LayoutNode | null>(null);
@@ -316,6 +340,7 @@ function ChatTabInner({
   const [sidebarForest, setSidebarForest] = useState<ProfileForest | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [busyClosePaneId, setBusyClosePaneId] = useState<string | null>(null);
+  const [handoffPaneId, setHandoffPaneId] = useState<string | null>(null);
   /**
    * Extra view windows of this window's profiles. Their panes stay in the profile
    * layout (saved / restored / counted there) and are only hidden from this display.
@@ -344,6 +369,7 @@ function ChatTabInner({
   const reopenInFlightRef = useRef(false);
   const [commandHistoryOpen, setCommandHistoryOpen] = useState(false);
   const [conversationHistoryOpen, setConversationHistoryOpen] = useState(false);
+  const [weekSheetGroupId, setWeekSheetGroupId] = useState<string | null>(null);
   /** Pane the "new pane in a git worktree" dialog splits from. */
   const [worktreePaneId, setWorktreePaneId] = useState<string | null>(null);
   const [pendingDeleteGroup, setPendingDeleteGroup] = useState<{ id: string; name: string } | null>(
@@ -725,6 +751,16 @@ function ChatTabInner({
     backgroundAgentOptions,
     active,
   );
+
+  const handoffTargets = useMemo(() => {
+    if (!layout) return [];
+    return withoutPoppedOut(visiblePanes(layout, minimizedPaneIds), poppedOutPaneIds).map((pane) =>
+      toHandoffPane(pane, paneLabels[pane.id] ?? paneDisplayLabel(pane), paneAgentStates[pane.id]),
+    );
+  }, [layout, minimizedPaneIds, poppedOutPaneIds, paneLabels, paneAgentStates]);
+  const handoffSource = handoffPaneId
+    ? (handoffTargets.find((pane) => pane.id === handoffPaneId) ?? null)
+    : null;
 
   /** Attention inbox rows, resolved to the pane's current label and profile. */
   const attentionInboxItems = useMemo<AttentionInboxViewItem[]>(() => {
@@ -2638,6 +2674,7 @@ function ChatTabInner({
         onCreateGroup={() => {
           setCreateGroupOpen(true);
         }}
+        onOpenWeekSheet={(groupId) => setWeekSheetGroupId(groupId)}
         onRenameGroup={(groupId) => {
           setSelectedGroupId(groupId);
           setRenameGroupOpen(true);
@@ -2939,6 +2976,7 @@ function ChatTabInner({
         onClose={() => setConversationHistoryOpen(false)}
         onResume={(session) => resumeConversation(session)}
       />
+      <WeekSheetDialog groupId={weekSheetGroupId} onClose={() => setWeekSheetGroupId(null)} />
       <CommandHistoryPanel
         open={commandHistoryOpen}
         onClose={() => setCommandHistoryOpen(false)}
@@ -3162,6 +3200,7 @@ function ChatTabInner({
           placePaneInDisplay(activeProfile.id, dragPaneId, targetPaneId, zone);
         }}
         onPopOutPane={(paneId, trigger, size) => popOutPane(paneId, trigger, size)}
+        onSendPane={setHandoffPaneId}
         renderTerminal={(pane) => (
           <TerminalHostSlot key={pane.sessionId} node={terminalHosts.get(pane.sessionId)} />
         )}
@@ -3420,6 +3459,22 @@ function ChatTabInner({
           <TerminalStatusBar pane={displayLayout ? focusedPane : null} visible={active} />
         </div>
       </div>
+      <PaneHandoffDialog
+        source={handoffSource}
+        targets={handoffTargets}
+        canFillTask={Boolean(onFillTaskPrompt)}
+        onClose={() => setHandoffPaneId(null)}
+        onPasteToPane={(pane, text) => {
+          pasteToTerminalSession(pane.sessionId, text);
+          if (activeProfile) focusPaneInDisplay(activeProfile.id, pane.id);
+          else setFocusedPaneId(pane.id);
+          setHandoffPaneId(null);
+        }}
+        onFillTask={(taskId, text) => {
+          onFillTaskPrompt?.(taskId, text);
+          setHandoffPaneId(null);
+        }}
+      />
     </TooltipProvider>
   );
 }
@@ -3432,6 +3487,7 @@ export const ChatTab = memo(ChatTabInner, (prev, next) => {
     prev.onRequestTerminalMode === next.onRequestTerminalMode &&
     prev.onRegisterTaskRunner === next.onRegisterTaskRunner &&
     prev.onTaskPanesChange === next.onTaskPanesChange &&
+    prev.onFillTaskPrompt === next.onFillTaskPrompt &&
     inventoryTerminalFingerprint(prev.data) === inventoryTerminalFingerprint(next.data)
   );
 });

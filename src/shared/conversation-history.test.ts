@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   ClaudeFullCollector,
   ClaudeHeadCollector,
+  ClaudeLastAssistantCollector,
   ClaudeSearchCollector,
   claudeLineMayMatter,
   conversationTitle,
@@ -287,5 +288,28 @@ describe("groupByProject", () => {
       ["1"],
     );
     assert.equal(filterByProject([s("1", "/x", 1)], null).length, 1);
+  });
+});
+
+describe("ClaudeLastAssistantCollector", () => {
+  it("keeps the latest assistant reply and ignores tool-only turns", () => {
+    const col = new ClaudeLastAssistantCollector(100);
+    col.add(assistant("First."));
+    col.add(user("again"));
+    col.add(assistant([{ type: "tool_use", name: "Bash", input: {} }]));
+    col.add(assistant([{ type: "text", text: "Use the cache." }]));
+    assert.equal(col.found, true);
+    assert.equal(col.truncated, false);
+    assert.equal(col.text, "Use the cache.");
+  });
+
+  it("cuts a reply that is past the cap and replaces a previous cut", () => {
+    const col = new ClaudeLastAssistantCollector(4);
+    col.add(assistant("too-long"));
+    assert.equal(col.text, "too-");
+    assert.equal(col.truncated, true);
+    col.add(assistant("ok"));
+    assert.equal(col.text, "ok");
+    assert.equal(col.truncated, false);
   });
 });

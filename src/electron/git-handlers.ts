@@ -2,6 +2,7 @@ import { ipcMain } from "electron";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { platform } from "node:os";
+import { join } from "node:path";
 import {
   classifyGitCwd,
   deriveWorktreePath,
@@ -14,8 +15,13 @@ import {
   type GitRevParseProbe,
   type GitWorktreeAddResult,
 } from "../shared/git-worktree.js";
-import { listRunningWslDistros } from "./wsl-exec.js";
+import { isValidAgentSessionId } from "../shared/agent-session-resume.js";
+import { distroFromPtyShell, gitTargetForCwd } from "../shared/open-folder-targets.js";
+import { claudeConfigDirForEnv } from "./agent-session.js";
+import { lookupAgentWorktreeFolder, wslIdentity, wslProjectsDir } from "./agent-worktree-folder.js";
 import { registerChangeReviewHandlers } from "./git-change-review.js";
+import { registerGitShipHandlers } from "./git-ship.js";
+import { listRunningWslDistros } from "./wsl-exec.js";
 
 export const PROBE_TIMEOUT_MS = 2_500;
 const DIRTY_TIMEOUT_MS = 1_500;
@@ -249,8 +255,53 @@ async function addWorktree(req: unknown): Promise<GitWorktreeAddResult> {
   return { ok: true, path, branch: branchName, createdBranch: !branchExists };
 }
 
+async function probeWorktreeCwd(
+  cwd: string,
+  distro: string | null,
+): Promise<{ toplevel: string; mainRoot: string; isLinkedWorktree: boolean } | null> {
+  const target = gitTargetForCwd(cwd, distro, platform());
+  if (!target) return null;
+  if (target.kind === "wsl" && !(await isWslDistroRunning(target.distro))) return null;
+  const probe = await probeRepo(target);
+  if (!probe) return null;
+  return {
+    toplevel: probe.toplevel,
+    mainRoot: probe.mainRoot,
+    isLinkedWorktree: probe.isLinkedWorktree,
+  };
+}
+
+/** `wsl:Ubuntu` is that distro. `wsl.exe` asks WSL for the default. Other shells are native. */
+function distroForShell(shell: string | null): string | null {
+  const parsed = distroFromPtyShell(shell);
+  if (parsed === null) return null;
+  if (parsed) return parsed;
+  return wslIdentity("")?.distro ?? null;
+}
+
+/** Linked worktree Claude has entered for this pane's session, as a Windows path. */
+async function agentWorktreeFolder(req: unknown): Promise<{ path: string | null }> {
+  if (!req || typeof req !== "object") return { path: null };
+  const { cwd, agentSessionId, shell } = req as Record<string, unknown>;
+  if (typeof cwd !== "string" || !cwd.trim() || cwd.length > 4096) return { path: null };
+  if (!isValidAgentSessionId(agentSessionId)) return { path: null };
+  const shellName = typeof shell === "string" ? shell.slice(0, 200) : null;
+  const distro = distroForShell(shellName);
+  const projectsDir = distro
+    ? wslProjectsDir(distro)
+    : join(claudeConfigDirForEnv(process.env), "projects");
+  if (!projectsDir) return { path: null };
+  const path = await lookupAgentWorktreeFolder(
+    { cwd: cwd.trim(), agentSessionId, projectsDir, distro },
+    probeWorktreeCwd,
+  );
+  return { path };
+}
+
 export function registerGitHandlers(): void {
   ipcMain.handle("git-cwd-info", (_event, cwd: unknown) => getGitInfo(cwd));
   ipcMain.handle("git-worktree-add", (_event, req: unknown) => addWorktree(req));
+  ipcMain.handle("agent-worktree-folder", (_event, req: unknown) => agentWorktreeFolder(req));
   registerChangeReviewHandlers();
+  registerGitShipHandlers();
 }

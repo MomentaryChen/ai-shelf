@@ -45,6 +45,20 @@ export function registerConversationHistoryHandlers(): void {
     }
   });
 
+  ipcMain.handle(
+    "conversations-last-assistant",
+    async (_event, providerId: unknown, sessionId: unknown) => {
+      const provider = conversationProvider(providerId);
+      if (!provider || typeof sessionId !== "string") return { success: false, error: "Not found" };
+      try {
+        const message = await provider.readLastAssistant(sessionId);
+        return message ? { success: true, message } : { success: false, error: "Not found" };
+      } catch {
+        return { success: false, error: "Could not read the conversation." };
+      }
+    },
+  );
+
   ipcMain.handle("conversations-search", async (_event, query: unknown) => {
     const seq = ++searchSeq;
     const q = typeof query === "string" ? query.trim().slice(0, MAX_QUERY_CHARS) : "";

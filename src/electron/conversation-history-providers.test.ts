@@ -121,4 +121,24 @@ describe("ClaudeConversationProvider", () => {
     const stopped = await provider.searchSessions("upload", { limit: 10, shouldStop: () => true });
     assert.equal(stopped.cancelled, true);
   });
+
+  it("returns the last assistant reply, not the first", async () => {
+    const id = "cccccccc-0000-4000-8000-000000000003";
+    writeFileSync(
+      join(folder, `${id}.jsonl`),
+      [
+        rec("assistant", [{ type: "text", text: "First pass." }], "2026-01-01T00:01:00Z"),
+        rec("user", "Look again", "2026-01-01T00:02:00Z"),
+        rec(
+          "assistant",
+          [{ type: "text", text: "  The cache key is wrong.  " }],
+          "2026-01-01T00:03:00Z",
+        ),
+      ].join("\n") + "\n",
+    );
+    const message = await provider.readLastAssistant(id, { maxChars: 8 });
+    assert.deepEqual(message, { text: "The cach", truncated: true });
+    assert.deepEqual(await provider.readLastAssistant(idB), { text: "", truncated: false });
+    assert.equal(await provider.readLastAssistant("not-a-session"), null);
+  });
 });

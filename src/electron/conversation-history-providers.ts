@@ -4,6 +4,7 @@ import { claudeProjectDirMatches, isValidAgentSessionId } from "../shared/agent-
 import {
   ClaudeFullCollector,
   ClaudeHeadCollector,
+  ClaudeLastAssistantCollector,
   ClaudeSearchCollector,
   pickResumeCwd,
   searchTerms,
@@ -16,12 +17,14 @@ import {
   type ConversationSummary,
 } from "../shared/conversation-history.js";
 import { claudeConfigDirForEnv } from "./agent-session.js";
+import { CodexConversationProvider } from "./codex-conversation-provider.js";
+import { CursorConversationProvider } from "./cursor-conversation-provider.js";
 import { readJsonlLines } from "./jsonl-line-reader.js";
 
 /**
- * A source of past agent conversations. Only Claude Code is implemented; Codex /
- * Gemini sessions can join by implementing this interface and adding the provider
- * to `conversationProviders()`.
+ * A source of past agent conversations. Claude, Codex and Cursor each implement
+ * this. Listing and search fan out in `conversation-history-handlers.ts`.
+ * Resume in a pane stays Claude-only until a tool can pin a session id at launch.
  */
 export interface ConversationProvider {
   readonly id: ConversationProviderId;
@@ -35,6 +38,15 @@ export interface ConversationProvider {
     query: string,
     opts: { limit: number; shouldStop: () => boolean },
   ): Promise<ConversationSearchResult>;
+  /**
+   * Latest assistant reply, for handing that text to a different conversation.
+   * Null when the session is not in this store. Empty text when the session
+   * has no assistant reply.
+   */
+  readLastAssistant(
+    sessionId: string,
+    opts?: { maxChars?: number },
+  ): Promise<{ text: string; truncated: boolean } | null>;
 }
 
 /** Head bytes read for a list row (the first prompt can sit behind large request records). */
@@ -198,6 +210,7 @@ export class ClaudeConversationProvider implements ConversationProvider {
       gitBranch: head.gitBranch,
       sizeBytes: file.size,
       resumable: !!pick.cwd && pick.matchesFolder && cwdExists.get(pick.cwd) === true,
+      resumeSupported: true,
     };
   }
 
@@ -277,6 +290,18 @@ export class ClaudeConversationProvider implements ConversationProvider {
     };
   }
 
+  async readLastAssistant(
+    sessionId: string,
+    opts: { maxChars?: number } = {},
+  ): Promise<{ text: string; truncated: boolean } | null> {
+    const file = await this.fileFor(sessionId);
+    if (!file) return null;
+    const col = new ClaudeLastAssistantCollector(opts.maxChars ?? 12_000);
+    for await (const line of readJsonlLines(file.path)) col.add(line);
+    if (!col.found) return { text: "", truncated: false };
+    return { text: col.text, truncated: col.truncated };
+  }
+
   async searchSessions(
     query: string,
     opts: { limit: number; shouldStop: () => boolean },
@@ -339,7 +364,11 @@ let providers: ConversationProvider[] | null = null;
 
 /** All registered conversation providers (singletons so caches survive between calls). */
 export function conversationProviders(): ConversationProvider[] {
-  providers ??= [new ClaudeConversationProvider()];
+  providers ??= [
+    new ClaudeConversationProvider(),
+    new CodexConversationProvider(),
+    new CursorConversationProvider(),
+  ];
   return providers;
 }
 

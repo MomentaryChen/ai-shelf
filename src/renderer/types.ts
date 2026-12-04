@@ -12,6 +12,7 @@ import type {
   ChangeReviewListResult,
   ChangeReviewRequest,
 } from "../shared/git-change-review.js";
+import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
 import type { CloudSyncStateDoc, SyncBundle, SyncMeta, SyncStatus } from "../shared/sync-types.js";
 
 import type { TaskDef, TaskInput, TaskSaveResult } from "../shared/task-types.js";
@@ -25,6 +26,7 @@ import type {
   ConversationSearchResult,
   ConversationSummary,
 } from "../shared/conversation-history.js";
+import type { WeekSheet } from "../shared/week-sheet.js";
 import type {
   InstructionApplyResultItem,
   InstructionPreviewResult,
@@ -1320,6 +1322,15 @@ export interface ElectronAPI {
   gitCwdInfo: (cwd: string) => Promise<GitCwdInfo | null>;
   /** `git worktree add` next to the main checkout of the repo at `req.cwd`. */
   gitWorktreeAdd: (req: GitWorktreeAddRequest) => Promise<GitWorktreeAddResult>;
+  /**
+   * Windows path of the linked worktree this Claude session has entered, or
+   * null when it is still on the pane folder (or the session cannot be read).
+   */
+  agentWorktreeFolder: (req: {
+    cwd: string;
+    agentSessionId?: string;
+    shell?: string | null;
+  }) => Promise<{ path: string | null }>;
   /** Past agent conversations (Claude Code transcripts), newest first. */
   conversationsList: (opts?: {
     /** Re-check cached facts such as whether each session's folder still exists. */
@@ -1330,10 +1341,23 @@ export interface ElectronAPI {
     provider: ConversationProviderId,
     sessionId: string,
   ) => Promise<{ success: boolean; detail?: ConversationDetail; error?: string }>;
+  /** Latest assistant reply in one conversation. Empty text when the session has none. */
+  conversationsLastAssistant: (
+    provider: ConversationProviderId,
+    sessionId: string,
+  ) => Promise<{
+    success: boolean;
+    message?: { text: string; truncated: boolean };
+    error?: string;
+  }>;
   /** Full-text search across conversations; a newer call cancels an older one. */
   conversationsSearch: (
     query: string,
   ) => Promise<{ success: boolean; result?: ConversationSearchResult; error?: string }>;
+  /** This calendar week for one profile group: repos, what ran, local cost. */
+  weekSheetGet: (
+    groupId: string,
+  ) => Promise<{ success: true; sheet: WeekSheet } | { success: false; error?: string }>;
   /** Take a pane's change-review baseline unless it already has one. */
   gitChangeReviewEnsure: (req: ChangeReviewRequest) => Promise<ChangeReviewActionResult>;
   /** Files changed in the pane's repo since its baseline (takes the baseline on first call). */
@@ -1348,6 +1372,16 @@ export interface ElectronAPI {
   ) => Promise<ChangeReviewActionResult>;
   /** Make the working tree as it is now the new baseline. */
   gitChangeReviewReset: (req: ChangeReviewRequest) => Promise<ChangeReviewListResult>;
+  /** Stage the reviewed paths and commit them. Other staged paths block this. */
+  gitShipCommit: (
+    req: ChangeReviewRequest & { message: string; paths: string[] },
+  ) => Promise<ShipCommitResult>;
+  /** Push the current branch. Sets origin as upstream when the branch has none. */
+  gitShipPush: (req: ChangeReviewRequest) => Promise<ShipPushResult>;
+  /** Open a pull request, or return the URL of the one that already exists. */
+  gitShipPr: (
+    req: ChangeReviewRequest & { message?: string; base?: string },
+  ) => Promise<ShipPrResult>;
 }
 
 export type WslDistroRow = {

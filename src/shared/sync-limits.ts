@@ -29,8 +29,8 @@ export const MIN_SYNC_INTERVAL_MS = 180_000;
 
 export const MAX_SYNC_WORKSPACES = 8;
 /** Profiles + layouts share the same cap (one layout row per profile). */
-export const MAX_SYNC_PROFILES = 60;
-export const MAX_SYNC_LAYOUTS = 60;
+export const MAX_SYNC_PROFILES = 500;
+export const MAX_SYNC_LAYOUTS = 500;
 export const MAX_SYNC_PANES_PER_LAYOUT = 8;
 
 export type SyncLimitCode =

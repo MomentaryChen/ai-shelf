@@ -28,6 +28,8 @@ export interface CommandHistorySource {
   /** Scroll the terminal to the command's prompt. */
   jump: (id: number) => boolean;
   outputText: (id: number) => string | null;
+  /** Output of the latest finished command still in the scrollback, if any. */
+  lastOutputText: () => string | null;
 }
 
 const sources = new Map<string, CommandHistorySource>();

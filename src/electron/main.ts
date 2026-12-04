@@ -36,6 +36,7 @@ import { resolveToolLaunchCommand } from "../tool-launch.js";
 import { testSshConnection } from "./ssh-test.js";
 import { planAgentSessionLaunch } from "../shared/agent-session-resume.js";
 import { claudeConfigDirForEnv, claudeTranscriptExists } from "./agent-session.js";
+import { wslSessionTranscriptExists } from "./agent-worktree-folder.js";
 import {
   agentSessionUsageSupported,
   forgetAgentSessionUsage,
@@ -189,6 +190,7 @@ import { registerOpenInEditorHandlers } from "./open-in-editor.js";
 import { registerWslHandlers } from "./wsl-handlers.js";
 import { registerGitHandlers } from "./git-handlers.js";
 import { registerConversationHistoryHandlers } from "./conversation-history-handlers.js";
+import { registerWeekSheetHandlers } from "./week-sheet-handlers.js";
 import { registerInstructionFilesHandlers } from "./instruction-files-handlers.js";
 import { initSystemResume } from "./system-resume.js";
 import {
@@ -261,6 +263,7 @@ registerOpenInEditorHandlers();
 registerWslHandlers();
 registerGitHandlers();
 registerConversationHistoryHandlers();
+registerWeekSheetHandlers();
 registerInstructionFilesHandlers();
 
 /** Update commands for each AI tool */
@@ -1953,8 +1956,9 @@ ipcMain.handle(
     }
     const workDir = workDirResult.dir;
 
-    // Agent conversation resume (the renderer opts in via `agentSession`). Skipped
-    // under WSL / SSH: the transcript lives on the other machine, not visible from here.
+    // Agent conversation resume (the renderer opts in via `agentSession`). SSH is
+    // skipped: that transcript is on the other machine. WSL keeps its transcript
+    // inside the distro, so the existence check looks there.
     let launchArgs = extraArgs;
     let agentSessionId: string | undefined;
     let agentSessionResumed = false;
@@ -1965,16 +1969,23 @@ ipcMain.handle(
     // A task run is recorded only when its prompt will be typed in (never a shell fallback).
     const taskRun = initialInput ? parseTaskRunStart(spawnOptions?.taskRun) : null;
     const claudeConfigDir = claudeConfigDirForEnv(process.env);
+    const rawDistro =
+      typeof spawnOptions?.wslDistro === "string" ? spawnOptions.wslDistro.trim() : "";
+    const wslDistro = rawDistro && isValidWslDistroName(rawDistro) ? rawDistro : "";
     // Task runs also get a conversation id when resume is off, so their usage can be read;
     // it is then kept for the run record only and not returned to the pane.
     const wantsSession = !!spawnOptions?.agentSession || !!taskRun;
-    if (!shellOnly && !remote && wantsSession && shell !== "wsl") {
+    if (!shellOnly && !remote && wantsSession) {
       const resumeId = spawnOptions?.agentSession?.resumeId;
+      const inWsl = shell === "wsl";
       const sessionPlan = planAgentSessionLaunch({
         tool,
         extraArgs,
         resumeId: typeof resumeId === "string" ? resumeId : undefined,
-        transcriptExists: (id) => claudeTranscriptExists(claudeConfigDir, workDir, id),
+        transcriptExists: (id) =>
+          inWsl
+            ? wslSessionTranscriptExists(wslDistro, id)
+            : claudeTranscriptExists(claudeConfigDir, workDir, id),
         newId: randomUUID,
       });
       launchArgs = sessionPlan.extraArgs;
@@ -2006,9 +2017,6 @@ ipcMain.handle(
       console.warn("[pty-spawn] shell integration unavailable:", err);
     }
 
-    const rawDistro =
-      typeof spawnOptions?.wslDistro === "string" ? spawnOptions.wslDistro.trim() : "";
-    const wslDistro = rawDistro && isValidWslDistroName(rawDistro) ? rawDistro : "";
     const plan = resolvePtySpawnPlan({
       command: cmd,
       shell,
@@ -2053,7 +2061,9 @@ ipcMain.handle(
       PTY_OUTPUT_BUFFERS.set(sessionId, createPtyChunkBuffer());
       PTY_SESSIONS.set(sessionId, proc);
       // Per-pane token / cost in the status bar (read from the agent's transcript).
-      if (agentSessionId && agentSessionUsageSupported(tool)) {
+      // WSL transcripts live in the distro, not this config dir. The folder
+      // button reads them separately; the usage chip stays on the local file.
+      if (agentSessionId && agentSessionUsageSupported(tool) && shell !== "wsl") {
         trackAgentSessionUsage(sessionId, {
           tool,
           agentSessionId,
