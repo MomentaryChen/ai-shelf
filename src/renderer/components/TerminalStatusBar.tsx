@@ -7,20 +7,6 @@ import { TerminalCommandStatus } from "./TerminalCommandStatus";
 import { TerminalSessionUsage } from "./TerminalSessionUsage";
 import { ChangeReviewStatus } from "./ChangeReviewStatus";
 import { isRemotePaneCwd } from "../utils/remote-ssh";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { usePaneGitInfo } from "../terminal/git-info-store";
-import { useAgentWorktreeFolder } from "../terminal/use-agent-worktree-folder";
-import {
-  distroFromCwd,
-  distroFromPtyShell,
-  folderOpenChoices,
-  type FolderChoice,
-} from "../../shared/open-folder-targets.js";
 
 type SessionStatus = "live" | "exited" | "stale";
 
@@ -58,19 +44,6 @@ function formatSize(cols: number | null, rows: number | null): string | null {
 }
 
 const COPIED_FLASH_MS = 1400;
-
-const FOLDER_BUTTON_CLASS =
-  "-ml-2 inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-chrome-text-subtle transition-colors hover:bg-chrome-hover-strong hover:text-chrome-text focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-chrome-border-focus";
-
-const CHOICE_LABEL: Record<FolderChoice["role"], MessageKey> = {
-  pane: "status.openThisFolder",
-  worktree: "status.openWorktreeFolder",
-  main: "status.openMainCheckout",
-};
-
-function openInExplorer(path: string) {
-  void window.api.openPath(path);
-}
 
 /**
  * Bottom status strip for the focused pane — session state, full cwd (click to
@@ -158,28 +131,11 @@ export function TerminalStatusBar({
     };
   }, [pane?.sessionId]);
 
-  const cwdPath = pane?.cwd?.trim() || "";
-  // A remote pane's cwd (`host:dir`) does not exist on this machine.
-  const canOpenCwd = !!pane && cwdPath !== "" && !isRemotePaneCwd(cwdPath);
-  const gitInfo = usePaneGitInfo(canOpenCwd ? cwdPath : null);
-  const agentWorktree = useAgentWorktreeFolder({
-    cwd: cwdPath,
-    agentSessionId: pane?.agentSessionId,
-    shell: meta.shell,
-    enabled: canOpenCwd && visible,
-  });
-  const distro = distroFromCwd(cwdPath) ?? (distroFromPtyShell(meta.shell) || null);
-  const folderChoices = canOpenCwd
-    ? folderOpenChoices({
-        paneCwd: cwdPath,
-        agentWorktree,
-        mainRoot: gitInfo?.mainRoot ?? null,
-        paneIsWorktree: gitInfo?.isLinkedWorktree ?? false,
-        distro,
-      })
-    : [];
-
   if (!pane) return null;
+
+  const cwdPath = pane.cwd?.trim() || "";
+  // A remote pane's cwd (`host:dir`) does not exist on this machine.
+  const canOpenCwd = cwdPath !== "" && !isRemotePaneCwd(cwdPath);
   const shell = meta.shell?.trim() || "—";
   const size = formatSize(meta.cols, meta.rows);
   const showExit = status === "exited" || meta.exitCode != null;
@@ -231,42 +187,11 @@ export function TerminalStatusBar({
       ) : (
         <span className="font-mono">—</span>
       )}
-      {folderChoices.length > 1 ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className={FOLDER_BUTTON_CLASS}
-              title={t("status.openFolderChoice")}
-              aria-label={t("status.openFolderChoice")}
-            >
-              <FolderOpen className="h-3 w-3" aria-hidden />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            side="top"
-            align="start"
-            className="w-72 border-chrome-border bg-chrome-surface text-chrome-text"
-          >
-            {folderChoices.map((choice) => (
-              <DropdownMenuItem
-                key={choice.role}
-                className="flex cursor-pointer flex-col items-start gap-0.5 py-1.5 text-[12px] focus:bg-chrome-hover focus:text-chrome-text"
-                onSelect={() => openInExplorer(choice.path)}
-              >
-                <span>{t(CHOICE_LABEL[choice.role])}</span>
-                <span className="w-full truncate font-mono text-[10px] text-chrome-text-subtle" title={choice.path}>
-                  {choice.path}
-                </span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : canOpenCwd ? (
+      {canOpenCwd ? (
         <button
           type="button"
-          onClick={() => openInExplorer(cwdPath)}
-          className={FOLDER_BUTTON_CLASS}
+          onClick={() => void window.api.openPath(cwdPath)}
+          className="-ml-2 inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-chrome-text-subtle transition-colors hover:bg-chrome-hover-strong hover:text-chrome-text"
           title={t("status.openCwdFolder")}
           aria-label={t("status.openCwdFolder")}
         >
