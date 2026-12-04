@@ -7,16 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
-## [Unreleased]
+## [5.5.0] - 2026-12-04
+
+Hand work from one pane to another, finish a change review as a pull request, and open this week's usage for a profile group.
 
 ### Added
 
+- **Send from a pane** — The pane header can paste this pane's changes, its last reply, or the previous command output into another open pane, or drop that text into a task draft. The destination keeps its own conversation.
 - **Open the worktree folder** — When a pane has a linked worktree, the status-bar folder button offers two paths: this folder, and either the worktree Claude entered or the main checkout. A drive-letter worktree opens as that drive path. A worktree on the Linux filesystem opens as `\\wsl$\<distro>\…`.
 - **Finish from change review** — The review dialog can commit the files it lists, push the current branch, and open a pull request. The commit does not take other staged files with it, and the push is never a force push.
+- **This week** — A profile group opens this calendar week: which repository, what ran, and a local cost where a transcript can price it. The supplier daily total sits beside that. Codex and Cursor join the conversation list.
 
 ### Fixed
 
-- **Last reply from Codex and Cursor** — Reading the latest assistant message works for those transcripts too, so handing a reply to another conversation type-checks and returns that text.
+- **Last reply from Codex and Cursor** — Reading the latest assistant message works for those transcripts too, so handing a reply to another conversation returns that text.
+- **Profile backups** — Sync keeps up to 500 profiles and layouts, so a library larger than 60 profiles can back up again.
+- **Update dialog** — The glow fills the header from the top and fades out evenly. The version pills share the same height.
+
+[5.5.0]: https://github.com/MomentaryChen/ai-shelf/releases/tag/v5.5.0
 
 ## [5.4.0] - 2026-11-27
 
