@@ -399,6 +399,8 @@ contextBridge.exposeInMainWorld("api", {
   gitWorktreeAdd: (req) => ipcRenderer.invoke("git-worktree-add", req),
   conversationsList: (opts) => ipcRenderer.invoke("conversations-list", opts),
   conversationsRead: (provider, sessionId) => ipcRenderer.invoke("conversations-read", provider, sessionId),
+  conversationsLastAssistant: (provider, sessionId) =>
+    ipcRenderer.invoke("conversations-last-assistant", provider, sessionId),
   conversationsSearch: (query) => ipcRenderer.invoke("conversations-search", query),
   gitChangeReviewEnsure: (req) => ipcRenderer.invoke("git-change-review-ensure", req),
   gitChangeReviewList: (req) => ipcRenderer.invoke("git-change-review-list", req),

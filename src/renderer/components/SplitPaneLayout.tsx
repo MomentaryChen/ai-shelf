@@ -9,6 +9,7 @@ import {
   Minimize2,
   MoreHorizontal,
   PanelLeftOpen,
+  Send,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -119,6 +120,11 @@ interface Props {
   maximizeShortcutKeys?: string;
   /** View windows: put the pane back into its origin window. */
   onDockPane?: (paneId: string) => void;
+  /**
+   * Hand this pane's diff or last reply to another pane or a task draft.
+   * Omitted in view windows.
+   */
+  onSendPane?: (paneId: string) => void;
   /** Body opacity of unfocused panes while one pane has focus (default 0.8). */
   unfocusedDimOpacity?: number;
 }
@@ -273,6 +279,7 @@ function SplitPaneLayoutInner({ node, ...shared }: SplitPaneLayoutInnerProps) {
     maximizedPaneId = null,
     onToggleMaximizePane,
     maximizeShortcutKeys,
+    onSendPane,
     drag,
   } = shared;
 
@@ -308,6 +315,7 @@ function SplitPaneLayoutInner({ node, ...shared }: SplitPaneLayoutInnerProps) {
             onToggleMaximizePane ? () => onToggleMaximizePane(node.pane.id) : undefined
           }
           maximizeShortcutKeys={maximizeShortcutKeys}
+          onSend={onSendPane ? () => onSendPane(node.pane.id) : undefined}
         >
           {renderTerminal(node.pane, focused)}
         </WarpPaneShell>
@@ -445,6 +453,7 @@ function WarpPaneShell({
   maximized = false,
   onToggleMaximize,
   maximizeShortcutKeys,
+  onSend,
   children,
 }: {
   pane: PaneInfo;
@@ -467,6 +476,7 @@ function WarpPaneShell({
   maximized?: boolean;
   onToggleMaximize?: () => void;
   maximizeShortcutKeys?: string;
+  onSend?: () => void;
   children: ReactNode;
 }) {
   const { t } = useLocale();
@@ -504,7 +514,7 @@ function WarpPaneShell({
     });
   };
   const hasSecondaryActions = Boolean(
-    onSplit || onToggleMaximize || onMinimize || onPopOutPane || onDockPane,
+    onSend || onSplit || onToggleMaximize || onMinimize || onPopOutPane || onDockPane,
   );
   const isDragOver = dragOverPaneId === pane.id && draggingPaneId !== pane.id;
   const isProfileDragOver = profileDragOver?.targetPaneId === pane.id;
@@ -759,6 +769,16 @@ function WarpPaneShell({
                 label={t("pane.moreActions")}
                 onBeforeSelect={onFocus}
                 items={[
+                  ...(onSend
+                    ? [
+                        {
+                          key: "send",
+                          label: t("pane.handoff.send"),
+                          icon: <Send className="h-3.5 w-3.5" />,
+                          onSelect: onSend,
+                        },
+                      ]
+                    : []),
                   ...(onSplit
                     ? [
                         {
@@ -766,6 +786,7 @@ function WarpPaneShell({
                           label: t("pane.splitRight"),
                           icon: <SplitSquareHorizontal />,
                           onSelect: () => onSplit("horizontal"),
+                          separatorBefore: Boolean(onSend),
                         },
                         {
                           key: "split-down",
@@ -785,7 +806,7 @@ function WarpPaneShell({
                           ),
                           icon: maximized ? <Minimize2 /> : <Maximize2 />,
                           onSelect: onToggleMaximize,
-                          separatorBefore: Boolean(onSplit),
+                          separatorBefore: Boolean(onSplit || onSend),
                         },
                       ]
                     : []),
@@ -796,7 +817,7 @@ function WarpPaneShell({
                           label: t("pane.minimize"),
                           icon: <Minus />,
                           onSelect: onMinimize,
-                          separatorBefore: Boolean(onSplit) && !onToggleMaximize,
+                          separatorBefore: Boolean(onSplit || onSend) && !onToggleMaximize,
                         },
                       ]
                     : []),
@@ -807,6 +828,7 @@ function WarpPaneShell({
                           label: t("pane.popout.open"),
                           icon: <ExternalLink />,
                           onSelect: () => popOut("menu"),
+                          separatorBefore: Boolean(onSend) && !onSplit && !onToggleMaximize && !onMinimize,
                         },
                       ]
                     : []),
@@ -817,6 +839,8 @@ function WarpPaneShell({
                           label: t("pane.popout.dock"),
                           icon: <PanelLeftOpen />,
                           onSelect: () => onDockPane(pane.id),
+                          separatorBefore:
+                            Boolean(onSend) && !onSplit && !onToggleMaximize && !onMinimize && !onPopOutPane,
                         },
                       ]
                     : []),
@@ -825,6 +849,11 @@ function WarpPaneShell({
             </div>
           )}
           <div className="flex items-center gap-0.5 @max-[420px]/pane-header:hidden">
+            {onSend && (
+              <IconBtn title={t("pane.handoff.send")} onClick={onSend}>
+                <Send className="h-3.5 w-3.5" />
+              </IconBtn>
+            )}
             {onSplit && (
               <>
                 <IconBtn title={t("pane.splitRight")} onClick={() => onSplit("horizontal")}>

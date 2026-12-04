@@ -332,6 +332,35 @@ export class ClaudeFullCollector {
   }
 }
 
+/**
+ * The last non-empty assistant reply in a transcript.
+ * Walks the whole file and keeps one message, so a long session still yields
+ * its latest reply instead of the first page of `ClaudeFullCollector`.
+ */
+export class ClaudeLastAssistantCollector {
+  text = "";
+  truncated = false;
+  found = false;
+
+  constructor(private readonly maxChars: number) {}
+
+  add(line: string): void {
+    if (!claudeLineMayMatter(line)) return;
+    const info = parseClaudeLine(line);
+    if (!info || info.kind !== "message" || info.role !== "assistant") return;
+    const raw = info.text.trim();
+    if (!raw) return;
+    this.found = true;
+    if (raw.length > this.maxChars) {
+      this.text = raw.slice(0, this.maxChars);
+      this.truncated = true;
+    } else {
+      this.text = raw;
+      this.truncated = false;
+    }
+  }
+}
+
 /** Lower-cased search terms (whitespace separated); empty when the query is blank. */
 export function searchTerms(query: string): string[] {
   return query

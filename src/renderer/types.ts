@@ -1330,6 +1330,15 @@ export interface ElectronAPI {
     provider: ConversationProviderId,
     sessionId: string,
   ) => Promise<{ success: boolean; detail?: ConversationDetail; error?: string }>;
+  /** Latest assistant reply in one conversation. Empty text when the session has none. */
+  conversationsLastAssistant: (
+    provider: ConversationProviderId,
+    sessionId: string,
+  ) => Promise<{
+    success: boolean;
+    message?: { text: string; truncated: boolean };
+    error?: string;
+  }>;
   /** Full-text search across conversations; a newer call cancels an older one. */
   conversationsSearch: (
     query: string,
