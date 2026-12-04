@@ -17,12 +17,14 @@ import {
   type ConversationSummary,
 } from "../shared/conversation-history.js";
 import { claudeConfigDirForEnv } from "./agent-session.js";
+import { CodexConversationProvider } from "./codex-conversation-provider.js";
+import { CursorConversationProvider } from "./cursor-conversation-provider.js";
 import { readJsonlLines } from "./jsonl-line-reader.js";
 
 /**
- * A source of past agent conversations. Only Claude Code is implemented; Codex /
- * Gemini sessions can join by implementing this interface and adding the provider
- * to `conversationProviders()`.
+ * A source of past agent conversations. Claude, Codex and Cursor each implement
+ * this. Listing and search fan out in `conversation-history-handlers.ts`.
+ * Resume in a pane stays Claude-only until a tool can pin a session id at launch.
  */
 export interface ConversationProvider {
   readonly id: ConversationProviderId;
@@ -208,6 +210,7 @@ export class ClaudeConversationProvider implements ConversationProvider {
       gitBranch: head.gitBranch,
       sizeBytes: file.size,
       resumable: !!pick.cwd && pick.matchesFolder && cwdExists.get(pick.cwd) === true,
+      resumeSupported: true,
     };
   }
 
@@ -361,7 +364,11 @@ let providers: ConversationProvider[] | null = null;
 
 /** All registered conversation providers (singletons so caches survive between calls). */
 export function conversationProviders(): ConversationProvider[] {
-  providers ??= [new ClaudeConversationProvider()];
+  providers ??= [
+    new ClaudeConversationProvider(),
+    new CodexConversationProvider(),
+    new CursorConversationProvider(),
+  ];
   return providers;
 }
 

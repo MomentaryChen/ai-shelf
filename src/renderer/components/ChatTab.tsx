@@ -92,6 +92,7 @@ import {
   ConversationHistoryDialog,
   type ConversationResumeOutcome,
 } from "./ConversationHistoryDialog";
+import { WeekSheetDialog } from "./WeekSheetDialog";
 import type { ConversationSummary } from "../../shared/conversation-history.js";
 import { savedCommandNameFor } from "../terminal/command-history";
 import {
@@ -368,6 +369,7 @@ function ChatTabInner({
   const reopenInFlightRef = useRef(false);
   const [commandHistoryOpen, setCommandHistoryOpen] = useState(false);
   const [conversationHistoryOpen, setConversationHistoryOpen] = useState(false);
+  const [weekSheetGroupId, setWeekSheetGroupId] = useState<string | null>(null);
   /** Pane the "new pane in a git worktree" dialog splits from. */
   const [worktreePaneId, setWorktreePaneId] = useState<string | null>(null);
   const [pendingDeleteGroup, setPendingDeleteGroup] = useState<{ id: string; name: string } | null>(
@@ -2672,6 +2674,7 @@ function ChatTabInner({
         onCreateGroup={() => {
           setCreateGroupOpen(true);
         }}
+        onOpenWeekSheet={(groupId) => setWeekSheetGroupId(groupId)}
         onRenameGroup={(groupId) => {
           setSelectedGroupId(groupId);
           setRenameGroupOpen(true);
@@ -2973,6 +2976,7 @@ function ChatTabInner({
         onClose={() => setConversationHistoryOpen(false)}
         onResume={(session) => resumeConversation(session)}
       />
+      <WeekSheetDialog groupId={weekSheetGroupId} onClose={() => setWeekSheetGroupId(null)} />
       <CommandHistoryPanel
         open={commandHistoryOpen}
         onClose={() => setCommandHistoryOpen(false)}

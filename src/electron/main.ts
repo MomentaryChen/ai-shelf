@@ -189,6 +189,7 @@ import { registerOpenInEditorHandlers } from "./open-in-editor.js";
 import { registerWslHandlers } from "./wsl-handlers.js";
 import { registerGitHandlers } from "./git-handlers.js";
 import { registerConversationHistoryHandlers } from "./conversation-history-handlers.js";
+import { registerWeekSheetHandlers } from "./week-sheet-handlers.js";
 import { registerInstructionFilesHandlers } from "./instruction-files-handlers.js";
 import { initSystemResume } from "./system-resume.js";
 import {
@@ -261,6 +262,7 @@ registerOpenInEditorHandlers();
 registerWslHandlers();
 registerGitHandlers();
 registerConversationHistoryHandlers();
+registerWeekSheetHandlers();
 registerInstructionFilesHandlers();
 
 /** Update commands for each AI tool */
