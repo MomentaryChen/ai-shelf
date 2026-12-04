@@ -12,6 +12,7 @@ GitHub Releases use the matching `## [x.y.z]` section here as the release descri
 ### Added
 
 - **Open the worktree folder** — When a pane has a linked worktree, the status-bar folder button offers two paths: this folder, and either the worktree Claude entered or the main checkout. A drive-letter worktree opens as that drive path. A worktree on the Linux filesystem opens as `\\wsl$\<distro>\…`.
+- **Finish from change review** — The review dialog can commit the files it lists, push the current branch, and open a pull request. The commit does not take other staged files with it, and the push is never a force push.
 
 ### Fixed
 

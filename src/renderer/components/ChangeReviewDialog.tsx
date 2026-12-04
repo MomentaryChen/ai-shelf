@@ -18,9 +18,10 @@ import {
   type ChangeStatus,
   type UnifiedDiffLine,
 } from "../../shared/git-change-review.js";
-import { invalidateGitInfo } from "../terminal/git-info-store";
+import { invalidateGitInfo, usePaneGitInfo } from "../terminal/git-info-store";
 import { setChangeReviewCount } from "../terminal/change-review-store";
 import { ConfirmDialog } from "./ConfirmDialog";
+import type { ShipError } from "../../shared/git-ship.js";
 
 const DIFF_MAX_LINES = 4_000;
 
@@ -34,6 +35,17 @@ const STATUS_LABEL: Record<ChangeStatus, MessageKey> = {
   A: "git.review.status.A",
   M: "git.review.status.M",
   D: "git.review.status.D",
+};
+
+const SHIP_ERROR: Record<ShipError["code"], MessageKey> = {
+  "empty-message": "git.ship.err.emptyMessage",
+  "message-too-long": "git.ship.err.messageTooLong",
+  "invalid-path": "git.review.err.invalidPath",
+  detached: "git.ship.err.detached",
+  "index-dirty": "git.ship.err.indexDirty",
+  "nothing-to-commit": "git.ship.err.nothingToCommit",
+  "gh-missing": "git.ship.err.ghMissing",
+  "git-failed": "git.ship.err.gitFailed",
 };
 
 const ERROR_KEY: Record<ChangeReviewError["code"], MessageKey> = {
@@ -78,6 +90,7 @@ interface Props {
 /** File list + diff of what changed in a pane's repo since its baseline, with per-file revert. */
 export function ChangeReviewDialog({ open, sessionId, cwd, onClose }: Props) {
   const { t } = useLocale();
+  const info = usePaneGitInfo(open ? cwd : null);
   const [files, setFiles] = useState<ChangedFile[] | null>(null);
   const [baseline, setBaseline] = useState<ChangeReviewBaselineInfo | null>(null);
   const [snapshot, setSnapshot] = useState<string | null>(null);
@@ -87,6 +100,10 @@ export function ChangeReviewDialog({ open, sessionId, cwd, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [confirmRevert, setConfirmRevert] = useState<ChangedFile | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [message, setMessage] = useState("");
+  const [base, setBase] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [prUrl, setPrUrl] = useState<string | null>(null);
   const listSeq = useRef(0);
   const diffSeq = useRef(0);
 
@@ -134,6 +151,10 @@ export function ChangeReviewDialog({ open, sessionId, cwd, onClose }: Props) {
     setDiff({ kind: "idle" });
     setConfirmRevert(null);
     setConfirmReset(false);
+    setMessage("");
+    setBase("");
+    setNotice(null);
+    setPrUrl(null);
     void load();
   }, [open, load]);
 
@@ -205,6 +226,79 @@ export function ChangeReviewDialog({ open, sessionId, cwd, onClose }: Props) {
       setError(t("git.review.err.gitFailed", { error: err instanceof Error ? err.message : String(err) }));
     } finally {
       if (seq === listSeq.current) setBusy(false);
+    }
+  }
+
+  const shipPaths = (files ?? []).filter((f) => !f.gitlink).map((f) => f.path);
+  const detached = info?.detached === true;
+
+  function shipMessage(e: ShipError): string {
+    return t(SHIP_ERROR[e.code], { error: e.error ?? "" });
+  }
+
+  async function commitFiles() {
+    if (!message.trim() || shipPaths.length === 0 || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await window.api.gitShipCommit({ sessionId, cwd, message, paths: shipPaths });
+      if (!r.ok) {
+        setError(shipMessage(r));
+        return;
+      }
+      setNotice(t("git.ship.committed", { commit: r.commit }));
+      invalidateGitInfo();
+    } catch (err) {
+      setError(t("git.ship.err.gitFailed", { error: err instanceof Error ? err.message : String(err) }));
+      return;
+    } finally {
+      setBusy(false);
+    }
+    await load();
+  }
+
+  async function pushBranch() {
+    if (busy || detached) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await window.api.gitShipPush({ sessionId, cwd });
+      if (!r.ok) setError(shipMessage(r));
+      else {
+        setNotice(r.summary ? `${t("git.ship.pushed")}: ${r.summary}` : t("git.ship.pushed"));
+        invalidateGitInfo();
+      }
+    } catch (err) {
+      setError(t("git.ship.err.gitFailed", { error: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openPullRequest() {
+    if (busy || detached) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await window.api.gitShipPr({
+        sessionId,
+        cwd,
+        message,
+        base: base.trim() || undefined,
+      });
+      if (!r.ok) {
+        setError(shipMessage(r));
+        return;
+      }
+      setPrUrl(r.url);
+      setNotice(t(r.created ? "git.ship.prOpened" : "git.ship.prExists"));
+    } catch (err) {
+      setError(t("git.ship.err.gitFailed", { error: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -422,6 +516,83 @@ export function ChangeReviewDialog({ open, sessionId, cwd, onClose }: Props) {
                 )}
               </div>
             </div>
+          </div>
+
+          <div className="flex shrink-0 flex-col gap-1.5 border-t border-chrome-border-subtle pt-2">
+            <div className="flex items-center gap-2">
+              <label className="shrink-0 text-[11px] text-chrome-text-subtle" htmlFor="git-ship-message">
+                {t("git.ship.message")}
+              </label>
+              {info?.branch ? (
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-chrome-text-dim" title={info.branch}>
+                  {info.branch}
+                </span>
+              ) : null}
+            </div>
+            <textarea
+              id="git-ship-message"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder={t("git.ship.messagePlaceholder")}
+              disabled={busy}
+              rows={2}
+              className="max-h-24 resize-none rounded-md border border-chrome-border-input bg-chrome-surface-focus px-2 py-1.5 font-mono text-[12px] text-chrome-text outline-none focus-visible:border-chrome-border-focus"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="chromeOutline"
+                size="sm"
+                className="h-8 text-[12px]"
+                disabled={busy || !message.trim() || shipPaths.length === 0}
+                onClick={() => void commitFiles()}
+              >
+                {t("git.ship.commit")}
+              </Button>
+              <Button
+                type="button"
+                variant="chromeOutline"
+                size="sm"
+                className="h-8 text-[12px]"
+                disabled={busy || detached}
+                onClick={() => void pushBranch()}
+              >
+                {t("git.ship.push")}
+              </Button>
+              <label className="sr-only" htmlFor="git-ship-base">
+                {t("git.ship.base")}
+              </label>
+              <input
+                id="git-ship-base"
+                value={base}
+                onChange={(e) => setBase(e.target.value)}
+                placeholder={t("git.ship.basePlaceholder")}
+                disabled={busy || detached}
+                spellCheck={false}
+                className="h-8 w-28 rounded-md border border-chrome-border-input bg-chrome-surface-focus px-2 font-mono text-[12px] text-chrome-text outline-none focus-visible:border-chrome-border-focus"
+              />
+              <Button
+                type="button"
+                variant="chromeOutline"
+                size="sm"
+                className="h-8 text-[12px]"
+                disabled={busy || detached}
+                onClick={() => void openPullRequest()}
+              >
+                {t("git.ship.pr")}
+              </Button>
+              {prUrl ? (
+                <button
+                  type="button"
+                  className="cursor-pointer truncate font-mono text-[11px] text-chrome-text-subtle underline-offset-2 hover:underline focus-visible:underline"
+                  onClick={() => void window.api.openExternal(prUrl)}
+                >
+                  {prUrl}
+                </button>
+              ) : null}
+            </div>
+            {notice ? <p className="text-[11px] text-chrome-text-subtle">{notice}</p> : null}
+            <p className="text-[11px] text-chrome-text-dim">{t("git.ship.hint")}</p>
           </div>
         </DialogContent>
       </Dialog>

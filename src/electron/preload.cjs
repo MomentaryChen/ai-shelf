@@ -409,4 +409,7 @@ contextBridge.exposeInMainWorld("api", {
   gitChangeReviewDiff: (req) => ipcRenderer.invoke("git-change-review-diff", req),
   gitChangeReviewRevert: (req) => ipcRenderer.invoke("git-change-review-revert", req),
   gitChangeReviewReset: (req) => ipcRenderer.invoke("git-change-review-reset", req),
+  gitShipCommit: (req) => ipcRenderer.invoke("git-ship-commit", req),
+  gitShipPush: (req) => ipcRenderer.invoke("git-ship-push", req),
+  gitShipPr: (req) => ipcRenderer.invoke("git-ship-pr", req),
 });
