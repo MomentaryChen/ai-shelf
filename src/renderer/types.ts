@@ -12,6 +12,7 @@ import type {
   ChangeReviewListResult,
   ChangeReviewRequest,
 } from "../shared/git-change-review.js";
+import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
 import type { CloudSyncStateDoc, SyncBundle, SyncMeta, SyncStatus } from "../shared/sync-types.js";
 
 import type { TaskDef, TaskInput, TaskSaveResult } from "../shared/task-types.js";
@@ -1371,6 +1372,16 @@ export interface ElectronAPI {
   ) => Promise<ChangeReviewActionResult>;
   /** Make the working tree as it is now the new baseline. */
   gitChangeReviewReset: (req: ChangeReviewRequest) => Promise<ChangeReviewListResult>;
+  /** Stage the reviewed paths and commit them. Other staged paths block this. */
+  gitShipCommit: (
+    req: ChangeReviewRequest & { message: string; paths: string[] },
+  ) => Promise<ShipCommitResult>;
+  /** Push the current branch. Sets origin as upstream when the branch has none. */
+  gitShipPush: (req: ChangeReviewRequest) => Promise<ShipPushResult>;
+  /** Open a pull request, or return the URL of the one that already exists. */
+  gitShipPr: (
+    req: ChangeReviewRequest & { message?: string; base?: string },
+  ) => Promise<ShipPrResult>;
 }
 
 export type WslDistroRow = {

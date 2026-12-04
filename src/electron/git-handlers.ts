@@ -20,6 +20,7 @@ import { distroFromPtyShell, gitTargetForCwd } from "../shared/open-folder-targe
 import { claudeConfigDirForEnv } from "./agent-session.js";
 import { lookupAgentWorktreeFolder, wslIdentity, wslProjectsDir } from "./agent-worktree-folder.js";
 import { registerChangeReviewHandlers } from "./git-change-review.js";
+import { registerGitShipHandlers } from "./git-ship.js";
 import { listRunningWslDistros } from "./wsl-exec.js";
 
 export const PROBE_TIMEOUT_MS = 2_500;
@@ -302,4 +303,5 @@ export function registerGitHandlers(): void {
   ipcMain.handle("git-worktree-add", (_event, req: unknown) => addWorktree(req));
   ipcMain.handle("agent-worktree-folder", (_event, req: unknown) => agentWorktreeFolder(req));
   registerChangeReviewHandlers();
+  registerGitShipHandlers();
 }
