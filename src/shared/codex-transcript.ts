@@ -191,6 +191,34 @@ export class CodexFullCollector {
   }
 }
 
+/**
+ * The last non-empty assistant reply in a rollout.
+ * A response item and the matching event repeat the same text; writing it
+ * again leaves the same reply.
+ */
+export class CodexLastAssistantCollector {
+  text = "";
+  truncated = false;
+  found = false;
+
+  constructor(private readonly maxChars: number) {}
+
+  add(line: string): void {
+    const info = parseCodexLine(line);
+    if (!info || info.kind !== "message" || info.role !== "assistant") return;
+    const raw = info.text.trim();
+    if (!raw) return;
+    this.found = true;
+    if (raw.length > this.maxChars) {
+      this.text = raw.slice(0, this.maxChars);
+      this.truncated = true;
+    } else {
+      this.text = raw;
+      this.truncated = false;
+    }
+  }
+}
+
 /** Search one rollout. Repeated response/event pairs count once. */
 export class CodexSearchCollector {
   matchCount = 0;

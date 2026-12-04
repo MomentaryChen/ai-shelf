@@ -231,6 +231,30 @@ export class CursorFullCollector {
   }
 }
 
+/** The last non-empty assistant reply in an agent transcript. */
+export class CursorLastAssistantCollector {
+  text = "";
+  truncated = false;
+  found = false;
+
+  constructor(private readonly maxChars: number) {}
+
+  add(line: string): void {
+    const info = parseCursorLine(line);
+    if (!info || info.kind !== "message" || info.role !== "assistant") return;
+    const raw = info.text.trim();
+    if (!raw) return;
+    this.found = true;
+    if (raw.length > this.maxChars) {
+      this.text = raw.slice(0, this.maxChars);
+      this.truncated = true;
+    } else {
+      this.text = raw;
+      this.truncated = false;
+    }
+  }
+}
+
 export class CursorSearchCollector {
   matchCount = 0;
   snippet: string | null = null;

@@ -6,6 +6,7 @@ import { isValidAgentSessionId } from "../shared/agent-session-resume.js";
 import {
   CursorFullCollector,
   CursorHeadCollector,
+  CursorLastAssistantCollector,
   CursorSearchCollector,
   isCursorSessionId,
   resolveCursorProjectSlug,
@@ -244,6 +245,18 @@ export class CursorConversationProvider implements ConversationProvider {
       messages: full.messages,
       truncated: full.truncated,
     };
+  }
+
+  async readLastAssistant(
+    sessionId: string,
+    opts: { maxChars?: number } = {},
+  ): Promise<{ text: string; truncated: boolean } | null> {
+    const file = await this.fileFor(sessionId);
+    if (!file) return null;
+    const col = new CursorLastAssistantCollector(opts.maxChars ?? 12_000);
+    for await (const line of readJsonlLines(file.path)) col.add(line);
+    if (!col.found) return { text: "", truncated: false };
+    return { text: col.text, truncated: col.truncated };
   }
 
   async searchSessions(

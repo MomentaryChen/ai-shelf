@@ -13,6 +13,10 @@ GitHub Releases use the matching `## [x.y.z]` section here as the release descri
 
 - **Open the worktree folder** — When a pane has a linked worktree, the status-bar folder button offers two paths: this folder, and either the worktree Claude entered or the main checkout. A drive-letter worktree opens as that drive path. A worktree on the Linux filesystem opens as `\\wsl$\<distro>\…`.
 
+### Fixed
+
+- **Last reply from Codex and Cursor** — Reading the latest assistant message works for those transcripts too, so handing a reply to another conversation type-checks and returns that text.
+
 ## [5.4.0] - 2026-11-27
 
 Rearrange the panes you already have, bring back one you just closed, and choose how much the others fade.
