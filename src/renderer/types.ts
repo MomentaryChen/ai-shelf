@@ -1321,6 +1321,15 @@ export interface ElectronAPI {
   gitCwdInfo: (cwd: string) => Promise<GitCwdInfo | null>;
   /** `git worktree add` next to the main checkout of the repo at `req.cwd`. */
   gitWorktreeAdd: (req: GitWorktreeAddRequest) => Promise<GitWorktreeAddResult>;
+  /**
+   * Windows path of the linked worktree this Claude session has entered, or
+   * null when it is still on the pane folder (or the session cannot be read).
+   */
+  agentWorktreeFolder: (req: {
+    cwd: string;
+    agentSessionId?: string;
+    shell?: string | null;
+  }) => Promise<{ path: string | null }>;
   /** Past agent conversations (Claude Code transcripts), newest first. */
   conversationsList: (opts?: {
     /** Re-check cached facts such as whether each session's folder still exists. */

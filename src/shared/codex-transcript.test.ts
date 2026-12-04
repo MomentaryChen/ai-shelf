@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   CodexFullCollector,
   CodexHeadCollector,
+  CodexLastAssistantCollector,
   codexSessionIdFromName,
   parseCodexLine,
 } from "./codex-transcript.js";
@@ -93,6 +94,36 @@ describe("codex transcripts", () => {
       full.messages.map((m) => m.text),
       ["Hello", "Hi"],
     );
+  });
+
+  it("keeps the latest assistant reply and cuts it at the cap", () => {
+    const col = new CodexLastAssistantCollector(4);
+    const lines = [
+      JSON.stringify({
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "First." }],
+        },
+      }),
+      JSON.stringify({
+        type: "event_msg",
+        payload: { type: "agent_message", message: "First." },
+      }),
+      JSON.stringify({
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "  Later reply  " }],
+        },
+      }),
+    ];
+    for (const line of lines) col.add(line);
+    assert.equal(col.found, true);
+    assert.equal(col.text, "Late");
+    assert.equal(col.truncated, true);
   });
 
   it("takes the title and cwd from the head of a rollout", () => {

@@ -75,5 +75,11 @@ describe("CursorConversationProvider", () => {
     });
     assert.equal(found.hits.length, 1);
     assert.equal(found.hits[0]?.matchCount, 1);
+
+    assert.deepEqual(await provider.readLastAssistant(id, { maxChars: 10 }), {
+      text: "The sheet ",
+      truncated: true,
+    });
+    assert.equal(await provider.readLastAssistant("not-a-session"), null);
   });
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   CursorFullCollector,
+  CursorLastAssistantCollector,
   cursorProjectSlug,
   cursorUserPrompt,
   parseCursorLine,
@@ -87,5 +88,30 @@ describe("cursor transcripts", () => {
     assert.equal(full.messageCount, 2);
     assert.equal(full.messages[1]?.text, "Looking at the status bar.");
     assert.equal(parseCursorLine("{not json"), null);
+  });
+
+  it("keeps the latest assistant reply and ignores the user prompt", () => {
+    const col = new CursorLastAssistantCollector(8);
+    col.add(
+      JSON.stringify({
+        role: "assistant",
+        message: { content: [{ type: "text", text: "First pass." }] },
+      }),
+    );
+    col.add(
+      JSON.stringify({
+        role: "user",
+        message: { content: [{ type: "text", text: "<user_query>Again</user_query>" }] },
+      }),
+    );
+    col.add(
+      JSON.stringify({
+        role: "assistant",
+        message: { content: [{ type: "text", text: "  Done now.  " }] },
+      }),
+    );
+    assert.equal(col.found, true);
+    assert.equal(col.text, "Done now");
+    assert.equal(col.truncated, true);
   });
 });
