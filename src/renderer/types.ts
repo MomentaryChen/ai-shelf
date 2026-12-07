@@ -1178,7 +1178,6 @@ export interface ElectronAPI {
   }) => Promise<{ ok: boolean }>;
   setTrayPaneAttention: (count: number) => Promise<{ ok: boolean; count: number }>;
   openChatWindow: () => Promise<void>;
-  openSettingsWindow: () => Promise<void>;
   notifySettingsChanged: () => Promise<{ ok: true }>;
   toggleDevTools: () => Promise<void>;
   onTrayActivateProfile: (cb: (profileId: string) => void) => () => void;

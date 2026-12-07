@@ -194,7 +194,6 @@ import { registerWeekSheetHandlers } from "./week-sheet-handlers.js";
 import { registerInstructionFilesHandlers } from "./instruction-files-handlers.js";
 import { initSystemResume } from "./system-resume.js";
 import {
-  boundsCenteredOnWindow,
   getInitialWindowBounds,
   initDisplayWatcher,
   trackWindowState,
@@ -281,7 +280,6 @@ const TOOL_UPDATE_COMMANDS: Record<string, { check: string[]; update: string[]; 
 
 let mainWindow: BrowserWindow | null = null;
 let chatWindow: BrowserWindow | null = null;
-let settingsWindow: BrowserWindow | null = null;
 
 function getTrayDeps(): TrayDeps {
   return {
@@ -611,35 +609,6 @@ function createChatWindow(opener?: BrowserWindow | null) {
   });
 }
 
-/**
- * Short-lived settings dialog: owned by the window that opened it, so it stays above
- * that window and opens centered on the same monitor.
- */
-function createSettingsWindow(opener?: BrowserWindow | null) {
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    settingsWindow.focus();
-    return;
-  }
-  const size = { width: 680, height: 760 };
-  const parent = opener && !opener.isDestroyed() ? opener : (mainWindow ?? undefined);
-  settingsWindow = new BrowserWindow({
-    ...(boundsCenteredOnWindow(size, parent) ?? size),
-    parent,
-    minWidth: 560,
-    minHeight: 560,
-    title: formatWindowTitle("Terminal Settings"),
-    icon: APP_ICON,
-    webPreferences: sharedWebPreferences,
-    autoHideMenuBar: true,
-    backgroundColor: "#0f172a",
-  });
-  settingsWindow.loadURL(getRendererPageUrl("settings"));
-  attachWindow(settingsWindow, "Terminal Settings");
-  settingsWindow.on("closed", () => {
-    settingsWindow = null;
-  });
-}
-
 initPaneViews({
   webPreferences: sharedWebPreferences,
   icon: APP_ICON,
@@ -651,10 +620,6 @@ initPaneViews({
 
 ipcMain.handle("open-chat-window", (event) => {
   createChatWindow(BrowserWindow.fromWebContents(event.sender));
-});
-
-ipcMain.handle("open-settings-window", (event) => {
-  createSettingsWindow(BrowserWindow.fromWebContents(event.sender));
 });
 
 ipcMain.handle("toggle-devtools", (event) => {
@@ -1700,9 +1665,9 @@ function appendPtyBuffer(sessionId: string, data: string) {
 
 /**
  * Windows that may host terminals: renderer pages (main, #chat, popout / pane
- * views) except the settings dialog. Auth popups, the hidden claude.ai usage
- * window and other external pages never listen for PTY events, so skip the
- * per-chunk IPC copy to them.
+ * views) except the standalone settings page. Auth popups, the hidden claude.ai
+ * usage window and other external pages never listen for PTY events, so skip
+ * the per-chunk IPC copy to them.
  */
 function ptyBroadcastTargets(): BrowserWindow[] {
   let rendererPage: string | null = null;
@@ -1713,9 +1678,10 @@ function ptyBroadcastTargets(): BrowserWindow[] {
   }
   return BrowserWindow.getAllWindows().filter((win) => {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return false;
-    if (win === settingsWindow) return false;
     if (!rendererPage) return true;
-    return win.webContents.getURL().startsWith(rendererPage);
+    const url = win.webContents.getURL();
+    if (url.includes("#settings")) return false;
+    return url.startsWith(rendererPage);
   });
 }
 
