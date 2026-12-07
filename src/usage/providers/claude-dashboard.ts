@@ -1,4 +1,5 @@
 import type { UsageQuotaWindow, UsageToolSnapshot } from "../types.js";
+import { rejectIfUsageAuthFailed, UsageAuthUnavailableError } from "../auth-unavailable.js";
 
 const DASHBOARD_BASE = "https://claude.ai";
 interface UsageWindow {
@@ -92,13 +93,6 @@ function dashboardHeaders(cookies: ParsedCookies): Record<string, string> {
   };
 }
 
-function forbiddenMessageFallback(): string {
-  return [
-    "Forbidden: claude.ai rejected the session.",
-    "Copy a fresh sessionKey from DevTools (logged into claude.ai). cf_clearance is optional — restart the app after updating credentials.",
-  ].join(" ");
-}
-
 async function dashboardGetViaNet(cookies: ParsedCookies, path: string): Promise<unknown> {
   const { chromiumFetch } = await import("../chromium-fetch.js");
   const res = await chromiumFetch(`${DASHBOARD_BASE}${path}`, {
@@ -106,12 +100,13 @@ async function dashboardGetViaNet(cookies: ParsedCookies, path: string): Promise
     signal: AbortSignal.timeout(30_000),
   });
   const payload = await res.json().catch(() => ({}));
+  const msg =
+    typeof payload === "object" && payload && "error" in payload
+      ? String((payload as { error?: string }).error ?? res.statusText)
+      : res.statusText;
+  rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) {
-    if (res.status === 403) throw new Error(forbiddenMessageFallback());
-    const msg =
-      typeof payload === "object" && payload && "error" in payload
-        ? String((payload as { error?: string }).error ?? res.statusText)
-        : res.statusText;
+    if (res.status === 403) throw new UsageAuthUnavailableError();
     throw new Error(msg || `HTTP ${res.status}`);
   }
   return payload;

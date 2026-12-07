@@ -402,6 +402,13 @@ function ToolUsageDetail({ snapshot }: { snapshot: UsageToolSnapshot }) {
   }
 
   if (snapshot.status === "error") {
+    if (snapshot.messageKey) {
+      return (
+        <p className="text-[13px] leading-relaxed text-text-secondary">
+          {t(snapshot.messageKey as MessageKey)}
+        </p>
+      );
+    }
     return <p className="text-[13px] text-fail">{snapshot.error}</p>;
   }
 

@@ -2,6 +2,7 @@ import { fetchCursorDashboardUsage } from "./cursor-dashboard.js";
 import { aggregateCursorEvents, chunkDateRanges, type CursorUsageEvent } from "./cursor-shared.js";
 import { quotasFromTeamSpend, type CursorTeamSpendResponse } from "./cursor-spending.js";
 import type { UsageQuotaWindow } from "../types.js";
+import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
 
 const API_BASE = "https://api.cursor.com";
 
@@ -31,15 +32,14 @@ async function cursorAdminPost(
     signal: AbortSignal.timeout(30_000),
   });
   const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      typeof payload === "object" && payload && "message" in payload
-        ? String((payload as { message?: string }).message ?? res.statusText)
-        : typeof payload === "object" && payload && "error" in payload
-          ? String((payload as { error?: string }).error ?? res.statusText)
-          : res.statusText;
-    throw new Error(msg || `HTTP ${res.status}`);
-  }
+  const msg =
+    typeof payload === "object" && payload && "message" in payload
+      ? String((payload as { message?: string }).message ?? res.statusText)
+      : typeof payload === "object" && payload && "error" in payload
+        ? String((payload as { error?: string }).error ?? res.statusText)
+        : res.statusText;
+  rejectIfUsageAuthFailed(res, msg);
+  if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
   return payload;
 }
 
