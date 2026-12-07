@@ -1028,7 +1028,7 @@ export const en = {
   "conversations.updated": "Updated {time}",
   "conversations.messages": "{count} messages",
   "conversations.resume": "Resume in new pane",
-  "conversations.resumeTitle": "Open a pane in this folder and run claude --resume",
+  "conversations.resumeTitle": "Open a pane in this folder and continue this conversation",
   "conversations.notResumable": "Can't resume here: the folder no longer exists or doesn't match where the conversation was saved.",
   "conversations.resumeUnsupported": "This conversation can be read here. Opening it again in a pane is not available for this tool yet.",
   "conversations.previewFailed": "Could not load this conversation.",
@@ -1086,7 +1086,7 @@ export const en = {
   "settings.agentSessions.title": "AI agent conversations",
   "settings.resumeAgentSessions": "Resume agent conversations",
   "settings.resumeAgentSessionsHint":
-    "Claude Code panes reopen their previous conversation after a restart (if its transcript still exists). Not available in WSL panes. After /clear, the conversation before the clear is resumed; use “Start new conversation” in the pane menu to reset.",
+    "Claude Code, Codex, and Cursor agent panes reopen the previous conversation after a restart when the transcript is still there. Cursor agent creates the chat before the pane starts. Codex records the id once the session file appears. Not available over SSH, or for Codex and Cursor in WSL. After /clear in Claude, the conversation before the clear is resumed; use “Start new conversation” in the pane menu to reset.",
   "git.status.branch": "Branch: {branch}",
   "git.status.detached": "Detached HEAD at {sha}",
   "git.status.worktree": "Linked worktree: {path}",

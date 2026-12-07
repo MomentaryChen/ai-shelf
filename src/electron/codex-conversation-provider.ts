@@ -61,9 +61,17 @@ async function mapLimit<T, R>(
 const sameStamp = (a: FileStamp | undefined, b: FileStamp) =>
   !!a && a.mtimeMs === b.mtimeMs && a.size === b.size;
 
+async function dirExists(dir: string): Promise<boolean> {
+  try {
+    return (await stat(dir)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Codex CLI rollouts under `$CODEX_HOME/sessions`. Readable here; not resumed
- * in a pane, because a pane cannot pin the session id at launch.
+ * Codex CLI rollouts under `$CODEX_HOME/sessions`. A pane resumes one with
+ * `codex resume <id>` when the saved cwd still exists.
  */
 export class CodexConversationProvider implements ConversationProvider {
   readonly id = "codex" as const;
@@ -139,7 +147,11 @@ export class CodexConversationProvider implements ConversationProvider {
     return entry;
   }
 
-  private toSummary(file: IndexedFile, head: HeadCacheEntry): ConversationSummary {
+  private toSummary(
+    file: IndexedFile,
+    head: HeadCacheEntry,
+    resumable: boolean,
+  ): ConversationSummary {
     const count = this.counts.get(file.path);
     return {
       provider: "codex",
@@ -152,9 +164,18 @@ export class CodexConversationProvider implements ConversationProvider {
       messageCount: count && sameStamp(count, file) ? count.count : null,
       gitBranch: head.gitBranch,
       sizeBytes: file.size,
-      resumable: false,
-      resumeSupported: false,
+      resumable,
+      resumeSupported: true,
     };
+  }
+
+  private async resumableCwd(cwd: string | null, known: Map<string, boolean>): Promise<boolean> {
+    if (!cwd) return false;
+    const hit = known.get(cwd);
+    if (hit !== undefined) return hit;
+    const ok = await dirExists(cwd);
+    known.set(cwd, ok);
+    return ok;
   }
 
   async listSessions(): Promise<ConversationSummary[]> {
@@ -163,11 +184,15 @@ export class CodexConversationProvider implements ConversationProvider {
     for (const key of this.heads.keys()) if (!live.has(key)) this.heads.delete(key);
     for (const key of this.counts.keys()) if (!live.has(key)) this.counts.delete(key);
     const heads = await mapLimit(files, SCAN_CONCURRENCY, (f) => this.readHead(f));
+    const known = new Map<string, boolean>();
+    const rows = files.flatMap((file, i) => {
+      const head = heads[i];
+      return head.title || head.cwd ? [{ file, head }] : [];
+    });
     return sortByUpdated(
-      files
-        .map((file, i) => ({ file, head: heads[i] }))
-        .filter(({ head }) => head.title || head.cwd)
-        .map(({ file, head }) => this.toSummary(file, head)),
+      await mapLimit(rows, SCAN_CONCURRENCY, async ({ file, head }) =>
+        this.toSummary(file, head, await this.resumableCwd(head.cwd, known)),
+      ),
     );
   }
 
@@ -205,8 +230,9 @@ export class CodexConversationProvider implements ConversationProvider {
     });
     const head = await this.readHead(file);
     if (!head.title && !head.cwd) return null;
+    const resumable = await this.resumableCwd(head.cwd, new Map());
     return {
-      summary: { ...this.toSummary(file, head), messageCount: full.messageCount },
+      summary: { ...this.toSummary(file, head, resumable), messageCount: full.messageCount },
       messages: full.messages,
       truncated: full.truncated,
     };

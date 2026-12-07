@@ -62,9 +62,17 @@ async function mapLimit<T, R>(
 const sameStamp = (a: FileStamp | undefined, b: FileStamp) =>
   !!a && a.mtimeMs === b.mtimeMs && a.size === b.size;
 
+async function dirExists(dir: string): Promise<boolean> {
+  try {
+    return (await stat(dir)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Cursor agent CLI transcripts. The IDE's `state.vscdb` is a different store
- * and is not read. These sessions can be listed; a pane cannot resume them yet.
+ * and is not read. Resume launches `agent --resume <id>` (the CLI, not the IDE).
  */
 export class CursorConversationProvider implements ConversationProvider {
   readonly id = "cursor" as const;
@@ -170,22 +178,36 @@ export class CursorConversationProvider implements ConversationProvider {
     return entry;
   }
 
-  private toSummary(file: IndexedFile, head: HeadCacheEntry): ConversationSummary {
+  private toSummary(
+    file: IndexedFile,
+    head: HeadCacheEntry,
+    resumable: boolean,
+  ): ConversationSummary {
     const count = this.counts.get(file.path);
+    const cwd = this.cwdForSlug(file.slug);
     return {
       provider: "cursor",
-      tool: "cursor",
+      tool: "agent",
       sessionId: file.sessionId,
-      cwd: this.cwdForSlug(file.slug),
+      cwd,
       title: head.title,
       startedAt: null,
       updatedAt: file.mtimeMs,
       messageCount: count && sameStamp(count, file) ? count.count : null,
       gitBranch: null,
       sizeBytes: file.size,
-      resumable: false,
-      resumeSupported: false,
+      resumable,
+      resumeSupported: true,
     };
+  }
+
+  private async resumableCwd(cwd: string | null, known: Map<string, boolean>): Promise<boolean> {
+    if (!cwd) return false;
+    const hit = known.get(cwd);
+    if (hit !== undefined) return hit;
+    const ok = await dirExists(cwd);
+    known.set(cwd, ok);
+    return ok;
   }
 
   async listSessions(opts: { refresh?: boolean } = {}): Promise<ConversationSummary[]> {
@@ -198,11 +220,15 @@ export class CursorConversationProvider implements ConversationProvider {
     for (const key of this.heads.keys()) if (!live.has(key)) this.heads.delete(key);
     for (const key of this.counts.keys()) if (!live.has(key)) this.counts.delete(key);
     const heads = await mapLimit(files, SCAN_CONCURRENCY, (f) => this.readHead(f));
+    const known = new Map<string, boolean>();
+    const rows = files.flatMap((file, i) => {
+      const head = heads[i];
+      return head.title || this.cwdForSlug(file.slug) ? [{ file, head }] : [];
+    });
     return sortByUpdated(
-      files
-        .map((file, i) => ({ file, head: heads[i] }))
-        .filter(({ file, head }) => head.title || this.cwdForSlug(file.slug))
-        .map(({ file, head }) => this.toSummary(file, head)),
+      await mapLimit(rows, SCAN_CONCURRENCY, async ({ file, head }) =>
+        this.toSummary(file, head, await this.resumableCwd(this.cwdForSlug(file.slug), known)),
+      ),
     );
   }
 
@@ -240,8 +266,9 @@ export class CursorConversationProvider implements ConversationProvider {
     });
     const head = await this.readHead(file);
     if (!head.title && !this.cwdForSlug(file.slug)) return null;
+    const resumable = await this.resumableCwd(this.cwdForSlug(file.slug), new Map());
     return {
-      summary: { ...this.toSummary(file, head), messageCount: full.messageCount },
+      summary: { ...this.toSummary(file, head, resumable), messageCount: full.messageCount },
       messages: full.messages,
       truncated: full.truncated,
     };

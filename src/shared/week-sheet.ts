@@ -228,7 +228,7 @@ export function formatWeekCost(usd: number | null, partial = false): string {
 export function weekToolLabel(tool: string): string {
   if (tool === "claude") return "Claude";
   if (tool === "codex") return "Codex";
-  if (tool === "cursor") return "Cursor";
+  if (tool === "cursor" || tool === "agent" || tool === "cursor-agent") return "Cursor";
   return tool;
 }
 

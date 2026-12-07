@@ -34,8 +34,20 @@ import { sortProviderEntries } from "../tool-sort.js";
 import { canonicalToolId, TOOL_LAUNCH_CMD, TOOL_UPDATE } from "../tools.js";
 import { resolveToolLaunchCommand } from "../tool-launch.js";
 import { testSshConnection } from "./ssh-test.js";
-import { planAgentSessionLaunch } from "../shared/agent-session-resume.js";
-import { claudeConfigDirForEnv, claudeTranscriptExists } from "./agent-session.js";
+import {
+  isValidAgentSessionId,
+  planAgentSessionLaunch,
+  userArgsControlSession,
+} from "../shared/agent-session-resume.js";
+import {
+  claudeConfigDirForEnv,
+  claudeTranscriptExists,
+  codexTranscriptExists,
+  cursorTranscriptExists,
+  listCodexRollouts,
+} from "./agent-session.js";
+import { stopCodexSessionWatch, watchCodexSession } from "./codex-session-watch.js";
+import { createCursorChat } from "./cursor-create-chat.js";
 import { wslSessionTranscriptExists } from "./agent-worktree-folder.js";
 import {
   agentSessionUsageSupported,
@@ -1827,6 +1839,14 @@ function broadcastPtyMeta(sessionId: string) {
   }
 }
 
+/** Codex learned its session id after the pane had already started. */
+function broadcastPtyAgentSession(sessionId: string, agentSessionId: string) {
+  if (!isValidAgentSessionId(agentSessionId)) return;
+  for (const win of ptyBroadcastTargets()) {
+    win.webContents.send("pty-agent-session", { sessionId, agentSessionId });
+  }
+}
+
 function resolvePtyWorkDir(cwd?: string): { ok: true; dir: string } | { ok: false; error: string } {
   const trimmed = cwd?.trim();
   if (!trimmed) return { ok: true, dir: homedir() };
@@ -1957,8 +1977,9 @@ ipcMain.handle(
     const workDir = workDirResult.dir;
 
     // Agent conversation resume (the renderer opts in via `agentSession`). SSH is
-    // skipped: that transcript is on the other machine. WSL keeps its transcript
-    // inside the distro, so the existence check looks there.
+    // skipped: that transcript is on the other machine. Claude's WSL transcript
+    // lives in the distro. Codex and Cursor transcripts are on the host, so those
+    // panes are not resumed inside WSL.
     let launchArgs = extraArgs;
     let agentSessionId: string | undefined;
     let agentSessionResumed = false;
@@ -1975,23 +1996,65 @@ ipcMain.handle(
     // Task runs also get a conversation id when resume is off, so their usage can be read;
     // it is then kept for the run record only and not returned to the pane.
     const wantsSession = !!spawnOptions?.agentSession || !!taskRun;
+    const pinForPane = !!spawnOptions?.agentSession;
+    const inWsl = shell === "wsl";
+    const cursorAgent = tool === "agent" || tool === "cursor-agent";
+    const resumeId =
+      typeof spawnOptions?.agentSession?.resumeId === "string"
+        ? spawnOptions.agentSession.resumeId
+        : undefined;
+    const cursorProjectsDir = join(homedir(), ".cursor", "projects");
+    const transcriptExists = (id: string) => {
+      if (tool === "claude") {
+        return inWsl
+          ? wslSessionTranscriptExists(wslDistro, id)
+          : claudeTranscriptExists(claudeConfigDir, workDir, id);
+      }
+      if (inWsl) return false;
+      if (tool === "codex") return codexTranscriptExists(codexHome(), workDir, id);
+      if (cursorAgent) return cursorTranscriptExists(cursorProjectsDir, workDir, id);
+      return false;
+    };
+    let freshId: string | undefined;
+    if (
+      !shellOnly &&
+      !remote &&
+      pinForPane &&
+      cursorAgent &&
+      !inWsl &&
+      !userArgsControlSession(tool, extraArgs) &&
+      !(isValidAgentSessionId(resumeId) && transcriptExists(resumeId))
+    ) {
+      freshId = (await createCursorChat(workDir)) ?? undefined;
+    }
+    const watchCodex =
+      !shellOnly &&
+      !remote &&
+      pinForPane &&
+      tool === "codex" &&
+      !inWsl &&
+      !userArgsControlSession(tool, extraArgs);
     if (!shellOnly && !remote && wantsSession) {
-      const resumeId = spawnOptions?.agentSession?.resumeId;
-      const inWsl = shell === "wsl";
       const sessionPlan = planAgentSessionLaunch({
         tool,
         extraArgs,
-        resumeId: typeof resumeId === "string" ? resumeId : undefined,
-        transcriptExists: (id) =>
-          inWsl
-            ? wslSessionTranscriptExists(wslDistro, id)
-            : claudeTranscriptExists(claudeConfigDir, workDir, id),
+        resumeId,
+        freshId,
+        transcriptExists,
         newId: randomUUID,
       });
       launchArgs = sessionPlan.extraArgs;
       agentSessionId = sessionPlan.sessionId;
       agentSessionResumed = sessionPlan.resumed;
     }
+    // Snapshot Codex rollouts before the process starts so a file it writes is
+    // new, even when the CLI creates it before spawn returns. A resumed id
+    // needs no watch.
+    const codexStartedAt = Date.now();
+    const codexBaseline =
+      watchCodex && !agentSessionId
+        ? new Set(listCodexRollouts(codexHome()).map((file) => file.id))
+        : null;
     const runAgentSessionId = agentSessionId;
     if (!spawnOptions?.agentSession) {
       agentSessionId = undefined;
@@ -2118,7 +2181,20 @@ ipcMain.handle(
       }
       if (initialInput) scheduleInitialInput(sessionId, proc, initialInput);
 
+      if (codexBaseline && !agentSessionId) {
+        watchCodexSession({
+          sessionId,
+          cwd: workDir,
+          startedAt: codexStartedAt,
+          baseline: codexBaseline,
+          onId: (id) => {
+            broadcastPtyAgentSession(sessionId, id);
+          },
+        });
+      }
+
       proc.onExit(({ exitCode }) => {
+        stopCodexSessionWatch(sessionId);
         finishTaskRun(sessionId, exitCode, "exited");
         PTY_SESSIONS.delete(sessionId);
         // Keep the output buffer for Find / export until the pane is killed.

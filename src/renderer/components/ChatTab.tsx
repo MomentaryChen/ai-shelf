@@ -1612,8 +1612,8 @@ function ChatTabInner({
 
   /**
    * Conversation history "Resume in new pane": focus the pane that already holds the
-   * conversation, else open a pane in its cwd that launches `claude --resume <id>`
-   * through the same agent-session path restored panes use.
+   * conversation, else open a pane in its cwd that resumes it through the same
+   * agent-session path restored panes use.
    */
   async function resumeConversation(session: ConversationSummary): Promise<ConversationResumeOutcome> {
     if (addingTerminal || profileBusy || isRestoring()) return "busy";

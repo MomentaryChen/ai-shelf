@@ -49,7 +49,7 @@ writeFileSync(
 describe("CodexConversationProvider", () => {
   const provider = new CodexConversationProvider(() => root);
 
-  it("lists, reads and searches a rollout without offering resume", async () => {
+  it("lists, reads and searches a rollout, and is not resumable when the folder is gone", async () => {
     const list = await provider.listSessions();
     assert.equal(list.length, 1);
     const row = list[0]!;
@@ -59,7 +59,7 @@ describe("CodexConversationProvider", () => {
     assert.equal(row.cwd, "/work/acme");
     assert.equal(row.gitBranch, "feat/x");
     assert.equal(row.title, "Fix the invoice export");
-    assert.equal(row.resumeSupported, false);
+    assert.equal(row.resumeSupported, true);
     assert.equal(row.resumable, false);
 
     const detail = await provider.readSession(id);
