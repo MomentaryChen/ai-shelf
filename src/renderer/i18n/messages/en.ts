@@ -1723,6 +1723,15 @@ export const en = {
   "tasks.editor.promptPlaceholder": "What should the agent do?",
   "tasks.editor.promptHint":
     "Sent to the agent once it is ready. Write {{ticket}} (letters, digits, _ or -) for a value you fill in at each run; {{branch}}, {{selection}} and {{file}} come pre-filled. Ctrl+Enter saves.",
+  "tasks.editor.optimize": "Optimization notes",
+  "tasks.editor.optimizePlaceholder":
+    "e.g. Each round, name what is vague, then write the full revision. Keep {{placeholders}}. Stop after three rounds if nothing material changes.",
+  "tasks.editor.optimizeHint":
+    "Not sent when you run the task. This tells the agent how to revise the prompt above. Optimize prompt saves the task, then opens a separate terminal. Copy the final version back yourself. Placeholders stay as written.",
+  "tasks.action.optimize": "Optimize prompt",
+  "tasks.action.optimizeHint":
+    "Opens a terminal and asks the agent to revise this prompt. The task is not run, and the result is not saved.",
+  "tasks.err.optimizeRequired": "Write how the agent should revise the prompt.",
   "tasks.editor.cancel": "Cancel",
   "tasks.editor.save": "Save",
   "tasks.editor.saving": "Saving…",

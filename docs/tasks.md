@@ -19,13 +19,14 @@ List bugs first, then risky changes, then style nits.
 
 ## Fields
 
-| Field         | Required | Description                                                                                   |
-| ------------- | -------- | --------------------------------------------------------------------------------------------- |
-| `id`          | no       | Must match the file name (`<id>.task.md`). The file name wins if they differ.                 |
-| `name`        | yes      | Display name                                                                                  |
-| `description` | no       | One line shown under the name                                                                 |
-| `profile`     | no       | Profile id, or a profile name. Empty: the active profile                                      |
-| `tool`        | no       | Agent CLI id (`claude`, `codex`, `gemini`, `cursor`, …). Empty: the profile's default tool    |
+| Field         | Required | Description                                                                                |
+| ------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `id`          | no       | Must match the file name (`<id>.task.md`). The file name wins if they differ.              |
+| `name`        | yes      | Display name                                                                               |
+| `description` | no       | One line shown under the name                                                              |
+| `profile`     | no       | Profile id, or a profile name. Empty: the active profile                                   |
+| `tool`        | no       | Agent CLI id (`claude`, `codex`, `gemini`, `cursor`, …). Empty: the profile's default tool |
+| `optimize`    | no       | Notes for revising the prompt. Not sent when the task runs. See below.                     |
 
 The body after the frontmatter is the prompt. `{{name}}` placeholders are filled in when you run the task; everything else is sent as written.
 
@@ -37,16 +38,20 @@ The body after the frontmatter is the prompt. `{{name}}` placeholders are filled
 
 A plain-shell profile (no agent CLI installed) cannot run tasks.
 
+## Optimizing the prompt
+
+`optimize` is a second prompt you write. It is not sent when you run the task. **Optimize prompt** opens another terminal in the same profile and asks the agent to revise the task prompt in rounds, following those notes. Placeholders such as `{{file}}` stay as written. The revised text stays in that terminal for you to copy back; the task file is not changed by the agent. The task's own terminal and its run history are left alone.
+
 ## Placeholders
 
 A prompt can contain `{{name}}` placeholders (`name` is letters, digits, `_` or `-`, up to 40 characters). Running the task opens a form first.
 
-| Placeholder     | Filled from                                      |
-| --------------- | ------------------------------------------------ |
-| `{{branch}}`    | The git branch in the task's folder              |
-| `{{selection}}` | The clipboard                                    |
-| `{{file}}`      | A file picker                                    |
-| any other name  | The last value you typed, which is remembered    |
+| Placeholder     | Filled from                                   |
+| --------------- | --------------------------------------------- |
+| `{{branch}}`    | The git branch in the task's folder           |
+| `{{selection}}` | The clipboard                                 |
+| `{{file}}`      | A file picker                                 |
+| any other name  | The last value you typed, which is remembered |
 
 A value is inserted once and is not expanded again, so a value that itself contains `{{…}}` stays literal. Text that is not this shape, such as `${{ secrets.TOKEN }}`, is left alone.
 
