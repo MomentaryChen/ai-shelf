@@ -238,7 +238,13 @@ import {
   onAppUpdateStateChanged,
   runHealthCheck,
 } from "./health-monitor.js";
-import { createInventoryCache } from "./inventory-cache.js";
+import { getAppDataDir } from "ai-shelf";
+import { buildToolFingerprints } from "../inventory/fingerprint.js";
+import { createPersistedInventory } from "../inventory/persisted-scan.js";
+import {
+  readInventorySnapshotFile,
+  writeInventorySnapshotFile,
+} from "../inventory/snapshot-store.js";
 import { runPtyLogGc, type PtyLogGcResult, type PtyLogRetentionPrefs } from "./pty-log-gc.js";
 import {
   readPtyLogRetentionPrefs,
@@ -368,11 +374,27 @@ if (app.isPackaged) {
 }
 
 const INVENTORY_CACHE_TTL_MS = 30_000;
-/** 30s TTL cache + one shared scan for concurrent get-inventory / scans / health checks. */
-const inventory = createInventoryCache(
-  () => DETECTORS.map((detect) => () => detect({ quick: true })),
-  INVENTORY_CACHE_TTL_MS,
-);
+const inventorySnapshotPath = () => join(getAppDataDir(), "inventory-scan.json");
+/** Per-window scan generation so a refresh supersedes the open that is still streaming. */
+const inventoryScanTicket = new Map<number, number>();
+/**
+ * Saved scan in the app data directory, plus a short memory TTL so concurrent
+ * callers share one pass. Unchanged executables and config files are reused;
+ * only tools whose files changed are detected again.
+ */
+const inventory = createPersistedInventory({
+  ttlMs: INVENTORY_CACHE_TTL_MS,
+  readSnapshot: () => readInventorySnapshotFile(inventorySnapshotPath()),
+  writeSnapshot: (snapshot) => {
+    writeInventorySnapshotFile(inventorySnapshotPath(), snapshot);
+  },
+  fingerprints: (extraPaths) => buildToolFingerprints(extraPaths),
+  detect: async (tool, opts) => {
+    const entry = await detectTool(tool, opts);
+    if (!entry) throw new Error(`Unknown inventory tool: ${tool}`);
+    return entry;
+  },
+});
 
 type PtyModule = typeof import("node-pty");
 let ptyModule: PtyModule | null = null;
@@ -642,18 +664,21 @@ ipcMain.handle("toggle-devtools", (event) => {
 // IPC handlers
 ipcMain.handle("get-inventory", () => inventory.load());
 
-ipcMain.handle("start-inventory-scan", async (event) => {
+ipcMain.handle("start-inventory-scan", async (event, opts: unknown) => {
+  const force = !!opts && typeof opts === "object" && (opts as { force?: unknown }).force === true;
+  const senderId = event.sender.id;
+  const ticket = (inventoryScanTicket.get(senderId) ?? 0) + 1;
+  inventoryScanTicket.set(senderId, ticket);
+  const current = () => inventoryScanTicket.get(senderId) === ticket;
   const push = (channel: string, payload: unknown) => {
-    if (!event.sender.isDestroyed()) event.sender.send(channel, payload);
+    if (!current() || event.sender.isDestroyed()) return;
+    event.sender.send(channel, payload);
   };
 
-  let entries: ProviderEntry[] = getCachedInventory() ?? [];
-  if (entries.length > 0) {
-    for (const entry of entries) push("inventory-entry", entry);
-  } else {
-    // Joins a scan already running (another window, get-inventory, health check).
-    entries = await inventory.scan((entry) => push("inventory-entry", entry));
-  }
+  // Joins a scan already running (another window, get-inventory, health check).
+  // Saved entries are pushed before any changed tool is re-detected.
+  const entries = await inventory.scan((entry) => push("inventory-entry", entry), { force });
+  if (!current()) return;
 
   const enrichCount = entries.filter(shouldEnrichModels).length;
   push("inventory-complete", { count: enrichCount });
@@ -663,8 +688,8 @@ ipcMain.handle("start-inventory-scan", async (event) => {
     entries.filter(shouldEnrichModels).map(async (entry) => {
       try {
         const enriched = await enrichEntryModels(entry);
-        entries = mergeInventoryEntry(entries, enriched);
-        setInventoryCache(entries);
+        if (!current()) return;
+        setInventoryCache(mergeInventoryEntry(getCachedInventory() ?? entries, enriched));
         push("inventory-enriched", enriched);
       } catch { /* keep quick entry */ }
     }),
@@ -748,7 +773,7 @@ ipcMain.handle("check-update", async () => {
 
   let entries: Awaited<ReturnType<typeof detectAll>> = [];
   try {
-    // Always re-detect installed versions, but share a scan already in flight.
+    // Reuse the saved scan when the executable and config files are unchanged.
     entries = await inventory.scan();
   } catch {
     entries = getCachedInventory() ?? [];

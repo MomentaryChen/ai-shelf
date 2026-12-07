@@ -21,17 +21,15 @@ export function useInventoryScan() {
   const abortRef = useRef(false);
   const enrichPendingRef = useRef(0);
 
-  const reload = useCallback(() => {
+  const start = useCallback((force: boolean) => {
     abortRef.current = false;
-    setData([]);
     setScanning(true);
     setEnriching(false);
     setError(false);
-    setModelOverrides({});
     enrichPendingRef.current = 0;
+    if (force) setModelOverrides({});
 
     window.api.offInventoryListeners();
-    window.api.clearInventoryCache();
 
     window.api.onInventoryEntry((entry) => {
       if (abortRef.current) return;
@@ -52,18 +50,24 @@ export function useInventoryScan() {
       setEnriching(count > 0);
     });
 
-    window.api.startInventoryScan().catch(() => {
-      if (!abortRef.current) setError(true);
+    // Keep the previous round on screen. The main process pushes saved entries
+    // first, then replaces any tool whose executable or config file changed.
+    window.api.startInventoryScan({ force }).catch(() => {
+      if (abortRef.current) return;
+      setScanning(false);
+      setError(true);
     });
   }, []);
 
+  const reload = useCallback(() => start(true), [start]);
+
   useEffect(() => {
-    reload();
+    start(false);
     return () => {
       abortRef.current = true;
       window.api.offInventoryListeners();
     };
-  }, [reload]);
+  }, [start]);
 
   const hasData = data.length > 0;
   const ready = hasData || error;

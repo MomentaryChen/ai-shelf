@@ -76,7 +76,7 @@ export function SkillsSyncPanel() {
       });
       setResults(res);
       await load();
-      await window.api.startInventoryScan();
+      await window.api.startInventoryScan({ force: true });
     } catch {
       setResults([{ tool: "all", added: [], skipped: [], error: "Sync failed" }]);
     } finally {

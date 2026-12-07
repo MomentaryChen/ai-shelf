@@ -63,14 +63,14 @@ async function listCopilotModels(): Promise<string[]> {
   try {
     const res = await fetch("https://api.github.com/copilot/models", {
       headers: {
-        "Authorization": `Bearer ${token}`,
-        "Accept": "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
       },
       signal: AbortSignal.timeout(8_000),
     });
     if (!res.ok) return [];
-    const data = await res.json() as { models?: { id: string }[] };
+    const data = (await res.json()) as { models?: { id: string }[] };
     return (data.models ?? []).map((m) => m.id).filter(Boolean);
   } catch {
     return [];
@@ -84,11 +84,15 @@ export async function detectCopilot(opts: DetectOptions = {}): Promise<ProviderE
     ? parseCliVersionLine(versionResult.stdout.split("\n")[0] ?? "")
     : undefined;
 
-  // Auth check and model list in parallel
+  // `gh auth status` is skipped when the hosts file / token env has not changed.
   const [auth, cliModels] = await Promise.all([
-    envPresent("GH_TOKEN") || envPresent("GITHUB_TOKEN")
-      ? Promise.resolve("ok" as ProviderEntry["auth"])
-      : run("gh", ["auth", "status"]).then((r) => (r.ok ? "ok" : "missing") as ProviderEntry["auth"]),
+    opts.reuseAuth
+      ? Promise.resolve(opts.reuseAuth)
+      : envPresent("GH_TOKEN") || envPresent("GITHUB_TOKEN")
+        ? Promise.resolve("ok" as ProviderEntry["auth"])
+        : run("gh", ["auth", "status"]).then(
+            (r) => (r.ok ? "ok" : "missing") as ProviderEntry["auth"],
+          ),
     opts.quick ? Promise.resolve([]) : listCopilotModels(),
   ]);
 
@@ -100,9 +104,8 @@ export async function detectCopilot(opts: DetectOptions = {}): Promise<ProviderE
     cwd: process.cwd(),
   });
   const copilotSettings = tryReadJson<Record<string, unknown>>(candidates.settings);
-  const model = typeof copilotSettings?.["model"] === "string"
-    ? copilotSettings["model"]
-    : "claude-sonnet-4.6";
+  const model =
+    typeof copilotSettings?.["model"] === "string" ? copilotSettings["model"] : "claude-sonnet-4.6";
 
   const configCandidates = candidates.config;
   const instructionCandidates = candidates.instructions;
@@ -166,10 +169,7 @@ export async function detectCopilot(opts: DetectOptions = {}): Promise<ProviderE
     },
     config: {
       paths: findExistingPaths(configCandidates),
-      instructionFiles: [
-        ...findExistingPaths(instructionCandidates),
-        ...extraInstructions,
-      ],
+      instructionFiles: [...findExistingPaths(instructionCandidates), ...extraInstructions],
     },
   };
 }
@@ -179,6 +179,7 @@ export async function fetchCopilotModelsForEntry(
   entry: ProviderEntry,
 ): Promise<Pick<ProviderEntry, "models">> {
   const cliModels = await listCopilotModels();
-  const models = cliModels.length > 0 ? cliModels : (entry.models?.length ? entry.models : COPILOT_MODELS);
+  const models =
+    cliModels.length > 0 ? cliModels : entry.models?.length ? entry.models : COPILOT_MODELS;
   return { models };
 }

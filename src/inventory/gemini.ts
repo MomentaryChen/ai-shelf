@@ -67,7 +67,7 @@ export function detectGeminiAuth(opts: {
   }
 }
 
-export async function detectGemini(_opts: DetectOptions = {}): Promise<ProviderEntry> {
+export async function detectGemini(opts: DetectOptions = {}): Promise<ProviderEntry> {
   const versionResult = await run("gemini", ["--version"], 5_000);
   const available = versionResult.ok;
   const version = available
@@ -77,11 +77,7 @@ export async function detectGemini(_opts: DetectOptions = {}): Promise<ProviderE
   const userSettings = home(".gemini", "settings.json");
   const projectSettings = cwd(".gemini", "settings.json");
   const configCandidates = [userSettings, projectSettings];
-  const instructionCandidates = [
-    cwd("GEMINI.md"),
-    cwd("AGENTS.md"),
-    home(".gemini", "GEMINI.md"),
-  ];
+  const instructionCandidates = [cwd("GEMINI.md"), cwd("AGENTS.md"), home(".gemini", "GEMINI.md")];
   const mcpCandidates = [userSettings, projectSettings];
 
   const { servers: mcpServers, configPaths: mcpConfigPaths } = collectMcpServersFromJsonFiles(
@@ -93,18 +89,19 @@ export async function detectGemini(_opts: DetectOptions = {}): Promise<ProviderE
   const userSettingsData = tryReadJson<Record<string, unknown>>(userSettings);
   const settings = projectSettingsData ?? userSettingsData;
 
-  const auth = detectGeminiAuth({
-    geminiDir: home(".gemini"),
-    selectedAuthType:
-      readGeminiSelectedAuthType(projectSettingsData) ?? readGeminiSelectedAuthType(userSettingsData),
-  });
+  const auth =
+    opts.reuseAuth ??
+    detectGeminiAuth({
+      geminiDir: home(".gemini"),
+      selectedAuthType:
+        readGeminiSelectedAuthType(projectSettingsData) ??
+        readGeminiSelectedAuthType(userSettingsData),
+    });
   const modelFromConfig =
     typeof settings?.["model"] === "string" && settings["model"].length > 0
       ? settings["model"]
       : undefined;
-  const model = available
-    ? (modelFromConfig ?? "gemini-2.5-pro")
-    : modelFromConfig;
+  const model = available ? (modelFromConfig ?? "gemini-2.5-pro") : modelFromConfig;
 
   const scanned = withScannedSkills(geminiSkillRoots());
 
@@ -132,8 +129,6 @@ export async function detectGemini(_opts: DetectOptions = {}): Promise<ProviderE
       paths: findExistingPaths(configCandidates),
       instructionFiles: findExistingPaths(instructionCandidates),
     },
-    recommendation: available
-      ? undefined
-      : "Install: npm install -g @google/gemini-cli",
+    recommendation: available ? undefined : "Install: npm install -g @google/gemini-cli",
   };
 }
