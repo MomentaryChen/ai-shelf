@@ -74,7 +74,11 @@ function Root() {
   if (route === "settings") {
     return (
       <Suspense fallback={null}>
-        <SettingsWindowApp />
+        <SettingsWindowApp
+          onClose={() => {
+            window.location.hash = "";
+          }}
+        />
       </Suspense>
     );
   }

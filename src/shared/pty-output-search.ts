@@ -6,8 +6,7 @@ export const MATCH_COUNT_CAP = 1000;
  * Characters treated as non-word for whole-word matching.
  * Kept in sync with `@xterm/addon-search` SearchEngine.NON_WORD_CHARACTERS.
  */
-export const NON_WORD_CHARACTERS =
-  " ~!@#$%^&*()+`-=[]{}|\\;:\"',./<>?";
+export const NON_WORD_CHARACTERS = " ~!@#$%^&*()+`-=[]{}|\\;:\"',./<>?";
 
 export interface PtyTextMatch {
   /** 0-based line index in normalized PTY text (split on `\n`). */
@@ -28,6 +27,25 @@ export interface PtySearchResult {
   matches: PtySearchHit[];
   total: number;
   capped: boolean;
+}
+
+/** How many hits a cross-session search returns before it stops. */
+export const OUTPUT_SEARCH_MATCH_CAP = 80;
+
+export interface PtySessionSearchHit extends PtySearchHit {
+  sessionId: string;
+  /** Logical line count of that session's output record (for scrolling the pane). */
+  lineCount: number;
+}
+
+export interface PtySessionSearchResult {
+  hits: PtySessionSearchHit[];
+  capped: boolean;
+}
+
+export interface PtySessionBuffer {
+  sessionId: string;
+  buffer: string;
 }
 
 export interface PtySearchOptions {
@@ -78,10 +96,7 @@ export function isValidSearchRegex(query: string): boolean {
 
 function isWholeWord(line: string, index: number, term: string): boolean {
   const before = index === 0 ? undefined : line[index - 1];
-  const after =
-    index + term.length === line.length
-      ? undefined
-      : line[index + term.length];
+  const after = index + term.length === line.length ? undefined : line[index + term.length];
   const beforeOk = before === undefined || NON_WORD_CHARACTERS.includes(before);
   const afterOk = after === undefined || NON_WORD_CHARACTERS.includes(after);
   return beforeOk && afterOk;
@@ -140,10 +155,7 @@ export function collectLineMatches(
 export function collectPtyTextMatches(
   rawBuffer: string,
   query: string,
-  opts: Pick<
-    PtySearchOptions,
-    "caseSensitive" | "wholeWord" | "regex" | "maxMatches"
-  > = {},
+  opts: Pick<PtySearchOptions, "caseSensitive" | "wholeWord" | "regex" | "maxMatches"> = {},
 ): { matches: PtyTextMatch[]; capped: boolean } {
   if (!query) return { matches: [], capped: false };
   if (opts.regex && !isValidSearchRegex(query)) {
@@ -200,4 +212,51 @@ export function searchPtyOutput(
   });
 
   return { matches: hits, total: hits.length, capped };
+}
+
+/**
+ * Search several existing PTY output records. Sessions are scanned in order and
+ * the walk stops once `maxMatches` hits are collected (default {@link OUTPUT_SEARCH_MATCH_CAP}).
+ */
+export function searchPtySessions(
+  sessions: readonly PtySessionBuffer[],
+  query: string,
+  opts: PtySearchOptions = {},
+): PtySessionSearchResult {
+  const maxMatches = opts.maxMatches ?? OUTPUT_SEARCH_MATCH_CAP;
+  const contextChars = opts.contextChars ?? 40;
+  if (!query || maxMatches <= 0) return { hits: [], capped: false };
+  if (opts.regex && !isValidSearchRegex(query)) return { hits: [], capped: false };
+
+  // One extra hit tells "there are more" apart from "exactly maxMatches".
+  const limit = maxMatches + 1;
+  const hits: PtySessionSearchHit[] = [];
+
+  for (const session of sessions) {
+    if (!session.buffer || hits.length >= limit) break;
+    const lines = ptyTextLines(session.buffer);
+    const lineCount = lines.length;
+    for (let line = 0; line < lines.length && hits.length < limit; line++) {
+      const text = lines[line] ?? "";
+      const found = collectLineMatches(text, query, opts, limit - hits.length);
+      for (const m of found) {
+        const start = m.col;
+        const end = start + m.size;
+        hits.push({
+          sessionId: session.sessionId,
+          lineCount,
+          line,
+          col: m.col,
+          size: m.size,
+          lineText: text,
+          before: text.slice(Math.max(0, start - contextChars), start),
+          after: text.slice(end, end + contextChars),
+        });
+      }
+    }
+  }
+
+  const capped = hits.length > maxMatches;
+  if (capped) hits.length = maxMatches;
+  return { hits, capped };
 }

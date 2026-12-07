@@ -82,7 +82,7 @@ export function SkillsMcpDiffPanel({ onOpenMcpSync }: SkillsMcpDiffPanelProps) {
         syncSkills: opts.syncSkills,
       });
       setAlignResult(res);
-      if (opts.syncSkills) await window.api.startInventoryScan();
+      if (opts.syncSkills) await window.api.startInventoryScan({ force: true });
       await refreshGaps(mcpSource, skillsSource);
     } catch {
       setAlignResult({

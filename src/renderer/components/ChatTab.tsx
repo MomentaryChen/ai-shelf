@@ -1,5 +1,7 @@
 import {
   Fragment,
+  lazy,
+  Suspense,
   useState,
   useEffect,
   useLayoutEffect,
@@ -54,6 +56,10 @@ import { TerminalHostSlot, useTerminalHostNodes } from "./TerminalHostSlot";
 import { selectKeptTerminals } from "../terminal/terminal-keep-alive";
 import { TerminalStatusBar } from "./TerminalStatusBar";
 import { Sidebar } from "./Sidebar";
+
+const SettingsWindowApp = lazy(() =>
+  import("../SettingsWindowApp").then((m) => ({ default: m.SettingsWindowApp })),
+);
 import { BusyPaneCloseDialog } from "./BusyPaneCloseDialog";
 import { GitWorktreeDialog } from "./GitWorktreeDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -88,6 +94,11 @@ import {
 import { usePaneShortcuts } from "../hooks/usePaneShortcuts";
 import { useTerminalNotifications } from "../hooks/useTerminalNotifications";
 import { CommandHistoryPanel, type SaveCommandResult } from "./CommandHistoryPanel";
+import { OutputSearchDialog } from "./OutputSearchDialog";
+import {
+  collectOutputSearchTargets,
+  type OutputSearchProfilePanes,
+} from "../terminal/output-search-catalog";
 import {
   ConversationHistoryDialog,
   type ConversationResumeOutcome,
@@ -325,6 +336,8 @@ function ChatTabInner({
   const [addingTerminal, setAddingTerminal] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
+  /** Settings replace the terminal column; closing mounts the same panes again. */
+  const [terminalSettingsOpen, setTerminalSettingsOpen] = useState(false);
   // Main window: the top bar lives in the app title bar. Chat / pop-out windows
   // have no slot, so they keep it as a row above the panes.
   const [titleBarSlot, setTitleBarSlot] = useState<HTMLElement | null>(() =>
@@ -368,6 +381,7 @@ function ChatTabInner({
   const reopenClosedPaneRef = useRef<() => void>(() => {});
   const reopenInFlightRef = useRef(false);
   const [commandHistoryOpen, setCommandHistoryOpen] = useState(false);
+  const [outputSearchOpen, setOutputSearchOpen] = useState(false);
   const [conversationHistoryOpen, setConversationHistoryOpen] = useState(false);
   const [weekSheetGroupId, setWeekSheetGroupId] = useState<string | null>(null);
   /** Pane the "new pane in a git worktree" dialog splits from. */
@@ -1007,6 +1021,12 @@ function ChatTabInner({
     return () => document.removeEventListener("dragend", onDragEnd);
   }, []);
 
+  useEffect(() => {
+    if (!terminalSettingsOpen) return;
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el.closest(".xterm")) el.blur();
+  }, [terminalSettingsOpen]);
+
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -1612,8 +1632,8 @@ function ChatTabInner({
 
   /**
    * Conversation history "Resume in new pane": focus the pane that already holds the
-   * conversation, else open a pane in its cwd that launches `claude --resume <id>`
-   * through the same agent-session path restored panes use.
+   * conversation, else open a pane in its cwd that resumes it through the same
+   * agent-session path restored panes use.
    */
   async function resumeConversation(session: ConversationSummary): Promise<ConversationResumeOutcome> {
     if (addingTerminal || profileBusy || isRestoring()) return "busy";
@@ -1841,6 +1861,10 @@ function ChatTabInner({
         onRequestTerminalMode?.();
         setCommandHistoryOpen(true);
       },
+      openOutputSearch: () => {
+        onRequestTerminalMode?.();
+        setOutputSearchOpen(true);
+      },
       openConversationHistory: () => {
         onRequestTerminalMode?.();
         setConversationHistoryOpen(true);
@@ -1868,6 +1892,43 @@ function ChatTabInner({
       openWorktreeDialog,
     ],
   );
+
+  const outputSearchPanes = useMemo(() => {
+    const meta = new Map<string, { name: string; group: string }>();
+    for (const g of sidebarForest?.groups ?? []) {
+      for (const p of g.profiles) meta.set(`${g.id}:${p.id}`, { name: p.name, group: g.name });
+    }
+    const profiles: OutputSearchProfilePanes[] = [];
+    if (activeProfile && layout) {
+      const info = meta.get(`${activeProfile.workspaceId}:${activeProfile.id}`);
+      profiles.push({
+        workspaceId: activeProfile.workspaceId,
+        profileId: activeProfile.id,
+        profileName: info?.name ?? activeProfile.name,
+        groupName: info?.group ?? "",
+        panes: collectPanes(layout),
+      });
+    }
+    const grouped = new Map<string, OutputSearchProfilePanes & { panes: PaneInfo[] }>();
+    for (const b of backgroundProfilePanes) {
+      const key = `${b.workspaceId}:${b.profileId}`;
+      let entry = grouped.get(key);
+      if (!entry) {
+        const info = meta.get(key);
+        entry = {
+          workspaceId: b.workspaceId,
+          profileId: b.profileId,
+          profileName: info?.name ?? b.profileId,
+          groupName: info?.group ?? "",
+          panes: [],
+        };
+        grouped.set(key, entry);
+        profiles.push(entry);
+      }
+      entry.panes.push(b.pane);
+    }
+    return collectOutputSearchTargets(profiles);
+  }, [activeProfile, layout, backgroundProfilePanes, sidebarForest]);
 
   // Skip the default Profiles mirror workspace so Ctrl+1–9 follows the sidebar.
   const paletteGroupId = preferredVisibleGroupId(sidebarForest, [
@@ -2006,7 +2067,7 @@ function ChatTabInner({
     groupProfiles: currentGroup?.profiles ?? [],
     allProfiles,
     activeProfileId: activeProfile?.id ?? null,
-    enabled: active && !profileBusy && !restoring,
+    enabled: active && !profileBusy && !restoring && !terminalSettingsOpen,
     onActivate: (profile) => {
       void handleActivateProfileRef.current(profile);
     },
@@ -2015,7 +2076,7 @@ function ChatTabInner({
   const { focusPreviousTerminal } = useTerminalFocusMru({
     activeProfile,
     focusedPaneId,
-    enabled: active && !profileBusy && !restoring,
+    enabled: active && !profileBusy && !restoring && !terminalSettingsOpen,
     isPaneLive: (ref) => isPaneLive(ref.workspaceId, ref.profileId, ref.paneId),
     onActivate: async (ref) => {
       // ProfileForest.groups[].id === DB workspace id === ProfileInfo.workspaceId
@@ -2029,7 +2090,7 @@ function ChatTabInner({
     focusedPaneId,
     // layout may be null on an empty workspace — Ctrl+Tab MRU must still run
     // so focus can return to a live terminal in another workspace/profile.
-    enabled: active && !profileBusy && !restoring,
+    enabled: active && !profileBusy && !restoring && !terminalSettingsOpen,
     onFocusPane: (paneId) => {
       if (activeProfile) focusPaneInDisplay(activeProfile.id, paneId);
       else setFocusedPaneId(paneId);
@@ -2047,6 +2108,7 @@ function ChatTabInner({
       if (next !== settings.terminalFontSize) updateSettings({ terminalFontSize: next });
     },
     onOpenCommandHistory: () => setCommandHistoryOpen(true),
+    onOpenOutputSearch: () => setOutputSearchOpen(true),
     // Neighbours and dividers come from the visible tree (minimized / popped-out panes excluded);
     // the change lands in `layout`, which persists like a mouse drag.
     onSwapPane: (paneId, direction) => {
@@ -2688,7 +2750,10 @@ function ChatTabInner({
           setSelectedGroupId(groupId);
           setCreateProfileOpen(true);
         }}
+        settingsOpen={terminalSettingsOpen}
+        onOpenSettings={() => setTerminalSettingsOpen((open) => !open)}
         onProfileSelect={(profileId) => {
+          setTerminalSettingsOpen(false);
           const profile = currentGroup?.profiles.find((p) => p.id === profileId);
           if (profile) void handleActivateProfile(profile);
         }}
@@ -2817,6 +2882,7 @@ function ChatTabInner({
           void runSavedCommand(profileId, command, broadcast);
         }}
         onTerminalSelect={(profileId, terminalId, opts) => {
+          setTerminalSettingsOpen(false);
           const profile = sidebarForest?.groups
             .flatMap((g) => g.profiles)
             .find((p) => p.id === profileId);
@@ -2977,6 +3043,18 @@ function ChatTabInner({
         onResume={(session) => resumeConversation(session)}
       />
       <WeekSheetDialog groupId={weekSheetGroupId} onClose={() => setWeekSheetGroupId(null)} />
+      <OutputSearchDialog
+        open={outputSearchOpen}
+        onClose={() => setOutputSearchOpen(false)}
+        panes={outputSearchPanes}
+        onOpenRow={async (row) => {
+          if (findViewOfPane(viewsRef.current, row.paneId)) {
+            await window.api.paneViewFocus(row.paneId);
+            return;
+          }
+          await restorePaneToDisplayById(row.profileId, row.paneId);
+        }}
+      />
       <CommandHistoryPanel
         open={commandHistoryOpen}
         onClose={() => setCommandHistoryOpen(false)}
@@ -3106,12 +3184,15 @@ function ChatTabInner({
         pasteConfirm={pasteConfirm}
         getPasteTargets={getPasteTargets}
         osc52Mode={settings.terminalOsc52}
-        parked={!shown}
-        // Hidden behind a maximized pane: becoming active again refits xterm.
+        parked={!shown || terminalSettingsOpen}
+        // Hidden behind settings or a maximized pane: becoming active again refits xterm.
         active={
-          active && shown && (!shownMaximizedPaneId || shownMaximizedPaneId === pane.id)
+          active &&
+          shown &&
+          !terminalSettingsOpen &&
+          (!shownMaximizedPaneId || shownMaximizedPaneId === pane.id)
         }
-        focused={shown && focusedPaneId === pane.id}
+        focused={shown && focusedPaneId === pane.id && !terminalSettingsOpen}
         onWrite={handlePtyWrite}
         onCwdReport={reportPaneCwd}
         onTitleReport={reportPaneTitle}
@@ -3455,8 +3536,21 @@ function ChatTabInner({
               {terminalError}
             </div>
           )}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{terminalArea}</div>
-          <TerminalStatusBar pane={displayLayout ? focusedPane : null} visible={active} />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {terminalSettingsOpen ? (
+              <Suspense fallback={null}>
+                <SettingsWindowApp
+                  embedded
+                  onClose={() => setTerminalSettingsOpen(false)}
+                />
+              </Suspense>
+            ) : (
+              terminalArea
+            )}
+          </div>
+          {!terminalSettingsOpen && (
+            <TerminalStatusBar pane={displayLayout ? focusedPane : null} visible={active} />
+          )}
         </div>
       </div>
       <PaneHandoffDialog

@@ -42,7 +42,7 @@ function syncPtyDataListener() {
 
 contextBridge.exposeInMainWorld("api", {
   getInventory: () => ipcRenderer.invoke("get-inventory"),
-  startInventoryScan: () => ipcRenderer.invoke("start-inventory-scan"),
+  startInventoryScan: (opts) => ipcRenderer.invoke("start-inventory-scan", opts ?? {}),
   clearInventoryCache: () => ipcRenderer.invoke("clear-inventory-cache"),
   onInventoryEntry: (cb) => ipcRenderer.on("inventory-entry", (_e, data) => cb(data)),
   onInventoryEnriched: (cb) => ipcRenderer.on("inventory-enriched", (_e, data) => cb(data)),
@@ -178,6 +178,7 @@ contextBridge.exposeInMainWorld("api", {
   ptyGetOutputBuffer: (sessionId)           => ipcRenderer.invoke("pty-get-output-buffer", sessionId),
   ptyExportOutput: (sessionId, defaultName) => ipcRenderer.invoke("pty-export-output", sessionId, defaultName),
   ptySearchOutput: (sessionId, query, opts)  => ipcRenderer.invoke("pty-search-output", sessionId, query, opts),
+  ptySearchOutputs: (sessionIds, query, opts) => ipcRenderer.invoke("pty-search-outputs", sessionIds, query, opts),
   ptyGetLogPath: (sessionId)                => ipcRenderer.invoke("pty-get-log-path", sessionId),
   pickFolder: (defaultPath)                 => ipcRenderer.invoke("pick-folder", defaultPath),
   pickFile: (defaultPath)                   => ipcRenderer.invoke("pick-file", defaultPath),
@@ -220,6 +221,11 @@ contextBridge.exposeInMainWorld("api", {
     const handler = (_e, p) => cb(p);
     ipcRenderer.on("pty-exit", handler);
     return () => ipcRenderer.off("pty-exit", handler);
+  },
+  onPtyAgentSession: (cb) => {
+    const handler = (_e, p) => cb(p);
+    ipcRenderer.on("pty-agent-session", handler);
+    return () => ipcRenderer.off("pty-agent-session", handler);
   },
   onPtyMeta: (cb) => {
     const handler = (_e, p) => cb(p);
@@ -280,7 +286,6 @@ contextBridge.exposeInMainWorld("api", {
   showPaneAgentNotification: (payload) => ipcRenderer.invoke("show-pane-agent-notification", payload),
   setTrayPaneAttention: (count) => ipcRenderer.invoke("set-tray-pane-attention", count),
   openChatWindow: () => ipcRenderer.invoke("open-chat-window"),
-  openSettingsWindow: () => ipcRenderer.invoke("open-settings-window"),
   notifySettingsChanged: () => ipcRenderer.invoke("notify-settings-changed"),
   toggleDevTools: () => ipcRenderer.invoke("toggle-devtools"),
   onTrayActivateProfile: (cb) => {

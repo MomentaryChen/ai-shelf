@@ -7,6 +7,7 @@ import { encodeClaudeProjectDir } from "../shared/agent-session-resume.js";
 import {
   forgetAgentSessionUsage,
   readAgentSessionUsage,
+  shouldTrackPaneUsage,
   trackAgentSessionUsage,
 } from "./agent-session-usage.js";
 
@@ -72,5 +73,84 @@ describe("readAgentSessionUsage", () => {
     writeFileSync(transcript, line("msg_1", 1));
     forgetAgentSessionUsage("gone");
     assert.equal(await readAgentSessionUsage("gone"), null);
+  });
+
+  it("reads a Codex rollout incrementally once the session id is pinned", async () => {
+    const home = join(root, "codex-home");
+    const dir = join(home, "sessions", "2026", "12", "07");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `rollout-2026-12-07T00-00-00-${SESSION}.jsonl`);
+    const event = (input: number, output: number, total: number) =>
+      `${JSON.stringify({
+        type: "event_msg",
+        payload: {
+          type: "token_count",
+          info: {
+            total_token_usage: {
+              input_tokens: input,
+              cached_input_tokens: 0,
+              output_tokens: output,
+              total_tokens: total,
+            },
+          },
+        },
+      })}\n`;
+    writeFileSync(
+      file,
+      `${JSON.stringify({ type: "session_meta", payload: { model: "gpt-5.3-codex" } })}\n${event(1000, 100, 1100)}`,
+    );
+    trackAgentSessionUsage("codex-pane", {
+      tool: "codex",
+      agentSessionId: SESSION,
+      configDir: home,
+      cwd: join(root, "work"),
+    });
+    const first = await readAgentSessionUsage("codex-pane");
+    assert.equal(first?.totalTokens, 1100);
+    assert.ok(first?.costUsd && first.costUsd > 0);
+    appendFileSync(file, event(1500, 200, 1700));
+    const second = await readAgentSessionUsage("codex-pane");
+    assert.equal(second?.totalTokens, 1700);
+    assert.equal(second?.costComplete, true);
+  });
+});
+
+describe("shouldTrackPaneUsage", () => {
+  it("tracks a pinned local conversation and leaves SSH, WSL, and unpinned panes blank", () => {
+    assert.equal(
+      shouldTrackPaneUsage({ tool: "codex", agentSessionId: SESSION, remote: false, wsl: false }),
+      true,
+    );
+    assert.equal(
+      shouldTrackPaneUsage({ tool: "agent", agentSessionId: SESSION, remote: false, wsl: false }),
+      true,
+    );
+    assert.equal(
+      shouldTrackPaneUsage({
+        tool: "cursor-agent",
+        agentSessionId: SESSION,
+        remote: false,
+        wsl: false,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldTrackPaneUsage({ tool: "codex", agentSessionId: SESSION, remote: true, wsl: false }),
+      false,
+    );
+    assert.equal(
+      shouldTrackPaneUsage({ tool: "claude", agentSessionId: SESSION, remote: false, wsl: true }),
+      false,
+    );
+    assert.equal(shouldTrackPaneUsage({ tool: "codex", remote: false, wsl: false }), false);
+    assert.equal(
+      shouldTrackPaneUsage({
+        tool: "opencode",
+        agentSessionId: SESSION,
+        remote: false,
+        wsl: false,
+      }),
+      false,
+    );
   });
 });

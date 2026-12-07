@@ -1,18 +1,27 @@
 /**
  * Profile-group week sheet. Conversations come from the registered providers.
- * Claude rows get a list-price estimate from the local transcript. Codex and
- * Cursor stay unpriced. The supplier line is the cost page's UTC daily totals
- * for the same calendar dates.
+ * Each tool with a local transcript gets a list-price estimate and a token
+ * total. The supplier line is the cost page's UTC daily totals for the same
+ * calendar dates.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { claudeConfigDirForEnv, findClaudeTranscript } from "./agent-session.js";
+import { claudeConfigDirForEnv, findClaudeTranscript, listCodexRollouts } from "./agent-session.js";
 import { conversationProviders } from "./conversation-history-providers.js";
 import { getTasksDir } from "./task-service.js";
 import { getWorkspaceContext } from "./workspace-host.js";
+import type { AgentSessionUsage } from "../shared/agent-session-usage.js";
 import { summarizeClaudeTranscriptUsage } from "../shared/claude-transcript-usage.js";
+import { summarizeCodexUsageText } from "../usage/codex-session-usage.js";
+import {
+  cursorTranscriptPath,
+  findCursorChatStore,
+  readCursorStoreTexts,
+} from "../usage/cursor-chat-store.js";
+import { summarizeCursorUsageTexts } from "../usage/cursor-session-usage.js";
+import { codexHome } from "../utils/config.js";
 import { isSafeTaskId } from "../shared/task-file.js";
 import { isSafeTaskRunId } from "../shared/task-run-types.js";
 import {
@@ -140,6 +149,83 @@ async function supplierCostUsd(startLabel: string, endLabel: string): Promise<nu
   }
 }
 
+interface SessionPrice {
+  costUsd: number | null;
+  partial: boolean;
+  totalTokens: number | null;
+}
+
+function priceFromAgent(usage: AgentSessionUsage | null): SessionPrice | null {
+  if (!usage || usage.totalTokens <= 0) return null;
+  return {
+    costUsd: usage.costUsd,
+    partial: usage.costUsd != null && !usage.costComplete,
+    totalTokens: usage.totalTokens,
+  };
+}
+
+async function cursorUsageTexts(
+  sessionId: string,
+  cwd: string | null,
+  cursorRoot: string,
+): Promise<string[]> {
+  const texts: string[] = [];
+  if (cwd) {
+    const file = cursorTranscriptPath(join(cursorRoot, "projects"), cwd, sessionId);
+    if (file) {
+      const main = await readCapped(file);
+      if (main) texts.push(main);
+      try {
+        const names = (await readdir(join(file, "..", "subagents"))).filter((name) =>
+          name.endsWith(".jsonl"),
+        );
+        const subs = await Promise.all(
+          names.map((name) => readCapped(join(file, "..", "subagents", name))),
+        );
+        texts.push(...subs.filter((text): text is string => text !== null));
+      } catch {
+        /* no subagents */
+      }
+    }
+  }
+  if (summarizeCursorUsageTexts(texts)) return texts;
+  const store = findCursorChatStore(join(cursorRoot, "chats"), sessionId);
+  if (!store) return texts;
+  return [...texts, ...(await readCursorStoreTexts(store))];
+}
+
+async function priceSession(
+  session: { provider: string; sessionId: string; cwd: string | null },
+  configDir: string,
+  cursorRoot: string,
+): Promise<SessionPrice | null> {
+  if (session.provider === "claude") {
+    if (!session.cwd) return null;
+    const file = findClaudeTranscript(configDir, session.cwd, session.sessionId);
+    if (!file) return null;
+    const texts = await readClaudeTranscripts(file);
+    if (!texts) return null;
+    const usage = summarizeClaudeTranscriptUsage(texts);
+    if (!usage) return null;
+    const totalTokens =
+      usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
+    if (totalTokens <= 0) return null;
+    return { costUsd: usage.costUsd ?? null, partial: false, totalTokens };
+  }
+  if (session.provider === "codex") {
+    const want = session.sessionId.toLowerCase();
+    const file = listCodexRollouts(codexHome()).find((rollout) => rollout.id === want);
+    if (!file) return null;
+    const text = await readCapped(file.path);
+    return text ? priceFromAgent(summarizeCodexUsageText(text)) : null;
+  }
+  if (session.provider === "cursor") {
+    const texts = await cursorUsageTexts(session.sessionId, session.cwd, cursorRoot);
+    return priceFromAgent(summarizeCursorUsageTexts(texts));
+  }
+  return null;
+}
+
 /** The current local week for one profile group, or null when the group is gone. */
 export async function buildGroupWeekSheet(groupId: string): Promise<WeekSheet | null> {
   const forest = getWorkspaceContext().profileService.getForest();
@@ -155,30 +241,19 @@ export async function buildGroupWeekSheet(groupId: string): Promise<WeekSheet | 
   const inWeek = sessions.filter(
     (session) => session.updatedAt >= week.startMs && session.updatedAt < week.endMs,
   );
-  const prices = new Map<string, { costUsd: number | null; partial: boolean }>();
+  const prices = new Map<
+    string,
+    { costUsd: number | null; partial: boolean; totalTokens: number | null }
+  >();
   const configDir = claudeConfigDirForEnv(process.env);
-  await mapLimit(
-    inWeek.filter(
-      (session): session is (typeof inWeek)[number] & { cwd: string } =>
-        session.provider === "claude" && typeof session.cwd === "string" && session.cwd.length > 0,
-    ),
-    PRICE_CONCURRENCY,
-    async (session) => {
-      const file = findClaudeTranscript(configDir, session.cwd, session.sessionId);
-      if (!file) return;
-      const texts = await readClaudeTranscripts(file);
-      if (!texts) return;
-      const usage = summarizeClaudeTranscriptUsage(texts);
-      if (!usage) return;
-      prices.set(session.sessionId, {
-        costUsd: usage.costUsd ?? null,
-        partial: usage.costUsd == null,
-      });
-    },
-  );
+  const cursorRoot = join(homedir(), ".cursor");
+  await mapLimit(inWeek, PRICE_CONCURRENCY, async (session) => {
+    const price = await priceSession(session, configDir, cursorRoot);
+    if (price) prices.set(`${session.provider}:${session.sessionId}`, price);
+  });
   const names = taskNamesInWeek(week.startMs, week.endMs);
   const sheetSessions: WeekSheetSession[] = inWeek.map((session) => {
-    const price = session.provider === "claude" ? prices.get(session.sessionId) : undefined;
+    const price = prices.get(`${session.provider}:${session.sessionId}`);
     return {
       provider: session.provider,
       tool: session.tool,
@@ -189,6 +264,7 @@ export async function buildGroupWeekSheet(groupId: string): Promise<WeekSheet | 
       gitBranch: session.gitBranch,
       costUsd: price?.costUsd ?? null,
       costPartial: price?.partial ?? false,
+      totalTokens: price?.totalTokens ?? null,
       taskName: names.get(session.sessionId) ?? null,
     };
   });

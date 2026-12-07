@@ -11,6 +11,11 @@ export interface TaskDef {
   profileId?: string;
   /** Agent tool override (`claude`, `codex`, …); empty = the profile's default tool. */
   tool?: string;
+  /**
+   * How the agent should revise `prompt`. Not sent on a normal run. A separate action
+   * opens a terminal and asks the agent to iterate on the prompt; the result is not saved.
+   */
+  optimizePrompt?: string;
   /** Sent to the agent as the first message. */
   prompt: string;
   /** ISO timestamp of the file's last write. */

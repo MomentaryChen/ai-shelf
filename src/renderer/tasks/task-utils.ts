@@ -67,8 +67,10 @@ export function precheckTaskRun<P extends ProfileLike>(
   return isAgentTool(profile.defaultTool) ? null : "no-agent-tool";
 }
 
-/** Case-insensitive match on name, description, prompt and the resolved profile name. */
-export function filterTasks<T extends Pick<TaskDef, "name" | "description" | "prompt" | "tool">>(
+/** Case-insensitive match on name, description, prompt, optimize notes and the resolved profile name. */
+export function filterTasks<
+  T extends Pick<TaskDef, "name" | "description" | "prompt" | "tool" | "optimizePrompt">,
+>(
   tasks: readonly T[],
   query: string,
   profileLabel?: (task: T) => string | undefined,
@@ -76,7 +78,14 @@ export function filterTasks<T extends Pick<TaskDef, "name" | "description" | "pr
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [...tasks];
   return tasks.filter((task) => {
-    const hay = [task.name, task.description, task.prompt, task.tool, profileLabel?.(task)]
+    const hay = [
+      task.name,
+      task.description,
+      task.prompt,
+      task.optimizePrompt,
+      task.tool,
+      profileLabel?.(task),
+    ]
       .filter(Boolean)
       .join("\n")
       .toLowerCase();

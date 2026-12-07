@@ -123,6 +123,7 @@ describe("TASK_TEMPLATES", () => {
         assert.ok(l.name.trim(), `${tpl.id} ${locale} name`);
         assert.ok(l.description.trim(), `${tpl.id} ${locale} description`);
         assert.ok(l.prompt.trim(), `${tpl.id} ${locale} prompt`);
+        if (tpl.optimize) assert.ok(l.optimize?.trim(), `${tpl.id} ${locale} optimize`);
       }
     }
   });

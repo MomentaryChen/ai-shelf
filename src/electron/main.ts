@@ -34,12 +34,24 @@ import { sortProviderEntries } from "../tool-sort.js";
 import { canonicalToolId, TOOL_LAUNCH_CMD, TOOL_UPDATE } from "../tools.js";
 import { resolveToolLaunchCommand } from "../tool-launch.js";
 import { testSshConnection } from "./ssh-test.js";
-import { planAgentSessionLaunch } from "../shared/agent-session-resume.js";
-import { claudeConfigDirForEnv, claudeTranscriptExists } from "./agent-session.js";
+import {
+  isValidAgentSessionId,
+  planAgentSessionLaunch,
+  userArgsControlSession,
+} from "../shared/agent-session-resume.js";
+import {
+  claudeConfigDirForEnv,
+  claudeTranscriptExists,
+  codexTranscriptExists,
+  cursorTranscriptExists,
+  listCodexRollouts,
+} from "./agent-session.js";
+import { stopCodexSessionWatch, watchCodexSession } from "./codex-session-watch.js";
+import { createCursorChat } from "./cursor-create-chat.js";
 import { wslSessionTranscriptExists } from "./agent-worktree-folder.js";
 import {
-  agentSessionUsageSupported,
   forgetAgentSessionUsage,
+  shouldTrackPaneUsage,
   trackAgentSessionUsage,
 } from "./agent-session-usage.js";
 import { run } from "../utils/exec.js";
@@ -112,7 +124,7 @@ import {
   resolveSshExecutable,
   type GroupLayoutSnapshot,
 } from "ai-shelf";
-import { searchPtyOutput } from "../shared/pty-output-search.js";
+import { searchPtyOutput, searchPtySessions } from "../shared/pty-output-search.js";
 import {
   INITIAL_OSC133_STREAM,
   scanOsc133Running,
@@ -194,7 +206,6 @@ import { registerWeekSheetHandlers } from "./week-sheet-handlers.js";
 import { registerInstructionFilesHandlers } from "./instruction-files-handlers.js";
 import { initSystemResume } from "./system-resume.js";
 import {
-  boundsCenteredOnWindow,
   getInitialWindowBounds,
   initDisplayWatcher,
   trackWindowState,
@@ -227,7 +238,13 @@ import {
   onAppUpdateStateChanged,
   runHealthCheck,
 } from "./health-monitor.js";
-import { createInventoryCache } from "./inventory-cache.js";
+import { getAppDataDir } from "ai-shelf";
+import { buildToolFingerprints } from "../inventory/fingerprint.js";
+import { createPersistedInventory } from "../inventory/persisted-scan.js";
+import {
+  readInventorySnapshotFile,
+  writeInventorySnapshotFile,
+} from "../inventory/snapshot-store.js";
 import { runPtyLogGc, type PtyLogGcResult, type PtyLogRetentionPrefs } from "./pty-log-gc.js";
 import {
   readPtyLogRetentionPrefs,
@@ -281,7 +298,6 @@ const TOOL_UPDATE_COMMANDS: Record<string, { check: string[]; update: string[]; 
 
 let mainWindow: BrowserWindow | null = null;
 let chatWindow: BrowserWindow | null = null;
-let settingsWindow: BrowserWindow | null = null;
 
 function getTrayDeps(): TrayDeps {
   return {
@@ -358,11 +374,27 @@ if (app.isPackaged) {
 }
 
 const INVENTORY_CACHE_TTL_MS = 30_000;
-/** 30s TTL cache + one shared scan for concurrent get-inventory / scans / health checks. */
-const inventory = createInventoryCache(
-  () => DETECTORS.map((detect) => () => detect({ quick: true })),
-  INVENTORY_CACHE_TTL_MS,
-);
+const inventorySnapshotPath = () => join(getAppDataDir(), "inventory-scan.json");
+/** Per-window scan generation so a refresh supersedes the open that is still streaming. */
+const inventoryScanTicket = new Map<number, number>();
+/**
+ * Saved scan in the app data directory, plus a short memory TTL so concurrent
+ * callers share one pass. Unchanged executables and config files are reused;
+ * only tools whose files changed are detected again.
+ */
+const inventory = createPersistedInventory({
+  ttlMs: INVENTORY_CACHE_TTL_MS,
+  readSnapshot: () => readInventorySnapshotFile(inventorySnapshotPath()),
+  writeSnapshot: (snapshot) => {
+    writeInventorySnapshotFile(inventorySnapshotPath(), snapshot);
+  },
+  fingerprints: (extraPaths) => buildToolFingerprints(extraPaths),
+  detect: async (tool, opts) => {
+    const entry = await detectTool(tool, opts);
+    if (!entry) throw new Error(`Unknown inventory tool: ${tool}`);
+    return entry;
+  },
+});
 
 type PtyModule = typeof import("node-pty");
 let ptyModule: PtyModule | null = null;
@@ -611,35 +643,6 @@ function createChatWindow(opener?: BrowserWindow | null) {
   });
 }
 
-/**
- * Short-lived settings dialog: owned by the window that opened it, so it stays above
- * that window and opens centered on the same monitor.
- */
-function createSettingsWindow(opener?: BrowserWindow | null) {
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    settingsWindow.focus();
-    return;
-  }
-  const size = { width: 680, height: 760 };
-  const parent = opener && !opener.isDestroyed() ? opener : (mainWindow ?? undefined);
-  settingsWindow = new BrowserWindow({
-    ...(boundsCenteredOnWindow(size, parent) ?? size),
-    parent,
-    minWidth: 560,
-    minHeight: 560,
-    title: formatWindowTitle("Terminal Settings"),
-    icon: APP_ICON,
-    webPreferences: sharedWebPreferences,
-    autoHideMenuBar: true,
-    backgroundColor: "#0f172a",
-  });
-  settingsWindow.loadURL(getRendererPageUrl("settings"));
-  attachWindow(settingsWindow, "Terminal Settings");
-  settingsWindow.on("closed", () => {
-    settingsWindow = null;
-  });
-}
-
 initPaneViews({
   webPreferences: sharedWebPreferences,
   icon: APP_ICON,
@@ -653,10 +656,6 @@ ipcMain.handle("open-chat-window", (event) => {
   createChatWindow(BrowserWindow.fromWebContents(event.sender));
 });
 
-ipcMain.handle("open-settings-window", (event) => {
-  createSettingsWindow(BrowserWindow.fromWebContents(event.sender));
-});
-
 ipcMain.handle("toggle-devtools", (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   toggleDevTools(win);
@@ -665,18 +664,21 @@ ipcMain.handle("toggle-devtools", (event) => {
 // IPC handlers
 ipcMain.handle("get-inventory", () => inventory.load());
 
-ipcMain.handle("start-inventory-scan", async (event) => {
+ipcMain.handle("start-inventory-scan", async (event, opts: unknown) => {
+  const force = !!opts && typeof opts === "object" && (opts as { force?: unknown }).force === true;
+  const senderId = event.sender.id;
+  const ticket = (inventoryScanTicket.get(senderId) ?? 0) + 1;
+  inventoryScanTicket.set(senderId, ticket);
+  const current = () => inventoryScanTicket.get(senderId) === ticket;
   const push = (channel: string, payload: unknown) => {
-    if (!event.sender.isDestroyed()) event.sender.send(channel, payload);
+    if (!current() || event.sender.isDestroyed()) return;
+    event.sender.send(channel, payload);
   };
 
-  let entries: ProviderEntry[] = getCachedInventory() ?? [];
-  if (entries.length > 0) {
-    for (const entry of entries) push("inventory-entry", entry);
-  } else {
-    // Joins a scan already running (another window, get-inventory, health check).
-    entries = await inventory.scan((entry) => push("inventory-entry", entry));
-  }
+  // Joins a scan already running (another window, get-inventory, health check).
+  // Saved entries are pushed before any changed tool is re-detected.
+  const entries = await inventory.scan((entry) => push("inventory-entry", entry), { force });
+  if (!current()) return;
 
   const enrichCount = entries.filter(shouldEnrichModels).length;
   push("inventory-complete", { count: enrichCount });
@@ -686,8 +688,8 @@ ipcMain.handle("start-inventory-scan", async (event) => {
     entries.filter(shouldEnrichModels).map(async (entry) => {
       try {
         const enriched = await enrichEntryModels(entry);
-        entries = mergeInventoryEntry(entries, enriched);
-        setInventoryCache(entries);
+        if (!current()) return;
+        setInventoryCache(mergeInventoryEntry(getCachedInventory() ?? entries, enriched));
         push("inventory-enriched", enriched);
       } catch { /* keep quick entry */ }
     }),
@@ -771,7 +773,7 @@ ipcMain.handle("check-update", async () => {
 
   let entries: Awaited<ReturnType<typeof detectAll>> = [];
   try {
-    // Always re-detect installed versions, but share a scan already in flight.
+    // Reuse the saved scan when the executable and config files are unchanged.
     entries = await inventory.scan();
   } catch {
     entries = getCachedInventory() ?? [];
@@ -1700,9 +1702,9 @@ function appendPtyBuffer(sessionId: string, data: string) {
 
 /**
  * Windows that may host terminals: renderer pages (main, #chat, popout / pane
- * views) except the settings dialog. Auth popups, the hidden claude.ai usage
- * window and other external pages never listen for PTY events, so skip the
- * per-chunk IPC copy to them.
+ * views) except the standalone settings page. Auth popups, the hidden claude.ai
+ * usage window and other external pages never listen for PTY events, so skip
+ * the per-chunk IPC copy to them.
  */
 function ptyBroadcastTargets(): BrowserWindow[] {
   let rendererPage: string | null = null;
@@ -1713,9 +1715,10 @@ function ptyBroadcastTargets(): BrowserWindow[] {
   }
   return BrowserWindow.getAllWindows().filter((win) => {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return false;
-    if (win === settingsWindow) return false;
     if (!rendererPage) return true;
-    return win.webContents.getURL().startsWith(rendererPage);
+    const url = win.webContents.getURL();
+    if (url.includes("#settings")) return false;
+    return url.startsWith(rendererPage);
   });
 }
 
@@ -1824,6 +1827,14 @@ function broadcastPtyMeta(sessionId: string) {
   if (!payload) return;
   for (const win of ptyBroadcastTargets()) {
     win.webContents.send("pty-meta", payload);
+  }
+}
+
+/** Codex learned its session id after the pane had already started. */
+function broadcastPtyAgentSession(sessionId: string, agentSessionId: string) {
+  if (!isValidAgentSessionId(agentSessionId)) return;
+  for (const win of ptyBroadcastTargets()) {
+    win.webContents.send("pty-agent-session", { sessionId, agentSessionId });
   }
 }
 
@@ -1957,8 +1968,9 @@ ipcMain.handle(
     const workDir = workDirResult.dir;
 
     // Agent conversation resume (the renderer opts in via `agentSession`). SSH is
-    // skipped: that transcript is on the other machine. WSL keeps its transcript
-    // inside the distro, so the existence check looks there.
+    // skipped: that transcript is on the other machine. Claude's WSL transcript
+    // lives in the distro. Codex and Cursor transcripts are on the host, so those
+    // panes are not resumed inside WSL.
     let launchArgs = extraArgs;
     let agentSessionId: string | undefined;
     let agentSessionResumed = false;
@@ -1975,23 +1987,65 @@ ipcMain.handle(
     // Task runs also get a conversation id when resume is off, so their usage can be read;
     // it is then kept for the run record only and not returned to the pane.
     const wantsSession = !!spawnOptions?.agentSession || !!taskRun;
+    const pinForPane = !!spawnOptions?.agentSession;
+    const inWsl = shell === "wsl";
+    const cursorAgent = tool === "agent" || tool === "cursor-agent";
+    const resumeId =
+      typeof spawnOptions?.agentSession?.resumeId === "string"
+        ? spawnOptions.agentSession.resumeId
+        : undefined;
+    const cursorProjectsDir = join(homedir(), ".cursor", "projects");
+    const transcriptExists = (id: string) => {
+      if (tool === "claude") {
+        return inWsl
+          ? wslSessionTranscriptExists(wslDistro, id)
+          : claudeTranscriptExists(claudeConfigDir, workDir, id);
+      }
+      if (inWsl) return false;
+      if (tool === "codex") return codexTranscriptExists(codexHome(), workDir, id);
+      if (cursorAgent) return cursorTranscriptExists(cursorProjectsDir, workDir, id);
+      return false;
+    };
+    let freshId: string | undefined;
+    if (
+      !shellOnly &&
+      !remote &&
+      pinForPane &&
+      cursorAgent &&
+      !inWsl &&
+      !userArgsControlSession(tool, extraArgs) &&
+      !(isValidAgentSessionId(resumeId) && transcriptExists(resumeId))
+    ) {
+      freshId = (await createCursorChat(workDir)) ?? undefined;
+    }
+    const watchCodex =
+      !shellOnly &&
+      !remote &&
+      pinForPane &&
+      tool === "codex" &&
+      !inWsl &&
+      !userArgsControlSession(tool, extraArgs);
     if (!shellOnly && !remote && wantsSession) {
-      const resumeId = spawnOptions?.agentSession?.resumeId;
-      const inWsl = shell === "wsl";
       const sessionPlan = planAgentSessionLaunch({
         tool,
         extraArgs,
-        resumeId: typeof resumeId === "string" ? resumeId : undefined,
-        transcriptExists: (id) =>
-          inWsl
-            ? wslSessionTranscriptExists(wslDistro, id)
-            : claudeTranscriptExists(claudeConfigDir, workDir, id),
+        resumeId,
+        freshId,
+        transcriptExists,
         newId: randomUUID,
       });
       launchArgs = sessionPlan.extraArgs;
       agentSessionId = sessionPlan.sessionId;
       agentSessionResumed = sessionPlan.resumed;
     }
+    // Snapshot Codex rollouts before the process starts so a file it writes is
+    // new, even when the CLI creates it before spawn returns. A resumed id
+    // needs no watch.
+    const codexStartedAt = Date.now();
+    const codexBaseline =
+      watchCodex && !agentSessionId
+        ? new Set(listCodexRollouts(codexHome()).map((file) => file.id))
+        : null;
     const runAgentSessionId = agentSessionId;
     if (!spawnOptions?.agentSession) {
       agentSessionId = undefined;
@@ -2060,14 +2114,27 @@ ipcMain.handle(
 
       PTY_OUTPUT_BUFFERS.set(sessionId, createPtyChunkBuffer());
       PTY_SESSIONS.set(sessionId, proc);
-      // Per-pane token / cost in the status bar (read from the agent's transcript).
-      // WSL transcripts live in the distro, not this config dir. The folder
-      // button reads them separately; the usage chip stays on the local file.
-      if (agentSessionId && agentSessionUsageSupported(tool) && shell !== "wsl") {
+      // Per-pane tokens and estimated cost, from the pinned local conversation.
+      // SSH and WSL keep their transcripts on the other host, so the chip stays blank.
+      if (
+        agentSessionId &&
+        shouldTrackPaneUsage({
+          tool,
+          agentSessionId,
+          remote: remote != null,
+          wsl: shell === "wsl",
+        })
+      ) {
+        const usageConfigDir =
+          tool === "codex"
+            ? codexHome()
+            : tool === "agent" || tool === "cursor-agent"
+              ? cursorProjectsDir
+              : claudeConfigDir;
         trackAgentSessionUsage(sessionId, {
           tool,
           agentSessionId,
-          configDir: claudeConfigDir,
+          configDir: usageConfigDir,
           cwd: workDir,
         });
       }
@@ -2118,7 +2185,36 @@ ipcMain.handle(
       }
       if (initialInput) scheduleInitialInput(sessionId, proc, initialInput);
 
+      if (codexBaseline && !agentSessionId) {
+        watchCodexSession({
+          sessionId,
+          cwd: workDir,
+          startedAt: codexStartedAt,
+          baseline: codexBaseline,
+          onId: (id) => {
+            broadcastPtyAgentSession(sessionId, id);
+            // The id is learned after spawn. Track it then, or the status bar stays blank.
+            if (
+              shouldTrackPaneUsage({
+                tool: "codex",
+                agentSessionId: id,
+                remote: remote != null,
+                wsl: shell === "wsl",
+              })
+            ) {
+              trackAgentSessionUsage(sessionId, {
+                tool: "codex",
+                agentSessionId: id,
+                configDir: codexHome(),
+                cwd: workDir,
+              });
+            }
+          },
+        });
+      }
+
       proc.onExit(({ exitCode }) => {
+        stopCodexSessionWatch(sessionId);
         finishTaskRun(sessionId, exitCode, "exited");
         PTY_SESSIONS.delete(sessionId);
         // Keep the output buffer for Find / export until the pane is killed.
@@ -2295,6 +2391,42 @@ ipcMain.handle(
   ) => {
     const buffer = readPtyOutput(sessionId);
     return searchPtyOutput(buffer, query ?? "", opts ?? {});
+  },
+);
+
+const PTY_SEARCH_MAX_SESSIONS = 400;
+
+/** Search the in-memory output records of the sessions the renderer names. */
+ipcMain.handle(
+  "pty-search-outputs",
+  (
+    _event,
+    sessionIds: unknown,
+    query: unknown,
+    opts?: {
+      caseSensitive?: boolean;
+      wholeWord?: boolean;
+      regex?: boolean;
+      maxMatches?: number;
+      contextChars?: number;
+    },
+  ) => {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    if (Array.isArray(sessionIds)) {
+      for (const id of sessionIds) {
+        if (typeof id !== "string" || id.length === 0 || id.length > 200 || seen.has(id)) continue;
+        seen.add(id);
+        ids.push(id);
+        if (ids.length >= PTY_SEARCH_MAX_SESSIONS) break;
+      }
+    }
+    const q = typeof query === "string" ? query : "";
+    return searchPtySessions(
+      ids.map((sessionId) => ({ sessionId, buffer: readPtyOutput(sessionId) })),
+      q,
+      opts ?? {},
+    );
   },
 );
 
@@ -3027,6 +3159,7 @@ ipcMain.handle("tasks-save", (_event, input: unknown) => {
     description: text(raw.description),
     profileId: text(raw.profileId),
     tool: text(raw.tool),
+    optimizePrompt: text(raw.optimizePrompt),
   };
   return saveTask(task);
 });

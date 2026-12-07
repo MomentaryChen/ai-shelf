@@ -85,6 +85,7 @@ export function saveTask(input: TaskInput): TaskSaveResult {
         description: input.description,
         profileId: input.profileId,
         tool: input.tool,
+        optimizePrompt: input.optimizePrompt,
       }),
       "utf8",
     );

@@ -14,6 +14,8 @@ export interface TaskTemplate {
   name: Localized;
   description: Localized;
   prompt: Localized;
+  /** Optional notes for the "optimize prompt" action. Absent on templates that only run. */
+  optimize?: Localized;
 }
 
 export const TASK_TEMPLATES: readonly TaskTemplate[] = [
@@ -161,6 +163,38 @@ export const TASK_TEMPLATES: readonly TaskTemplate[] = [
       ].join("\n"),
     },
   },
+  {
+    id: "improve-prompt",
+    name: { en: "Revise a prompt", zh: "疊代改好提示詞" },
+    description: {
+      en: "A draft prompt plus notes for how the agent should revise it. Run still sends the draft. Optimize prompt opens a separate pass and does not save the result.",
+      zh: "一段還粗糙的提示詞，加上要 AI 怎麼改。執行任務仍送這段草稿。「請 AI 優化」會另外開一輪疊代改寫，不會自動存回。",
+    },
+    prompt: {
+      en: "Look at this change and tell me if anything is wrong.",
+      zh: "看一下這次改動，告訴我有沒有問題。",
+    },
+    optimize: {
+      en: [
+        "Revise the draft into a prompt I can run on this repository.",
+        "",
+        "- Each round, name what is vague or what the agent might do wrong, then write the full new prompt.",
+        "- Say what to inspect, what to report, and what not to change.",
+        "- Keep any {{placeholder}} exactly as written.",
+        "- Use short sentences.",
+        "- Stop after three rounds, or sooner when another round would not change the result.",
+      ].join("\n"),
+      zh: [
+        "把這段草稿改成可以在這個儲存庫執行的提示詞。",
+        "",
+        "- 每一輪先指出含糊、或代理可能做錯的地方，再寫出完整的新版。",
+        "- 寫清楚要看什麼、要怎麼回報、以及不要改什麼。",
+        "- 保留所有 {{佔位符}}，不要填值、不要改名。",
+        "- 句子要短。",
+        "- 最多三輪；若再改也不會有實質差別，就提前停。",
+      ].join("\n"),
+    },
+  },
 ];
 
 export interface LocalizedTemplate {
@@ -168,13 +202,16 @@ export interface LocalizedTemplate {
   name: string;
   description: string;
   prompt: string;
+  optimize?: string;
 }
 
 export function localizeTemplate(template: TaskTemplate, locale: TemplateLocale): LocalizedTemplate {
+  const optimize = template.optimize?.[locale];
   return {
     id: template.id,
     name: template.name[locale],
     description: template.description[locale],
     prompt: template.prompt[locale],
+    ...(optimize ? { optimize } : {}),
   };
 }

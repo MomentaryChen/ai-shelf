@@ -36,6 +36,7 @@ import {
   parseProfileCacheKey,
 } from "../terminal/background-profile-panes";
 import { forestWithoutDefaultProfilesMirror } from "../terminal/default-profiles-workspace";
+import { isValidAgentSessionId } from "../../shared/agent-session-resume.js";
 import { removePaneFromCachedLayout, splitNextToPane } from "../terminal/popout-panes";
 import { keepTaskLink } from "../tasks/task-utils";
 
@@ -602,6 +603,33 @@ export function useProfileWorkspace(
       void persistProfile(activeProfile, null);
     }
   }, [layout, focusedPaneId, activeProfile, workingDir, broadcastInput, restoring, runPersist, persistProfile, cacheKey]);
+
+  useEffect(() => {
+    const subscribe = window.api?.onPtyAgentSession;
+    if (!subscribe) return;
+    return subscribe(({ sessionId, agentSessionId }) => {
+      if (!sessionId || !isValidAgentSessionId(agentSessionId)) return;
+      const stamp = (node: LayoutNode): LayoutNode | null => {
+        let changed = false;
+        const next = mapPanesInTree(node, (pane) => {
+          if (pane.sessionId !== sessionId || pane.agentSessionId === agentSessionId) return pane;
+          changed = true;
+          return { ...pane, agentSessionId };
+        });
+        return changed ? next : null;
+      };
+      const active = layoutRef.current;
+      if (active) {
+        const next = stamp(active);
+        if (next) setLayout(next);
+      }
+      for (const [key, entry] of profileLiveCacheRef.current.entries()) {
+        const next = stamp(entry.layout);
+        if (!next) continue;
+        profileLiveCacheRef.current.set(key, { ...entry, layout: next });
+      }
+    });
+  }, [setLayout]);
 
   const getProfilePanes = useCallback(
     (profileId: string): PaneInfo[] => {

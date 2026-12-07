@@ -13,6 +13,7 @@ import type {
   ChangeReviewRequest,
 } from "../shared/git-change-review.js";
 import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
+import type { PtySessionSearchResult } from "../shared/pty-output-search.js";
 import type { CloudSyncStateDoc, SyncBundle, SyncMeta, SyncStatus } from "../shared/sync-types.js";
 
 import type { TaskDef, TaskInput, TaskSaveResult } from "../shared/task-types.js";
@@ -733,6 +734,9 @@ export interface UsageBudgetPrefs {
 export interface UsageCostInsights {
   byTool: UsageAttributionRow[];
   weekSpendUsd: number;
+  /** Tokens on daily rows inside the same 7-day window as `weekSpendUsd`. */
+  weekInputTokens: number;
+  weekOutputTokens: number;
   budget: UsageBudgetPrefs;
   alert: UsageBudgetAlert;
 }
@@ -757,7 +761,7 @@ export interface UsageDashboardResult {
 
 export interface ElectronAPI {
   getInventory: () => Promise<ProviderEntry[]>;
-  startInventoryScan: () => Promise<void>;
+  startInventoryScan: (opts?: { force?: boolean }) => Promise<void>;
   clearInventoryCache: () => Promise<void>;
   onInventoryEntry: (cb: (entry: ProviderEntry) => void) => void;
   onInventoryEnriched: (cb: (entry: ProviderEntry) => void) => void;
@@ -941,8 +945,10 @@ export interface ElectronAPI {
     /**
      * `wslDistro` applies when shell is `wsl` (Windows only); empty = default distro.
      * `remote` runs the pane over ssh (no local fallback); `code: "SSH_NOT_FOUND"` when no client.
-     * `agentSession` opts into agent conversation resume (Claude Code): resume
-     * `resumeId` when its transcript exists, else start with a new session id.
+     * `agentSession` opts into conversation resume for Claude Code, Codex, and
+     * Cursor agent: resume `resumeId` when its transcript exists. Claude starts
+     * a new id otherwise. Cursor agent creates a chat first. Codex reports the
+     * id later, once the session file appears.
      */
     options?: {
       wslDistro?: string;
@@ -1013,6 +1019,18 @@ export interface ElectronAPI {
       contextChars?: number;
     },
   ) => Promise<PtySearchResult>;
+  /** Search output records for many sessions (cross-profile). */
+  ptySearchOutputs: (
+    sessionIds: string[],
+    query: string,
+    opts?: {
+      caseSensitive?: boolean;
+      wholeWord?: boolean;
+      regex?: boolean;
+      maxMatches?: number;
+      contextChars?: number;
+    },
+  ) => Promise<PtySessionSearchResult>;
   ptyGetLogPath: (sessionId: string)                                => Promise<{ path: string }>;
   pickFolder: (defaultPath?: string)                                => Promise<string | null>;
   pickFile: (defaultPath?: string)                                  => Promise<string | null>;
@@ -1033,6 +1051,10 @@ export interface ElectronAPI {
     cb: (p: { sessionId: string; data: string; endSeq?: number }) => void,
   ) => () => void;
   onPtyExit: (cb: (p: { sessionId: string; exitCode: number }) => void) => (() => void);
+  /** Codex learned its conversation id after the pane had already started. */
+  onPtyAgentSession: (
+    cb: (p: { sessionId: string; agentSessionId: string }) => void,
+  ) => () => void;
   onPtyMeta: (
     cb: (p: {
       sessionId: string;
@@ -1178,7 +1200,6 @@ export interface ElectronAPI {
   }) => Promise<{ ok: boolean }>;
   setTrayPaneAttention: (count: number) => Promise<{ ok: boolean; count: number }>;
   openChatWindow: () => Promise<void>;
-  openSettingsWindow: () => Promise<void>;
   notifySettingsChanged: () => Promise<{ ok: true }>;
   toggleDevTools: () => Promise<void>;
   onTrayActivateProfile: (cb: (profileId: string) => void) => () => void;

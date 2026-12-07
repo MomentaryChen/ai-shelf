@@ -53,17 +53,18 @@ writeFileSync(
 describe("CursorConversationProvider", () => {
   const provider = new CursorConversationProvider(() => projects);
 
-  it("lists the agent transcript, skips subagents, and does not offer resume", async () => {
+  it("lists the agent transcript, skips subagents, and can resume it", async () => {
     const list = await provider.listSessions();
     assert.equal(list.length, 1);
     const row = list[0]!;
     assert.equal(row.provider, "cursor");
+    assert.equal(row.tool, "agent");
     assert.equal(row.sessionId, id);
     assert.equal(row.title, "Add the week sheet");
     assert.equal(row.cwd, repo);
     assert.equal(row.startedAt, null);
-    assert.equal(row.resumeSupported, false);
-    assert.equal(row.resumable, false);
+    assert.equal(row.resumeSupported, true);
+    assert.equal(row.resumable, true);
 
     const detail = await provider.readSession(id);
     assert.equal(detail?.messages.length, 2);

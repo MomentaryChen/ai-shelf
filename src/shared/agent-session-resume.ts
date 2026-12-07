@@ -8,16 +8,19 @@
  * `--resume <uuid>` when the transcript `<config>/projects/<encoded-cwd>/<uuid>.jsonl`
  * exists, else fresh with a new id.
  *
- * Limitation: `/clear` inside Claude starts a new session id that we cannot see,
- * so a restore resumes the conversation from before the `/clear`. A "newest
- * .jsonl in the project dir" heuristic is deliberately not used — parallel panes
- * in the same cwd share that dir and would get cross-wired.
+ * Cursor agent (`agent` / `cursor-agent`): `agent create-chat` prints the id, then
+ * the pane launches with `agent --resume <uuid>`. The same flag reopens a saved chat
+ * when `~/.cursor/projects/<slug>/agent-transcripts/<uuid>/<uuid>.jsonl` belongs to
+ * this folder. The IDE binary `cursor` is not a session launcher.
  *
- * Extension point: other tools join by adding an entry to AGENT_SESSION_LAUNCHERS
- * once they have a reliable way to pin a session id at launch and resume it later
- * (plus a transcript check in src/electron/agent-session.ts). Only Claude Code is
- * implemented; Codex (`codex resume <id>`) is not, because we have no verified way
- * to choose or learn its session id when a pane starts.
+ * Codex: `codex resume <uuid>` reopens a rollout whose `session_meta.cwd` is this
+ * folder. Codex has no flag to choose the id of a new session, so a fresh pane
+ * learns the id later from the rollout file (see codex-session-claim). A "newest
+ * file in this folder" guess is deliberately not used — parallel panes would
+ * get cross-wired.
+ *
+ * Limitation: `/clear` inside Claude starts a new session id that we cannot see,
+ * so a restore resumes the conversation from before the `/clear`.
  */
 
 export interface AgentSessionLauncher {
@@ -27,7 +30,21 @@ export interface AgentSessionLauncher {
   resumeArgs: (sessionId: string) => string;
   /** User launch flags that already pick a conversation (we then add nothing). */
   conflictingFlags: readonly string[];
+  /** Put session flags before the user's args (`codex resume <id> --full-auto`). */
+  leading?: boolean;
+  /**
+   * When false, a new pane does not invent an id. Cursor supplies one from
+   * `create-chat` (`freshId`). Codex supplies none until the rollout file appears.
+   */
+  mintsSessionId?: boolean;
 }
+
+const cursorAgentLauncher: AgentSessionLauncher = {
+  freshArgs: (id) => `--resume ${id}`,
+  resumeArgs: (id) => `--resume ${id}`,
+  conflictingFlags: ["--resume", "--continue", "resume", "create-chat"],
+  mintsSessionId: false,
+};
 
 const AGENT_SESSION_LAUNCHERS: Record<string, AgentSessionLauncher> = {
   claude: {
@@ -35,6 +52,15 @@ const AGENT_SESSION_LAUNCHERS: Record<string, AgentSessionLauncher> = {
     resumeArgs: (id) => `--resume ${id}`,
     conflictingFlags: ["--resume", "-r", "--continue", "-c", "--session-id", "--fork-session"],
   },
+  codex: {
+    freshArgs: (id) => `resume ${id}`,
+    resumeArgs: (id) => `resume ${id}`,
+    conflictingFlags: ["resume", "--resume", "--last"],
+    leading: true,
+    mintsSessionId: false,
+  },
+  agent: cursorAgentLauncher,
+  "cursor-agent": cursorAgentLauncher,
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,6 +137,24 @@ export interface AgentSessionLaunchInput {
   /** Whether a transcript for `id` exists for this cwd. */
   transcriptExists: (id: string) => boolean;
   newId: () => string;
+  /** Id created out of band (Cursor `agent create-chat`) for a new conversation. */
+  freshId?: string;
+}
+
+/**
+ * Compare two working directories without resolving symlinks.
+ * Trailing slashes and `\` vs `/` are ignored. Windows and macOS compare
+ * without regard to case.
+ */
+export function sameAgentCwd(a: string, b: string, caseInsensitive: boolean): boolean {
+  const norm = (value: string) => {
+    let next = value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+    if (caseInsensitive) next = next.toLowerCase();
+    return next;
+  };
+  const left = norm(a);
+  const right = norm(b);
+  return left.length > 0 && left === right;
 }
 
 export interface AgentSessionLaunchPlan {
@@ -127,15 +171,21 @@ export function planAgentSessionLaunch(input: AgentSessionLaunchInput): AgentSes
   if (!launcher || userArgsControlSession(tool, extraArgs)) {
     return { extraArgs, resumed: false };
   }
-  const append = (flags: string) => {
+  const withFlags = (flags: string) => {
     const base = (extraArgs ?? "").trim();
-    return base ? `${base} ${flags}` : flags;
+    if (!base) return flags;
+    return launcher.leading ? `${flags} ${base}` : `${base} ${flags}`;
   };
   const resumeId = input.resumeId;
   if (isValidAgentSessionId(resumeId) && input.transcriptExists(resumeId)) {
-    return { extraArgs: append(launcher.resumeArgs(resumeId)), sessionId: resumeId, resumed: true };
+    return {
+      extraArgs: withFlags(launcher.resumeArgs(resumeId)),
+      sessionId: resumeId,
+      resumed: true,
+    };
   }
-  const id = input.newId();
-  if (!isValidAgentSessionId(id)) return { extraArgs, resumed: false };
-  return { extraArgs: append(launcher.freshArgs(id)), sessionId: id, resumed: false };
+  const minted = launcher.mintsSessionId !== false;
+  const fresh = minted ? input.newId() : input.freshId;
+  if (!isValidAgentSessionId(fresh)) return { extraArgs, resumed: false };
+  return { extraArgs: withFlags(launcher.freshArgs(fresh)), sessionId: fresh, resumed: false };
 }

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
+## [5.6.0] - 2026-12-07
+
+Search output across open terminals, resume Codex and Cursor conversations, and open Inventory on the last scan.
+
+### Added
+
+- **Search output** — Ctrl/Cmd+Shift+F searches the output kept for open terminals, in every profile. Each result names the profile and the pane, and Enter opens that pane.
+- **Resume Codex and Cursor** — A Codex conversation reopens with `codex resume` when its saved folder still matches. A Cursor agent chat is pinned with `agent create-chat` and continued with `agent --resume`.
+- **Revise a task prompt** — A task can store optimization notes. Those notes are not sent when the task runs. **Optimize prompt** saves the task, then opens a separate terminal and asks the agent to revise the prompt in rounds. The revision stays in that terminal for you to copy back.
+- **Codex and Cursor cost estimates** — Pinned Codex and Cursor conversations show tokens and a list-price estimate on the cost page, in this week, and on the pane status bar. SSH, WSL, and panes with no pinned conversation stay blank.
+
+### Changed
+
+- **Settings in the terminal column** — Settings open in the terminal area. Closing them, pressing Escape, or picking a profile puts the same panes back.
+- **Inventory opens on the last scan** — Results are kept in the app data directory. Only tools whose executable or config files changed are detected again, and auth commands stay cached until those files change.
+- **Documentation visuals** — Refreshed the page screenshots and README demo GIFs for v5.6.0.
+
+[5.6.0]: https://github.com/MomentaryChen/ai-shelf/releases/tag/v5.6.0
+
 ## [5.5.0] - 2026-12-04
 
 Hand work from one pane to another, finish a change review as a pull request, and open this week's usage for a profile group.

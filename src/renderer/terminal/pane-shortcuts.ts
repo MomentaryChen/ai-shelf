@@ -22,6 +22,7 @@ export type PaneShortcutAction =
   | { type: "font-zoom"; direction: FontZoomDirection }
   | { type: "toggle-maximize" }
   | { type: "command-history" }
+  | { type: "search-output" }
   | { type: "swap-pane"; direction: PaneDirection }
   | { type: "resize-pane"; direction: PaneDirection }
   | { type: "equalize-panes" }
@@ -71,6 +72,12 @@ export function applyPaneShortcutAction(action: PaneShortcutAction, h: PaneShort
   // The waiting pane may live in another profile, so this runs with zero local panes too.
   if (action.type === "next-attention") {
     h.onJumpNextAttention?.();
+    return;
+  }
+
+  // Output search covers every profile, including when this workspace has no panes.
+  if (action.type === "search-output") {
+    h.onOpenOutputSearch?.();
     return;
   }
 
@@ -153,6 +160,8 @@ export interface PaneShortcutHandlers {
   onToggleMaximizePane?: (paneId: string) => void;
   /** Open the OSC 133 command history panel. */
   onOpenCommandHistory?: () => void;
+  /** Open cross-profile terminal output search. */
+  onOpenOutputSearch?: () => void;
   /** Swap the pane with its neighbour in `direction`. */
   onSwapPane?: (paneId: string, direction: PaneDirection) => void;
   /** Move the divider next to the pane one step in `direction`. */
@@ -191,6 +200,7 @@ const PANE_SHORTCUT_IDS: readonly ShortcutId[] = [
   "fontZoomReset",
   "toggleMaximizePane",
   "commandHistory",
+  "searchOutput",
   "swapPaneLeft",
   "swapPaneRight",
   "swapPaneUp",
@@ -306,6 +316,8 @@ export function matchPaneShortcutWithBindings(
       return { type: "toggle-maximize" };
     case "commandHistory":
       return { type: "command-history" };
+    case "searchOutput":
+      return { type: "search-output" };
     case "swapPaneLeft":
       return { type: "swap-pane", direction: "left" };
     case "swapPaneRight":
@@ -378,6 +390,7 @@ export function shouldConsumePaneShortcut(
       Pick<
         PaneShortcutHandlers,
         | "onOpenCommandHistory"
+        | "onOpenOutputSearch"
         | "onSwapPane"
         | "onResizePane"
         | "onEqualizePanes"
@@ -390,6 +403,7 @@ export function shouldConsumePaneShortcut(
 ): boolean {
   // Cross-profile jump: consumed whenever a handler exists, even with no local panes.
   if (action.type === "next-attention") return Boolean(h.onJumpNextAttention);
+  if (action.type === "search-output") return Boolean(h.onOpenOutputSearch);
   // Works with no panes; an empty stack leaves the key to the terminal.
   if (action.type === "reopen-closed") {
     return Boolean(h.onReopenClosedPane) && h.canReopenClosedPane === true;

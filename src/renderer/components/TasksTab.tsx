@@ -10,6 +10,7 @@ import {
   Play,
   Plus,
   Search,
+  Sparkles,
   SquareTerminal,
   Trash2,
   User,
@@ -49,6 +50,7 @@ import {
   type TaskProfileResolution,
 } from "../tasks/task-utils.js";
 import { TASK_TEMPLATES, localizeTemplate } from "../tasks/task-templates.js";
+import { buildPromptOptimizationMessage } from "../../shared/task-optimize.js";
 import { extractTaskVariables, fillTaskVariables } from "../../shared/task-variables.js";
 import { appendHandoffToPrompt } from "../../shared/pane-handoff.js";
 import { formatCostUsd } from "../tasks/task-utils.js";
@@ -120,6 +122,8 @@ interface EditorState {
   profileId: string;
   tool: string;
   prompt: string;
+  /** How the agent should revise `prompt`. Empty means the task only runs. */
+  optimizePrompt: string;
 }
 
 function editorFromTask(task: TaskDef, groups: ProfileGroupNode[]): EditorState {
@@ -132,6 +136,7 @@ function editorFromTask(task: TaskDef, groups: ProfileGroupNode[]): EditorState 
     profileId: r.kind === "found" ? r.profile.id : (task.profileId?.trim() ?? ""),
     tool: task.tool?.trim() ?? "",
     prompt: task.prompt,
+    optimizePrompt: task.optimizePrompt ?? "",
   };
 }
 
@@ -139,6 +144,7 @@ function toInput(state: EditorState): TaskInput {
   const description = state.description.trim();
   const profileId = state.profileId.trim();
   const tool = state.tool.trim();
+  const optimizePrompt = state.optimizePrompt.trim();
   return {
     ...(state.id ? { id: state.id } : {}),
     name: state.name.trim(),
@@ -146,6 +152,7 @@ function toInput(state: EditorState): TaskInput {
     ...(description ? { description } : {}),
     ...(profileId ? { profileId } : {}),
     ...(tool ? { tool } : {}),
+    ...(optimizePrompt ? { optimizePrompt } : {}),
   };
 }
 
@@ -244,6 +251,7 @@ export function TasksTab({
             profileId: "",
             tool: "",
             prompt: fill.prompt,
+            optimizePrompt: "",
           });
         }
         onPromptFillConsumedRef.current?.();
@@ -254,7 +262,14 @@ export function TasksTab({
         const fill = promptFillRef.current;
         if (!fill || appliedFillNonce.current === fill.nonce) return;
         appliedFillNonce.current = fill.nonce;
-        setEditor({ name: "", description: "", profileId: "", tool: "", prompt: fill.prompt });
+        setEditor({
+          name: "",
+          description: "",
+          profileId: "",
+          tool: "",
+          prompt: fill.prompt,
+          optimizePrompt: "",
+        });
         onPromptFillConsumedRef.current?.();
       })
       .finally(() => {
@@ -306,7 +321,7 @@ export function TasksTab({
   }, [availableTools]);
 
   const openNew = () => {
-    setEditor({ name: "", description: "", profileId: "", tool: "", prompt: "" });
+    setEditor({ name: "", description: "", profileId: "", tool: "", prompt: "", optimizePrompt: "" });
   };
 
   const openTemplate = (templateId: string) => {
@@ -314,7 +329,14 @@ export function TasksTab({
     if (!tpl) return;
     const l = localizeTemplate(tpl, locale === "zh" ? "zh" : "en");
     setTemplatesOpen(false);
-    setEditor({ name: l.name, description: l.description, profileId: "", tool: "", prompt: l.prompt });
+    setEditor({
+      name: l.name,
+      description: l.description,
+      profileId: "",
+      tool: "",
+      prompt: l.prompt,
+      optimizePrompt: l.optimize ?? "",
+    });
   };
 
   const openEdit = (task: TaskDef) => {
@@ -390,6 +412,44 @@ export function TasksTab({
       return;
     }
     await start(task, {});
+  };
+
+  /**
+   * Ask the agent to revise the prompt. This is not a task run: it does not take the task's
+   * terminal, it is not stored in run history, and the revised text is left for the person to copy.
+   */
+  const launchOptimize = async (task: TaskDef) => {
+    if (runningId) return;
+    const message = buildPromptOptimizationMessage({
+      prompt: task.prompt,
+      optimizePrompt: task.optimizePrompt ?? "",
+      locale: locale === "zh" ? "zh" : "en",
+    });
+    if (!message) return;
+    setRunError(null);
+    setActionError(null);
+    // Same as a normal run: only an explicit profile is pre-checked. An empty profile uses
+    // whichever profile the terminal workspace has open, which the forest's last-active id
+    // does not reliably name.
+    const problem = forestLoaded ? precheckTaskRun(task, groups, null) : null;
+    if (problem) {
+      setRunError({ taskId: task.id, taskName: task.name, reason: problem });
+      return;
+    }
+    setRunningId(task.id);
+    try {
+      const res = await onRunTask({
+        taskName: task.name,
+        prompt: message,
+        ...(task.profileId?.trim() ? { profileId: task.profileId.trim() } : {}),
+        ...(task.tool?.trim() ? { tool: task.tool.trim() } : {}),
+      });
+      if (!res.ok) setRunError({ taskId: task.id, taskName: task.name, reason: res.reason });
+    } catch {
+      setRunError({ taskId: task.id, taskName: task.name, reason: "spawn-failed" });
+    } finally {
+      setRunningId(null);
+    }
   };
 
   const start = async (task: TaskDef, values: Record<string, string>) => {
@@ -568,6 +628,7 @@ export function TasksTab({
                     lastRun={latestRuns[task.id]}
                     runDisabled={runningId !== null}
                     onRun={() => void run(task)}
+                    onOptimize={() => void launchOptimize(task)}
                     onHistory={() => setHistoryTask(task)}
                     onEdit={() => openEdit(task)}
                     onDuplicate={() => void duplicate(task)}
@@ -588,6 +649,7 @@ export function TasksTab({
         saveErrorText={saveErrorText}
         onClose={() => setEditor(null)}
         onSaved={handleSaved}
+        onOptimize={launchOptimize}
       />
 
       <TaskVariablesDialog
@@ -638,6 +700,7 @@ function TaskCard({
   lastRun,
   runDisabled,
   onRun,
+  onOptimize,
   onHistory,
   onEdit,
   onDuplicate,
@@ -651,6 +714,7 @@ function TaskCard({
   lastRun?: TaskRunRecord;
   runDisabled: boolean;
   onRun: () => void;
+  onOptimize: () => void;
   onHistory: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
@@ -776,6 +840,17 @@ function TaskCard({
             {lastCost && <span className="tabular-nums">≈ {lastCost}</span>}
           </button>
         )}
+        {task.optimizePrompt?.trim() && (
+          <button
+            type="button"
+            className={iconBtn}
+            onClick={alone(onOptimize)}
+            title={t("tasks.action.optimizeHint")}
+            aria-label={t("tasks.action.optimize")}
+          >
+            <Sparkles className="h-4 w-4" />
+          </button>
+        )}
         <button
           type="button"
           className={iconBtn}
@@ -819,6 +894,7 @@ function TaskEditorDialog({
   saveErrorText,
   onClose,
   onSaved,
+  onOptimize,
 }: {
   state: EditorState | null;
   groups: ProfileGroupNode[];
@@ -827,6 +903,8 @@ function TaskEditorDialog({
   saveErrorText: (code: string) => string;
   onClose: () => void;
   onSaved: (task: TaskDef) => void;
+  /** Saves first, then asks the agent to revise the prompt. The dialog closes either way. */
+  onOptimize: (task: TaskDef) => Promise<void>;
 }) {
   const { t } = useLocale();
   const [form, setForm] = useState<EditorState | null>(state);
@@ -863,6 +941,28 @@ function TaskEditorDialog({
       const res = await window.api.tasksSave(toInput(form));
       if (res.ok) onSaved(res.task);
       else setError(t("tasks.err.saveFailed", { error: saveErrorText(res.error) }));
+    } catch (err) {
+      setError(t("tasks.err.saveFailed", { error: errText(err) }));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const optimize = async () => {
+    if (saving) return;
+    if (!form.name.trim()) return setError(t("tasks.err.nameRequired"));
+    if (!form.prompt.trim()) return setError(t("tasks.err.promptRequired"));
+    if (!form.optimizePrompt.trim()) return setError(t("tasks.err.optimizeRequired"));
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await window.api.tasksSave(toInput(form));
+      if (!res.ok) {
+        setError(t("tasks.err.saveFailed", { error: saveErrorText(res.error) }));
+        return;
+      }
+      onSaved(res.task);
+      await onOptimize(res.task);
     } catch (err) {
       setError(t("tasks.err.saveFailed", { error: errText(err) }));
     } finally {
@@ -1002,6 +1102,21 @@ function TaskEditorDialog({
             )}
           </div>
 
+          <div>
+            <label htmlFor="task-optimize" className={fieldLabelClass}>
+              {t("tasks.editor.optimize")}
+            </label>
+            <Textarea
+              id="task-optimize"
+              value={form.optimizePrompt}
+              onChange={(e) => set("optimizePrompt", e.target.value)}
+              placeholder={t("tasks.editor.optimizePlaceholder")}
+              spellCheck={false}
+              className="field-sizing-fixed min-h-[120px] resize-y border-chrome-border-subtle bg-chrome-bg font-mono text-[12px] leading-relaxed text-chrome-text placeholder:text-chrome-text-dim"
+            />
+            <p className={hintClass}>{t("tasks.editor.optimizeHint")}</p>
+          </div>
+
           {error && (
             <p role="alert" className="rounded-md bg-fail/10 px-3 py-2 text-[12px] text-fail">
               {error}
@@ -1011,13 +1126,25 @@ function TaskEditorDialog({
           <button type="submit" hidden aria-hidden tabIndex={-1} />
         </form>
 
-        <DialogFooter>
-          <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={saving}>
-            {t("tasks.editor.cancel")}
+        <DialogFooter className="sm:justify-between">
+          <Button
+            type="button"
+            variant="chromeOutline"
+            size="sm"
+            onClick={() => void optimize()}
+            disabled={saving}
+          >
+            <Sparkles />
+            {t("tasks.action.optimize")}
           </Button>
-          <Button type="button" variant="chromeSolid" size="sm" onClick={() => void save()} disabled={saving}>
-            {saving ? t("tasks.editor.saving") : t("tasks.editor.save")}
-          </Button>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={saving}>
+              {t("tasks.editor.cancel")}
+            </Button>
+            <Button type="button" variant="chromeSolid" size="sm" onClick={() => void save()} disabled={saving}>
+              {saving ? t("tasks.editor.saving") : t("tasks.editor.save")}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

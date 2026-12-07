@@ -94,6 +94,8 @@ export interface WeekSheetSession {
   /** List-price estimate. Null when this tool has no local price. */
   costUsd: number | null;
   costPartial: boolean;
+  /** Tokens in the local transcript. Null when this tool recorded none. */
+  totalTokens: number | null;
   /** Task name when this session was a saved task run. */
   taskName?: string | null;
 }
@@ -109,6 +111,7 @@ export interface WeekSheetRow {
   gitBranch: string | null;
   costUsd: number | null;
   costPartial: boolean;
+  totalTokens: number | null;
 }
 
 export interface WeekSheet {
@@ -170,6 +173,7 @@ export function buildWeekSheet(input: {
       gitBranch: session.gitBranch,
       costUsd: session.costUsd,
       costPartial: session.costPartial && session.costUsd != null,
+      totalTokens: session.totalTokens,
     });
   }
 
@@ -210,6 +214,18 @@ export function buildWeekSheet(input: {
   };
 }
 
+/** Compact token count, or an em dash when the transcript had no usage. */
+export function formatWeekTokens(n: number | null): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  if (n < 1000) return String(Math.round(n));
+  if (n < 1_000_000) {
+    const k = n / 1000;
+    return `${k < 100 ? k.toFixed(1) : Math.round(k)}k`;
+  }
+  const m = n / 1_000_000;
+  return `${m < 100 ? m.toFixed(2) : Math.round(m)}M`;
+}
+
 /** `$1.23`, `<$0.01`, `-$2.00`, or an em dash when there is no local price. */
 export function formatWeekCost(usd: number | null, partial = false): string {
   if (usd == null || !Number.isFinite(usd)) return "—";
@@ -228,7 +244,7 @@ export function formatWeekCost(usd: number | null, partial = false): string {
 export function weekToolLabel(tool: string): string {
   if (tool === "claude") return "Claude";
   if (tool === "codex") return "Codex";
-  if (tool === "cursor") return "Cursor";
+  if (tool === "cursor" || tool === "agent" || tool === "cursor-agent") return "Cursor";
   return tool;
 }
 
@@ -238,6 +254,7 @@ export interface WeekSheetLabels {
   what: string;
   tool: string;
   when: string;
+  tokens: string;
   cost: string;
   empty: string;
   estimated: string;
@@ -270,12 +287,12 @@ export function weekSheetMarkdown(sheet: WeekSheet, labels: WeekSheetLabels): st
     lines.push(labels.empty, "");
   } else {
     lines.push(
-      `| ${labels.repo} | ${labels.what} | ${labels.tool} | ${labels.when} | ${labels.cost} |`,
-      "| --- | --- | --- | --- | --- |",
+      `| ${labels.repo} | ${labels.what} | ${labels.tool} | ${labels.when} | ${labels.tokens} | ${labels.cost} |`,
+      "| --- | --- | --- | --- | --- | --- |",
     );
     for (const row of sheet.rows) {
       lines.push(
-        `| ${cell(row.repo)} | ${cell(row.what)} | ${weekToolLabel(row.tool)} | ${formatWeekStamp(row.updatedAt)} | ${formatWeekCost(row.costUsd, row.costPartial)} |`,
+        `| ${cell(row.repo)} | ${cell(row.what)} | ${weekToolLabel(row.tool)} | ${formatWeekStamp(row.updatedAt)} | ${formatWeekTokens(row.totalTokens)} | ${formatWeekCost(row.costUsd, row.costPartial)} |`,
       );
     }
     lines.push("");
@@ -291,15 +308,22 @@ export function weekSheetMarkdown(sheet: WeekSheet, labels: WeekSheetLabels): st
 }
 
 export function weekSheetCsv(sheet: WeekSheet, labels: WeekSheetLabels): string {
-  const header = [labels.repo, labels.what, labels.tool, labels.when, labels.cost, "cwd"].map(
-    csvCell,
-  );
+  const header = [
+    labels.repo,
+    labels.what,
+    labels.tool,
+    labels.when,
+    labels.tokens,
+    labels.cost,
+    "cwd",
+  ].map(csvCell);
   const rows = sheet.rows.map((row) =>
     [
       row.repo,
       row.what,
       weekToolLabel(row.tool),
       formatWeekStamp(row.updatedAt),
+      formatWeekTokens(row.totalTokens),
       formatWeekCost(row.costUsd, row.costPartial),
       row.cwd,
     ]

@@ -7,6 +7,10 @@ import {
   isValidSearchRegex,
   type PtyTextMatch,
 } from "../../shared/pty-output-search";
+import {
+  pickLogicalLine,
+  wrappedBufferCell,
+} from "./output-search-locate";
 import { withProgrammaticSelection } from "./selection-copy";
 
 /** Internal 3rd arg on findNext/findPrevious (not in public .d.ts). */
@@ -458,3 +462,75 @@ export function resolvePtyMatchInXterm(
 }
 
 export { SEARCH_DEBOUNCE_MS };
+
+export interface OutputMatchLocation {
+  y: number;
+  col: number;
+  size: number;
+}
+
+interface LogicalBufferLine {
+  y: number;
+  text: string;
+  rows: number;
+}
+
+/** Logical lines plus the buffer row they start on (wrapped rows stay together). */
+function logicalBufferLines(term: Terminal): LogicalBufferLine[] {
+  const buffer = term.buffer.active;
+  const lines: LogicalBufferLine[] = [];
+  let y = 0;
+  while (y < buffer.length) {
+    const first = buffer.getLine(y);
+    if (!first) {
+      y += 1;
+      continue;
+    }
+    if (first.isWrapped) {
+      y += 1;
+      continue;
+    }
+    let text = first.translateToString(true);
+    let rows = 1;
+    let nextY = y + 1;
+    while (nextY < buffer.length) {
+      const next = buffer.getLine(nextY);
+      if (!next?.isWrapped) break;
+      text += next.translateToString(true);
+      rows += 1;
+      nextY += 1;
+    }
+    lines.push({ y, text, rows });
+    y = nextY;
+  }
+  return lines;
+}
+
+/** Where an output-record hit sits in the xterm buffer, or null if it scrolled away. */
+export function locateOutputMatch(
+  term: Terminal,
+  hit: { line: number; col: number; size: number; lineText: string; lineCount: number },
+): OutputMatchLocation | null {
+  const logical = logicalBufferLines(term);
+  const index = pickLogicalLine(
+    logical.map((line) => line.text),
+    hit,
+  );
+  const row = index >= 0 ? logical[index] : undefined;
+  if (!row) return null;
+  const cell = wrappedBufferCell(hit.col, term.cols, row.rows);
+  return { y: row.y + cell.rowOffset, col: cell.col, size: Math.max(1, hit.size) };
+}
+
+/** Scroll the match into view and select it. Selection is not a copy. */
+export function revealOutputMatch(term: Terminal, match: OutputMatchLocation): void {
+  withProgrammaticSelection(term, () => {
+    const buffer = term.buffer.active;
+    const half = Math.floor(term.rows / 2);
+    const targetY = Math.max(0, match.y - half);
+    const scrollAmt = targetY - buffer.viewportY;
+    if (scrollAmt !== 0) term.scrollLines(scrollAmt);
+    term.select(match.col, match.y, match.size);
+  });
+  term.focus();
+}

@@ -3,6 +3,11 @@ export type AuthStatus = "ok" | "missing" | "expired" | "unknown";
 /** Detection options — `quick` skips remote model list fetches for faster first paint. */
 export interface DetectOptions {
   quick?: boolean;
+  /**
+   * Keep this auth status and skip auth CLIs. Set when config files are unchanged
+   * and only the executable needs a rescan.
+   */
+  reuseAuth?: AuthStatus;
 }
 
 /**

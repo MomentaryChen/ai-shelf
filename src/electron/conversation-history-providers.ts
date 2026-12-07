@@ -24,7 +24,8 @@ import { readJsonlLines } from "./jsonl-line-reader.js";
 /**
  * A source of past agent conversations. Claude, Codex and Cursor each implement
  * this. Listing and search fan out in `conversation-history-handlers.ts`.
- * Resume in a pane stays Claude-only until a tool can pin a session id at launch.
+ * Resume in a pane works for Claude, Codex (`codex resume <id>`) and Cursor agent
+ * (`agent --resume <id>`). SSH panes stay out. Codex and Cursor stay out of WSL.
  */
 export interface ConversationProvider {
   readonly id: ConversationProviderId;
