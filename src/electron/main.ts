@@ -124,7 +124,7 @@ import {
   resolveSshExecutable,
   type GroupLayoutSnapshot,
 } from "ai-shelf";
-import { searchPtyOutput } from "../shared/pty-output-search.js";
+import { searchPtyOutput, searchPtySessions } from "../shared/pty-output-search.js";
 import {
   INITIAL_OSC133_STREAM,
   scanOsc133Running,
@@ -2337,6 +2337,42 @@ ipcMain.handle(
   ) => {
     const buffer = readPtyOutput(sessionId);
     return searchPtyOutput(buffer, query ?? "", opts ?? {});
+  },
+);
+
+const PTY_SEARCH_MAX_SESSIONS = 400;
+
+/** Search the in-memory output records of the sessions the renderer names. */
+ipcMain.handle(
+  "pty-search-outputs",
+  (
+    _event,
+    sessionIds: unknown,
+    query: unknown,
+    opts?: {
+      caseSensitive?: boolean;
+      wholeWord?: boolean;
+      regex?: boolean;
+      maxMatches?: number;
+      contextChars?: number;
+    },
+  ) => {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    if (Array.isArray(sessionIds)) {
+      for (const id of sessionIds) {
+        if (typeof id !== "string" || id.length === 0 || id.length > 200 || seen.has(id)) continue;
+        seen.add(id);
+        ids.push(id);
+        if (ids.length >= PTY_SEARCH_MAX_SESSIONS) break;
+      }
+    }
+    const q = typeof query === "string" ? query : "";
+    return searchPtySessions(
+      ids.map((sessionId) => ({ sessionId, buffer: readPtyOutput(sessionId) })),
+      q,
+      opts ?? {},
+    );
   },
 );
 

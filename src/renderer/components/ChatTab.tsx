@@ -94,6 +94,11 @@ import {
 import { usePaneShortcuts } from "../hooks/usePaneShortcuts";
 import { useTerminalNotifications } from "../hooks/useTerminalNotifications";
 import { CommandHistoryPanel, type SaveCommandResult } from "./CommandHistoryPanel";
+import { OutputSearchDialog } from "./OutputSearchDialog";
+import {
+  collectOutputSearchTargets,
+  type OutputSearchProfilePanes,
+} from "../terminal/output-search-catalog";
 import {
   ConversationHistoryDialog,
   type ConversationResumeOutcome,
@@ -376,6 +381,7 @@ function ChatTabInner({
   const reopenClosedPaneRef = useRef<() => void>(() => {});
   const reopenInFlightRef = useRef(false);
   const [commandHistoryOpen, setCommandHistoryOpen] = useState(false);
+  const [outputSearchOpen, setOutputSearchOpen] = useState(false);
   const [conversationHistoryOpen, setConversationHistoryOpen] = useState(false);
   const [weekSheetGroupId, setWeekSheetGroupId] = useState<string | null>(null);
   /** Pane the "new pane in a git worktree" dialog splits from. */
@@ -1855,6 +1861,10 @@ function ChatTabInner({
         onRequestTerminalMode?.();
         setCommandHistoryOpen(true);
       },
+      openOutputSearch: () => {
+        onRequestTerminalMode?.();
+        setOutputSearchOpen(true);
+      },
       openConversationHistory: () => {
         onRequestTerminalMode?.();
         setConversationHistoryOpen(true);
@@ -1882,6 +1892,43 @@ function ChatTabInner({
       openWorktreeDialog,
     ],
   );
+
+  const outputSearchPanes = useMemo(() => {
+    const meta = new Map<string, { name: string; group: string }>();
+    for (const g of sidebarForest?.groups ?? []) {
+      for (const p of g.profiles) meta.set(`${g.id}:${p.id}`, { name: p.name, group: g.name });
+    }
+    const profiles: OutputSearchProfilePanes[] = [];
+    if (activeProfile && layout) {
+      const info = meta.get(`${activeProfile.workspaceId}:${activeProfile.id}`);
+      profiles.push({
+        workspaceId: activeProfile.workspaceId,
+        profileId: activeProfile.id,
+        profileName: info?.name ?? activeProfile.name,
+        groupName: info?.group ?? "",
+        panes: collectPanes(layout),
+      });
+    }
+    const grouped = new Map<string, OutputSearchProfilePanes & { panes: PaneInfo[] }>();
+    for (const b of backgroundProfilePanes) {
+      const key = `${b.workspaceId}:${b.profileId}`;
+      let entry = grouped.get(key);
+      if (!entry) {
+        const info = meta.get(key);
+        entry = {
+          workspaceId: b.workspaceId,
+          profileId: b.profileId,
+          profileName: info?.name ?? b.profileId,
+          groupName: info?.group ?? "",
+          panes: [],
+        };
+        grouped.set(key, entry);
+        profiles.push(entry);
+      }
+      entry.panes.push(b.pane);
+    }
+    return collectOutputSearchTargets(profiles);
+  }, [activeProfile, layout, backgroundProfilePanes, sidebarForest]);
 
   // Skip the default Profiles mirror workspace so Ctrl+1–9 follows the sidebar.
   const paletteGroupId = preferredVisibleGroupId(sidebarForest, [
@@ -2061,6 +2108,7 @@ function ChatTabInner({
       if (next !== settings.terminalFontSize) updateSettings({ terminalFontSize: next });
     },
     onOpenCommandHistory: () => setCommandHistoryOpen(true),
+    onOpenOutputSearch: () => setOutputSearchOpen(true),
     // Neighbours and dividers come from the visible tree (minimized / popped-out panes excluded);
     // the change lands in `layout`, which persists like a mouse drag.
     onSwapPane: (paneId, direction) => {
@@ -2995,6 +3043,18 @@ function ChatTabInner({
         onResume={(session) => resumeConversation(session)}
       />
       <WeekSheetDialog groupId={weekSheetGroupId} onClose={() => setWeekSheetGroupId(null)} />
+      <OutputSearchDialog
+        open={outputSearchOpen}
+        onClose={() => setOutputSearchOpen(false)}
+        panes={outputSearchPanes}
+        onOpenRow={async (row) => {
+          if (findViewOfPane(viewsRef.current, row.paneId)) {
+            await window.api.paneViewFocus(row.paneId);
+            return;
+          }
+          await restorePaneToDisplayById(row.profileId, row.paneId);
+        }}
+      />
       <CommandHistoryPanel
         open={commandHistoryOpen}
         onClose={() => setCommandHistoryOpen(false)}
