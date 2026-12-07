@@ -1,29 +1,40 @@
+import { existsSync } from "node:fs";
 import { open, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { AgentSessionUsage } from "../shared/agent-session-usage.js";
+import { findClaudeTranscript, listCodexRollouts } from "./agent-session.js";
+import {
+  cursorTranscriptPath,
+  findCursorChatStore,
+  readCursorStoreTexts,
+} from "../usage/cursor-chat-store.js";
+import { fileSignature } from "../usage/local-sqlite.js";
 import {
   completeLinesLength,
   createClaudeUsageAccumulator,
-  type ClaudeUsageAccumulator,
 } from "../usage/claude-session-usage.js";
-import { findClaudeTranscript } from "./agent-session.js";
+import { createCodexUsageAccumulator } from "../usage/codex-session-usage.js";
+import { createCursorUsageAccumulator } from "../usage/cursor-session-usage.js";
 
 /**
- * Live token / cost totals per terminal pane, read from the agent's transcript.
+ * Live token / cost totals per terminal pane, read from the agent's own
+ * conversation record.
  *
- * pty-spawn records which agent conversation a PTY runs (only when it pinned a
- * session id — local panes, not WSL / SSH, whose transcripts live elsewhere).
- * The renderer polls by PTY session id; each poll reads only the bytes added
- * since the last one.
+ * pty-spawn records which conversation a PTY runs only when it pinned a
+ * session id. SSH and WSL panes are not tracked: their transcripts are on
+ * the other machine. A pane with no pinned id stays blank.
  *
- * Extension point: another tool joins by adding a reader to USAGE_READERS once
- * it has a reliable session id (see src/shared/agent-session-resume.ts).
+ * Claude, Codex, and Cursor (`agent` / `cursor-agent`) each have a reader.
+ * Another tool joins by adding a reader once it has a reliable session id.
  */
 
 export interface TrackedAgentSession {
   tool: string;
   agentSessionId: string;
-  /** Claude config dir the pane's process uses. */
+  /**
+   * Where that tool keeps conversations.
+   * Claude: config dir. Codex: `$CODEX_HOME`. Cursor: `~/.cursor/projects`.
+   */
   configDir: string;
   /** Spawn-time working dir (the transcript folder is derived from it). */
   cwd: string;
@@ -33,14 +44,21 @@ interface FileCursor {
   offset: number;
 }
 
-interface ClaudeReaderState {
-  transcript: string;
+type UsageAccumulator = {
+  addText(text: string): void;
+  summary(): AgentSessionUsage;
+};
+
+interface ReaderState {
   files: Map<string, FileCursor>;
-  acc: ClaudeUsageAccumulator;
+  acc: UsageAccumulator;
+  /** Cursor chat-store signature. Unset until the first look. */
+  storeSig?: string;
+  storeSummary: AgentSessionUsage | null;
 }
 
 interface TrackedEntry extends TrackedAgentSession {
-  state: ClaudeReaderState | null;
+  state: ReaderState | null;
   inflight: Promise<AgentSessionUsage | null> | null;
 }
 
@@ -49,6 +67,34 @@ const TRACKED = new Map<string, TrackedEntry>();
 const READ_CHUNK_BYTES = 4 * 1024 * 1024;
 /** A partial line longer than this is dropped (its remainder then fails to parse and is skipped). */
 const MAX_LINE_BYTES = 32 * 1024 * 1024;
+
+const USAGE_READERS: Partial<
+  Record<string, (entry: TrackedEntry) => Promise<AgentSessionUsage | null>>
+> = {
+  claude: readClaudeUsage,
+  codex: readCodexUsage,
+  agent: readCursorUsage,
+  "cursor-agent": readCursorUsage,
+};
+
+export function agentSessionUsageSupported(tool: string): boolean {
+  return Object.prototype.hasOwnProperty.call(USAGE_READERS, tool);
+}
+
+/**
+ * The status bar reads a local transcript. SSH and WSL keep theirs on the
+ * other host, and a pane that never pinned a conversation has nothing to read.
+ */
+export function shouldTrackPaneUsage(input: {
+  tool: string;
+  agentSessionId?: string;
+  remote: boolean;
+  wsl: boolean;
+}): boolean {
+  return (
+    !!input.agentSessionId && !input.remote && !input.wsl && agentSessionUsageSupported(input.tool)
+  );
+}
 
 export function trackAgentSessionUsage(ptySessionId: string, info: TrackedAgentSession): void {
   TRACKED.set(ptySessionId, { ...info, state: null, inflight: null });
@@ -93,9 +139,7 @@ async function readAppended(
   }
 }
 
-/** Sub-agent transcripts: `<project dir>/<sessionId>/subagents/*.jsonl`. */
-async function subagentTranscripts(transcript: string): Promise<string[]> {
-  const dir = join(dirname(transcript), basename(transcript, ".jsonl"), "subagents");
+async function jsonlIn(dir: string): Promise<string[]> {
   try {
     const names = await readdir(dir);
     return names.filter((n) => n.endsWith(".jsonl")).map((n) => join(dir, n));
@@ -104,53 +148,140 @@ async function subagentTranscripts(transcript: string): Promise<string[]> {
   }
 }
 
-function freshClaudeState(transcript: string): ClaudeReaderState {
-  return { transcript, files: new Map(), acc: createClaudeUsageAccumulator() };
+/** Claude: `<project>/<sessionId>/subagents/*.jsonl` beside `<sessionId>.jsonl`. */
+function claudeSubagents(transcript: string): Promise<string[]> {
+  return jsonlIn(join(dirname(transcript), basename(transcript, ".jsonl"), "subagents"));
 }
 
-async function readClaudeUsage(entry: TrackedEntry): Promise<AgentSessionUsage | null> {
+/** Cursor: `<sessionId>/subagents/*.jsonl` beside `<sessionId>/<sessionId>.jsonl`. */
+function cursorSubagents(transcript: string): Promise<string[]> {
+  return jsonlIn(join(dirname(transcript), "subagents"));
+}
+
+function freshState(acc: UsageAccumulator): ReaderState {
+  return { files: new Map(), acc, storeSummary: null };
+}
+
+async function readTranscriptFiles(
+  entry: TrackedEntry,
+  paths: string[],
+  fresh: () => ReaderState,
+): Promise<boolean> {
   let state = entry.state;
   if (!state) {
-    // Claude creates the transcript on the first message; look again each poll until then.
-    const transcript = findClaudeTranscript(entry.configDir, entry.cwd, entry.agentSessionId);
-    if (!transcript) return null;
-    state = freshClaudeState(transcript);
+    state = fresh();
     entry.state = state;
   }
-  const { transcript, acc } = state;
-  const paths = [transcript, ...(await subagentTranscripts(transcript))];
+  let reset = false;
   for (const path of paths) {
     const cursor = state.files.get(path) ?? { offset: 0 };
     state.files.set(path, cursor);
     let next: number;
     try {
       next = await readAppended(path, cursor.offset, (text) => {
-        acc.addText(text);
+        state!.acc.addText(text);
       });
     } catch {
-      if (path === transcript) {
-        // Transcript gone (deleted / moved) — find it again next poll.
+      if (path === paths[0]) {
         entry.state = null;
-        return null;
+        return false;
       }
       continue;
     }
     if (next < 0) {
-      // A file was rewritten; recount everything from scratch next poll.
-      entry.state = freshClaudeState(transcript);
-      return null;
+      entry.state = fresh();
+      reset = true;
+      break;
     }
     cursor.offset = next;
   }
-  const summary = acc.summary();
+  if (reset) return readTranscriptFiles(entry, paths, fresh);
+  return true;
+}
+
+async function readClaudeUsage(entry: TrackedEntry): Promise<AgentSessionUsage | null> {
+  const transcript = findClaudeTranscript(entry.configDir, entry.cwd, entry.agentSessionId);
+  if (!transcript) {
+    if (!entry.state) return null;
+    entry.state = null;
+    return null;
+  }
+  const ok = await readTranscriptFiles(
+    entry,
+    [transcript, ...(await claudeSubagents(transcript))],
+    () => freshState(createClaudeUsageAccumulator()),
+  );
+  if (!ok || !entry.state) return null;
+  const summary = entry.state.acc.summary();
   return summary.messages > 0 ? summary : null;
 }
 
-const USAGE_READERS: Partial<
-  Record<string, (entry: TrackedEntry) => Promise<AgentSessionUsage | null>>
-> = {
-  claude: readClaudeUsage,
-};
+function codexRollout(entry: TrackedEntry): string | null {
+  const want = entry.agentSessionId.toLowerCase();
+  let best: { path: string; mtimeMs: number } | null = null;
+  for (const file of listCodexRollouts(entry.configDir)) {
+    if (file.id !== want) continue;
+    if (!best || file.mtimeMs >= best.mtimeMs) best = file;
+  }
+  return best?.path ?? null;
+}
+
+async function readCodexUsage(entry: TrackedEntry): Promise<AgentSessionUsage | null> {
+  const transcript = codexRollout(entry);
+  if (!transcript) {
+    entry.state = null;
+    return null;
+  }
+  const ok = await readTranscriptFiles(entry, [transcript], () =>
+    freshState(createCodexUsageAccumulator()),
+  );
+  if (!ok || !entry.state) return null;
+  const summary = entry.state.acc.summary();
+  return summary.messages > 0 ? summary : null;
+}
+
+async function refreshCursorStore(entry: TrackedEntry, state: ReaderState): Promise<void> {
+  const chatsDir = join(dirname(entry.configDir), "chats");
+  const store = findCursorChatStore(chatsDir, entry.agentSessionId);
+  if (!store) {
+    state.storeSig = "";
+    state.storeSummary = null;
+    return;
+  }
+  const sig = fileSignature(store);
+  if (sig === state.storeSig) return;
+  state.storeSig = sig;
+  const acc = createCursorUsageAccumulator();
+  for (const text of await readCursorStoreTexts(store)) acc.addText(text);
+  const summary = acc.summary();
+  state.storeSummary = summary.messages > 0 ? summary : null;
+}
+
+async function readCursorUsage(entry: TrackedEntry): Promise<AgentSessionUsage | null> {
+  const transcript = cursorTranscriptPath(entry.configDir, entry.cwd, entry.agentSessionId);
+  const paths =
+    transcript && existsSync(transcript)
+      ? [transcript, ...(await cursorSubagents(transcript))]
+      : [];
+  if (paths.length === 0 && !entry.state) {
+    const state = freshState(createCursorUsageAccumulator());
+    entry.state = state;
+    await refreshCursorStore(entry, state);
+    return state.storeSummary;
+  }
+  if (paths.length > 0) {
+    const ok = await readTranscriptFiles(entry, paths, () =>
+      freshState(createCursorUsageAccumulator()),
+    );
+    if (!ok || !entry.state) return null;
+  }
+  const state = entry.state;
+  if (!state) return null;
+  await refreshCursorStore(entry, state);
+  const transcriptSummary = state.acc.summary();
+  if (transcriptSummary.messages > 0) return transcriptSummary;
+  return state.storeSummary;
+}
 
 /** Usage for the agent conversation running in a PTY, or null when unknown / unreadable. */
 export async function readAgentSessionUsage(
@@ -169,8 +300,4 @@ export async function readAgentSessionUsage(
       });
   }
   return entry.inflight;
-}
-
-export function agentSessionUsageSupported(tool: string): boolean {
-  return Object.prototype.hasOwnProperty.call(USAGE_READERS, tool);
 }

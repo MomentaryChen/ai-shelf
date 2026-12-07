@@ -76,7 +76,7 @@ function openInExplorer(path: string) {
  * Bottom status strip for the focused pane — session state, full cwd (click to
  * copy), last command, shell, exit code. The branch is in the pane header, and
  * pid / grid size are diagnostics, so those two live in the shell tooltip.
- * Claude panes also show the conversation's tokens and estimated cost.
+ * A pinned local conversation also shows its tokens and estimated cost.
  */
 export function TerminalStatusBar({
   pane,

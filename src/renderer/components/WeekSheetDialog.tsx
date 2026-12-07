@@ -7,6 +7,7 @@ import { useLocale } from "../i18n/LocaleProvider";
 import {
   formatWeekCost,
   formatWeekStamp,
+  formatWeekTokens,
   weekSheetCsv,
   weekSheetMarkdown,
   weekToolLabel,
@@ -31,6 +32,7 @@ function labelsFor(
     what: t("weekSheet.what"),
     tool: t("weekSheet.tool"),
     when: t("weekSheet.when"),
+    tokens: t("weekSheet.tokens"),
     cost: t("weekSheet.cost"),
     empty: t("weekSheet.empty"),
     estimated: t("weekSheet.estimated", {
@@ -140,6 +142,7 @@ export function WeekSheetDialog({
                       <th className="px-3 py-1.5 font-medium">{t("weekSheet.what")}</th>
                       <th className="px-3 py-1.5 font-medium">{t("weekSheet.tool")}</th>
                       <th className="px-3 py-1.5 font-medium">{t("weekSheet.when")}</th>
+                      <th className="px-3 py-1.5 text-right font-medium">{t("weekSheet.tokens")}</th>
                       <th className="px-3 py-1.5 text-right font-medium">{t("weekSheet.cost")}</th>
                     </tr>
                   </thead>
@@ -160,6 +163,9 @@ export function WeekSheetDialog({
                         </td>
                         <td className="whitespace-nowrap px-3 py-1.5 tabular-nums text-chrome-text-muted">
                           {formatWeekStamp(row.updatedAt)}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-chrome-text">
+                          {formatWeekTokens(row.totalTokens)}
                         </td>
                         <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-chrome-text">
                           {formatWeekCost(row.costUsd, row.costPartial)}

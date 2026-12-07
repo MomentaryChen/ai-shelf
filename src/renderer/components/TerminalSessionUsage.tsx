@@ -10,9 +10,9 @@ import {
 const USAGE_POLL_MS = 5000;
 
 /**
- * Tokens and estimated cost of the agent conversation in a pane (Claude panes
- * with a pinned session id). Polls the main process, which reads only what the
- * transcript gained since the last poll. Renders nothing until there is usage.
+ * Tokens and estimated cost of the pinned agent conversation in a pane.
+ * Polls the main process, which reads only what the transcript gained since
+ * the last poll. SSH, WSL, and panes with no pinned conversation render nothing.
  */
 export function TerminalSessionUsage({
   sessionId,

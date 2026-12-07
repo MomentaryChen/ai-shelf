@@ -97,7 +97,7 @@ export const en = {
   "status.openThisFolder": "Open this folder",
   "status.openWorktreeFolder": "Open worktree",
   "status.openMainCheckout": "Open main checkout",
-  "status.usage.title": "Claude session usage",
+  "status.usage.title": "Session usage",
   "status.usage.tokensUnit": "tok",
   "status.usage.input": "Input",
   "status.usage.output": "Output",
@@ -1066,6 +1066,7 @@ export const en = {
   "weekSheet.what": "What ran",
   "weekSheet.tool": "Tool",
   "weekSheet.when": "Updated",
+  "weekSheet.tokens": "Tokens",
   "weekSheet.cost": "Cost",
   "weekSheet.copyMarkdown": "Copy markdown",
   "weekSheet.copyCsv": "Copy CSV",
@@ -1647,6 +1648,7 @@ export const en = {
     "If set, fetches enterprise-level 28-day reports instead of organization reports.",
   "usage.copilot.auth.enterprise.field": "Enterprise slug",
   "usage.local.source": "Local session data",
+  "usage.local.estimate": "Estimated from local conversations",
   "usage.local.noKey":
     "No API key needed — read-only, straight from the tool's own session data on this computer.",
   "usage.local.notFound":

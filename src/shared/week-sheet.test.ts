@@ -17,6 +17,7 @@ const labels: WeekSheetLabels = {
   what: "What ran",
   tool: "Tool",
   when: "Updated",
+  tokens: "Tokens",
   cost: "Cost",
   empty: "Empty",
   estimated: "Estimated",
@@ -40,6 +41,7 @@ function session(
     gitBranch: null,
     costUsd: partial.costUsd ?? null,
     costPartial: partial.costPartial ?? false,
+    totalTokens: partial.totalTokens ?? null,
     ...partial,
   };
 }
