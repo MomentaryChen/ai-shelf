@@ -15,7 +15,7 @@ const CODEX_MODELS = [
   "o4-mini",
 ];
 
-export async function detectCodex(_opts: DetectOptions = {}): Promise<ProviderEntry> {
+export async function detectCodex(opts: DetectOptions = {}): Promise<ProviderEntry> {
   const versionResult = await run("codex", ["--version"], 5_000);
   const available = versionResult.ok;
   const version = available
@@ -25,11 +25,13 @@ export async function detectCodex(_opts: DetectOptions = {}): Promise<ProviderEn
   const configPath = codexHome("config.toml");
   const projectConfigPath = cwd(".codex", "config.toml");
 
-  const auth = envPresent("OPENAI_API_KEY")
-    ? ("ok" as ProviderEntry["auth"])
-    : available
-      ? await run("codex", ["login", "status"], 5_000).then((r) => (r.ok ? "ok" : "missing") as ProviderEntry["auth"])
-      : ("missing" as ProviderEntry["auth"]);
+  const auth: ProviderEntry["auth"] = opts.reuseAuth
+    ? opts.reuseAuth
+    : envPresent("OPENAI_API_KEY")
+      ? "ok"
+      : available
+        ? await run("codex", ["login", "status"], 5_000).then((r) => (r.ok ? "ok" : "missing"))
+        : "missing";
 
   const mcpCandidates = [configPath, projectConfigPath];
   const mcpConfigPaths = findExistingPaths(mcpCandidates);
@@ -38,11 +40,8 @@ export async function detectCodex(_opts: DetectOptions = {}): Promise<ProviderEn
     ...parseCodexMcpServers(projectConfigPath),
   ];
 
-  const modelFromConfig =
-    parseCodexModel(configPath) ?? parseCodexModel(projectConfigPath);
-  const model = available
-    ? (modelFromConfig ?? "gpt-5.3-codex")
-    : modelFromConfig;
+  const modelFromConfig = parseCodexModel(configPath) ?? parseCodexModel(projectConfigPath);
+  const model = available ? (modelFromConfig ?? "gpt-5.3-codex") : modelFromConfig;
 
   const scanned = withScannedSkills(codexSkillRoots());
 
@@ -67,13 +66,8 @@ export async function detectCodex(_opts: DetectOptions = {}): Promise<ProviderEn
     },
     config: {
       paths: mcpConfigPaths,
-      instructionFiles: findExistingPaths([
-        cwd("AGENTS.md"),
-        cwd("CODEX.md"),
-      ]),
+      instructionFiles: findExistingPaths([cwd("AGENTS.md"), cwd("CODEX.md")]),
     },
-    recommendation: available
-      ? undefined
-      : "Install: npm install -g @openai/codex",
+    recommendation: available ? undefined : "Install: npm install -g @openai/codex",
   };
 }

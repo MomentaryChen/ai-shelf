@@ -23,14 +23,14 @@ function hasAiderAuth(): boolean {
   );
 }
 
-export async function detectAider(_opts: DetectOptions = {}): Promise<ProviderEntry> {
+export async function detectAider(opts: DetectOptions = {}): Promise<ProviderEntry> {
   const versionResult = await run("aider", ["--version"], 5_000);
   const available = versionResult.ok;
-  const version = available
-    ? parseCliVersionLine(versionResult.stdout.split("\n")[0] ?? versionResult.stderr.split("\n")[0] ?? "")
-    : undefined;
+  const stdoutLine = versionResult.stdout.split("\n")[0];
+  const stderrLine = versionResult.stderr.split("\n")[0];
+  const version = available ? parseCliVersionLine(stdoutLine || stderrLine || "") : undefined;
 
-  const auth = hasAiderAuth() ? ("ok" as ProviderEntry["auth"]) : ("missing" as ProviderEntry["auth"]);
+  const auth: ProviderEntry["auth"] = opts.reuseAuth ?? (hasAiderAuth() ? "ok" : "missing");
 
   const configCandidates = [
     home(".aider.conf.yml"),
@@ -39,20 +39,14 @@ export async function detectAider(_opts: DetectOptions = {}): Promise<ProviderEn
     cwd(".aider.conf.yaml"),
     cwd(".aider.conf"),
   ];
-  const instructionCandidates = [
-    cwd("CONVENTIONS.md"),
-    cwd(".aider.md"),
-    cwd("AGENTS.md"),
-  ];
+  const instructionCandidates = [cwd("CONVENTIONS.md"), cwd(".aider.md"), cwd("AGENTS.md")];
 
   const modelFromConfig =
     parseAiderModelFromYaml(home(".aider.conf.yml")) ??
     parseAiderModelFromYaml(home(".aider.conf.yaml")) ??
     parseAiderModelFromYaml(cwd(".aider.conf.yml")) ??
     parseAiderModelFromYaml(cwd(".aider.conf.yaml"));
-  const model = available
-    ? (modelFromConfig ?? "anthropic/claude-sonnet-4-6")
-    : modelFromConfig;
+  const model = available ? (modelFromConfig ?? "anthropic/claude-sonnet-4-6") : modelFromConfig;
 
   return {
     tool: "aider",
@@ -78,8 +72,6 @@ export async function detectAider(_opts: DetectOptions = {}): Promise<ProviderEn
       paths: findExistingPaths(configCandidates),
       instructionFiles: findExistingPaths(instructionCandidates),
     },
-    recommendation: available
-      ? undefined
-      : "Install: pip install aider-chat",
+    recommendation: available ? undefined : "Install: pip install aider-chat",
   };
 }

@@ -757,7 +757,7 @@ export interface UsageDashboardResult {
 
 export interface ElectronAPI {
   getInventory: () => Promise<ProviderEntry[]>;
-  startInventoryScan: () => Promise<void>;
+  startInventoryScan: (opts?: { force?: boolean }) => Promise<void>;
   clearInventoryCache: () => Promise<void>;
   onInventoryEntry: (cb: (entry: ProviderEntry) => void) => void;
   onInventoryEnriched: (cb: (entry: ProviderEntry) => void) => void;

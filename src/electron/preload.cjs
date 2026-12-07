@@ -42,7 +42,7 @@ function syncPtyDataListener() {
 
 contextBridge.exposeInMainWorld("api", {
   getInventory: () => ipcRenderer.invoke("get-inventory"),
-  startInventoryScan: () => ipcRenderer.invoke("start-inventory-scan"),
+  startInventoryScan: (opts) => ipcRenderer.invoke("start-inventory-scan", opts ?? {}),
   clearInventoryCache: () => ipcRenderer.invoke("clear-inventory-cache"),
   onInventoryEntry: (cb) => ipcRenderer.on("inventory-entry", (_e, data) => cb(data)),
   onInventoryEnriched: (cb) => ipcRenderer.on("inventory-enriched", (_e, data) => cb(data)),
