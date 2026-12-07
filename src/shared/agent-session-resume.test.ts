@@ -6,6 +6,7 @@ import {
   encodeClaudeProjectDir,
   isValidAgentSessionId,
   planAgentSessionLaunch,
+  sameAgentCwd,
   userArgsControlSession,
 } from "./agent-session-resume.js";
 
@@ -74,7 +75,26 @@ describe("userArgsControlSession", () => {
   });
 
   it("is false for tools without session support", () => {
-    assert.equal(userArgsControlSession("codex", "--resume"), false);
+    assert.equal(userArgsControlSession("gemini", "--resume"), false);
+  });
+
+  it("treats Codex and Cursor flags that already pick a conversation as user-owned", () => {
+    assert.equal(userArgsControlSession("codex", "resume abc"), true);
+    assert.equal(userArgsControlSession("codex", "--last"), true);
+    assert.equal(userArgsControlSession("codex", "--full-auto"), false);
+    assert.equal(userArgsControlSession("agent", "--resume abc"), true);
+    assert.equal(userArgsControlSession("agent", "create-chat"), true);
+    assert.equal(userArgsControlSession("cursor-agent", "--continue"), true);
+    assert.equal(userArgsControlSession("agent", "--model gpt-5"), false);
+  });
+});
+
+describe("sameAgentCwd", () => {
+  it("ignores slash style and a trailing separator", () => {
+    assert.equal(sameAgentCwd("D:\\work\\acme\\", "D:/work/acme", true), true);
+    assert.equal(sameAgentCwd("/work/acme", "/work/other", false), false);
+    assert.equal(sameAgentCwd("/Work/Acme", "/work/acme", false), false);
+    assert.equal(sameAgentCwd("/Work/Acme", "/work/acme", true), true);
   });
 });
 
@@ -155,13 +175,95 @@ describe("planAgentSessionLaunch", () => {
   });
 
   it("leaves unsupported tools untouched", () => {
-    assert.equal(agentSessionSupported("codex"), false);
+    assert.equal(agentSessionSupported("gemini"), false);
+    assert.equal(agentSessionSupported("cursor"), false);
     const plan = planAgentSessionLaunch({
       ...base,
-      tool: "codex",
+      tool: "gemini",
       extraArgs: "--full-auto",
       transcriptExists: () => true,
     });
     assert.deepEqual(plan, { extraArgs: "--full-auto", resumed: false });
+  });
+
+  it("resumes Codex in front of the user's flags and does not invent an id", () => {
+    assert.equal(agentSessionSupported("codex"), true);
+    const plan = planAgentSessionLaunch({
+      ...base,
+      tool: "codex",
+      extraArgs: "--full-auto",
+      resumeId: OLD_ID,
+      transcriptExists: () => true,
+      newId: () => {
+        throw new Error("codex must not mint a session id");
+      },
+    });
+    assert.deepEqual(plan, {
+      extraArgs: `resume ${OLD_ID} --full-auto`,
+      sessionId: OLD_ID,
+      resumed: true,
+    });
+  });
+
+  it("starts Codex with no session flag when there is nothing to resume", () => {
+    let minted = false;
+    const plan = planAgentSessionLaunch({
+      ...base,
+      tool: "codex",
+      extraArgs: "--full-auto",
+      resumeId: OLD_ID,
+      transcriptExists: () => false,
+      newId: () => {
+        minted = true;
+        return NEW_ID;
+      },
+    });
+    assert.equal(minted, false);
+    assert.deepEqual(plan, { extraArgs: "--full-auto", resumed: false });
+  });
+
+  it("pins a new Cursor agent chat with the id from create-chat", () => {
+    assert.equal(agentSessionSupported("agent"), true);
+    assert.equal(agentSessionSupported("cursor-agent"), true);
+    const plan = planAgentSessionLaunch({
+      ...base,
+      tool: "agent",
+      freshId: NEW_ID,
+      transcriptExists: () => false,
+      newId: () => {
+        throw new Error("cursor must not mint a session id");
+      },
+    });
+    assert.deepEqual(plan, {
+      extraArgs: `--resume ${NEW_ID}`,
+      sessionId: NEW_ID,
+      resumed: false,
+    });
+  });
+
+  it("resumes a Cursor agent chat and ignores a freshly created id", () => {
+    const plan = planAgentSessionLaunch({
+      ...base,
+      tool: "cursor-agent",
+      extraArgs: "--model gpt-5",
+      resumeId: OLD_ID,
+      freshId: NEW_ID,
+      transcriptExists: () => true,
+    });
+    assert.deepEqual(plan, {
+      extraArgs: `--model gpt-5 --resume ${OLD_ID}`,
+      sessionId: OLD_ID,
+      resumed: true,
+    });
+  });
+
+  it("starts Cursor agent with no session flag when create-chat did not return an id", () => {
+    const plan = planAgentSessionLaunch({
+      ...base,
+      tool: "agent",
+      freshId: "not-a-uuid",
+      transcriptExists: () => false,
+    });
+    assert.deepEqual(plan, { extraArgs: undefined, resumed: false });
   });
 });

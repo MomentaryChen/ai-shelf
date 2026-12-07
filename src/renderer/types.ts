@@ -941,8 +941,10 @@ export interface ElectronAPI {
     /**
      * `wslDistro` applies when shell is `wsl` (Windows only); empty = default distro.
      * `remote` runs the pane over ssh (no local fallback); `code: "SSH_NOT_FOUND"` when no client.
-     * `agentSession` opts into agent conversation resume (Claude Code): resume
-     * `resumeId` when its transcript exists, else start with a new session id.
+     * `agentSession` opts into conversation resume for Claude Code, Codex, and
+     * Cursor agent: resume `resumeId` when its transcript exists. Claude starts
+     * a new id otherwise. Cursor agent creates a chat first. Codex reports the
+     * id later, once the session file appears.
      */
     options?: {
       wslDistro?: string;
@@ -1033,6 +1035,10 @@ export interface ElectronAPI {
     cb: (p: { sessionId: string; data: string; endSeq?: number }) => void,
   ) => () => void;
   onPtyExit: (cb: (p: { sessionId: string; exitCode: number }) => void) => (() => void);
+  /** Codex learned its conversation id after the pane had already started. */
+  onPtyAgentSession: (
+    cb: (p: { sessionId: string; agentSessionId: string }) => void,
+  ) => () => void;
   onPtyMeta: (
     cb: (p: {
       sessionId: string;

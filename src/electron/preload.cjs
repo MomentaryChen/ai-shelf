@@ -221,6 +221,11 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.on("pty-exit", handler);
     return () => ipcRenderer.off("pty-exit", handler);
   },
+  onPtyAgentSession: (cb) => {
+    const handler = (_e, p) => cb(p);
+    ipcRenderer.on("pty-agent-session", handler);
+    return () => ipcRenderer.off("pty-agent-session", handler);
+  },
   onPtyMeta: (cb) => {
     const handler = (_e, p) => cb(p);
     ipcRenderer.on("pty-meta", handler);

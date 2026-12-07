@@ -994,7 +994,7 @@ export const zh: Record<MessageKey, string> = {
   "conversations.updated": "更新於 {time}",
   "conversations.messages": "{count} 則訊息",
   "conversations.resume": "在新窗格中繼續",
-  "conversations.resumeTitle": "在此資料夾開啟窗格並執行 claude --resume",
+  "conversations.resumeTitle": "在此資料夾開啟窗格並接回這段對話",
   "conversations.notResumable": "無法在此繼續：資料夾已不存在，或與對話儲存的位置不符。",
   "conversations.resumeUnsupported": "這段對話可以在這裡閱讀。這個工具還不能在窗格裡重新打開。",
   "conversations.previewFailed": "無法載入這段對話。",
@@ -1052,7 +1052,7 @@ export const zh: Record<MessageKey, string> = {
   "settings.agentSessions.title": "AI agent 對話",
   "settings.resumeAgentSessions": "接續 AI agent 對話",
   "settings.resumeAgentSessionsHint":
-    "重新啟動後，Claude Code 窗格會接回上次的對話（對話紀錄還在時）。WSL 窗格不支援。執行 /clear 後會接回清除前的對話；要重來請用窗格選單的「開始新對話」。",
+    "重新啟動後，Claude Code、Codex 與 Cursor agent 窗格會接回上次的對話（對話紀錄還在時）。Cursor agent 會在窗格啟動前先建立對話。Codex 會在工作階段檔案出現後記下編號。SSH 不支援；WSL 裡的 Codex 與 Cursor 也不支援。Claude 執行 /clear 後會接回清除前的對話；要重來請用窗格選單的「開始新對話」。",
   "git.status.branch": "分支：{branch}",
   "git.status.detached": "Detached HEAD：{sha}",
   "git.status.worktree": "連結的 worktree：{path}",

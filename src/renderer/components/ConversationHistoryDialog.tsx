@@ -13,6 +13,7 @@ import {
   type ConversationSearchHit,
   type ConversationSummary,
 } from "../../shared/conversation-history.js";
+import { toolDisplayName } from "../../tool-sort.js";
 
 /** Outcome of "Resume in new pane" (ChatTab decides; the dialog shows the message). */
 export type ConversationResumeOutcome =
@@ -44,10 +45,7 @@ function sessionKey(session: { provider: string; sessionId: string }): string {
 }
 
 function toolLabel(tool: string): string {
-  if (tool === "codex") return "Codex";
-  if (tool === "cursor") return "Cursor";
-  if (tool === "claude") return "Claude";
-  return tool;
+  return toolDisplayName(tool);
 }
 
 function canResume(session: ConversationSummary): boolean {
