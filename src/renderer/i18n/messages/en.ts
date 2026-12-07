@@ -143,6 +143,7 @@ export const en = {
   "inventory.search.noMatch": "No tools match your filters",
   "settings.title": "Terminal Settings",
   "settings.subtitle": "Appearance, terminal, shortcuts, alerts, and backup.",
+  "settings.backToTerminal": "Back to terminal",
   "settings.categories": "Categories",
   "settings.category.appearance": "Appearance",
   "settings.category.terminal": "Terminal",

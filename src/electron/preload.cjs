@@ -280,7 +280,6 @@ contextBridge.exposeInMainWorld("api", {
   showPaneAgentNotification: (payload) => ipcRenderer.invoke("show-pane-agent-notification", payload),
   setTrayPaneAttention: (count) => ipcRenderer.invoke("set-tray-pane-attention", count),
   openChatWindow: () => ipcRenderer.invoke("open-chat-window"),
-  openSettingsWindow: () => ipcRenderer.invoke("open-settings-window"),
   notifySettingsChanged: () => ipcRenderer.invoke("notify-settings-changed"),
   toggleDevTools: () => ipcRenderer.invoke("toggle-devtools"),
   onTrayActivateProfile: (cb) => {

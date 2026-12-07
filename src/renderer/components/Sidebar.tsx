@@ -153,6 +153,10 @@ interface SidebarProps {
   /** A live terminal row was dragged and released where nothing in this window took it. */
   onTerminalDragOut?: (profileId: string, terminalId: string) => void;
   onNavChange?: (itemId: string) => void;
+  /** Terminal settings are showing in place of the terminal column. */
+  settingsOpen?: boolean;
+  /** Open or close terminal settings in the terminal column. */
+  onOpenSettings?: () => void;
 }
 
 const defaultNavItems: SidebarNavItem[] = [];
@@ -189,6 +193,8 @@ export function Sidebar({
   onProfilePaneDragChange,
   onTerminalDragOut,
   onNavChange,
+  settingsOpen = false,
+  onOpenSettings,
 }: SidebarProps) {
   const { t } = useLocale();
   const [expandedProfiles, setExpandedProfiles] = useState<Set<string>>(new Set());
@@ -959,10 +965,15 @@ export function Sidebar({
       <div className="border-t border-chrome-border p-2 space-y-1">
         <button
           type="button"
-          className={`flex w-full items-center rounded-lg px-2.5 py-2 text-sm text-chrome-text-muted transition-all duration-200 hover:bg-chrome-hover hover:text-chrome-text ${
+          aria-pressed={settingsOpen}
+          className={`flex w-full items-center rounded-lg px-2.5 py-2 text-sm transition-all duration-200 ${
             collapsed ? "justify-center px-0" : "gap-2.5"
+          } ${
+            settingsOpen
+              ? "bg-chrome-hover text-chrome-text"
+              : "text-chrome-text-muted hover:bg-chrome-hover hover:text-chrome-text"
           }`}
-          onClick={() => void window.api.openSettingsWindow()}
+          onClick={() => onOpenSettings?.()}
           title={collapsed ? t("sidebar.settings") : undefined}
         >
           <Settings2 className="h-4 w-4 shrink-0" />

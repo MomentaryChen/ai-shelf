@@ -1,5 +1,7 @@
 import {
   Fragment,
+  lazy,
+  Suspense,
   useState,
   useEffect,
   useLayoutEffect,
@@ -54,6 +56,10 @@ import { TerminalHostSlot, useTerminalHostNodes } from "./TerminalHostSlot";
 import { selectKeptTerminals } from "../terminal/terminal-keep-alive";
 import { TerminalStatusBar } from "./TerminalStatusBar";
 import { Sidebar } from "./Sidebar";
+
+const SettingsWindowApp = lazy(() =>
+  import("../SettingsWindowApp").then((m) => ({ default: m.SettingsWindowApp })),
+);
 import { BusyPaneCloseDialog } from "./BusyPaneCloseDialog";
 import { GitWorktreeDialog } from "./GitWorktreeDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -325,6 +331,8 @@ function ChatTabInner({
   const [addingTerminal, setAddingTerminal] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
+  /** Settings replace the terminal column; closing mounts the same panes again. */
+  const [terminalSettingsOpen, setTerminalSettingsOpen] = useState(false);
   // Main window: the top bar lives in the app title bar. Chat / pop-out windows
   // have no slot, so they keep it as a row above the panes.
   const [titleBarSlot, setTitleBarSlot] = useState<HTMLElement | null>(() =>
@@ -1006,6 +1014,12 @@ function ChatTabInner({
     document.addEventListener("dragend", onDragEnd);
     return () => document.removeEventListener("dragend", onDragEnd);
   }, []);
+
+  useEffect(() => {
+    if (!terminalSettingsOpen) return;
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el.closest(".xterm")) el.blur();
+  }, [terminalSettingsOpen]);
 
 
   useEffect(() => {
@@ -2006,7 +2020,7 @@ function ChatTabInner({
     groupProfiles: currentGroup?.profiles ?? [],
     allProfiles,
     activeProfileId: activeProfile?.id ?? null,
-    enabled: active && !profileBusy && !restoring,
+    enabled: active && !profileBusy && !restoring && !terminalSettingsOpen,
     onActivate: (profile) => {
       void handleActivateProfileRef.current(profile);
     },
@@ -2015,7 +2029,7 @@ function ChatTabInner({
   const { focusPreviousTerminal } = useTerminalFocusMru({
     activeProfile,
     focusedPaneId,
-    enabled: active && !profileBusy && !restoring,
+    enabled: active && !profileBusy && !restoring && !terminalSettingsOpen,
     isPaneLive: (ref) => isPaneLive(ref.workspaceId, ref.profileId, ref.paneId),
     onActivate: async (ref) => {
       // ProfileForest.groups[].id === DB workspace id === ProfileInfo.workspaceId
@@ -2029,7 +2043,7 @@ function ChatTabInner({
     focusedPaneId,
     // layout may be null on an empty workspace — Ctrl+Tab MRU must still run
     // so focus can return to a live terminal in another workspace/profile.
-    enabled: active && !profileBusy && !restoring,
+    enabled: active && !profileBusy && !restoring && !terminalSettingsOpen,
     onFocusPane: (paneId) => {
       if (activeProfile) focusPaneInDisplay(activeProfile.id, paneId);
       else setFocusedPaneId(paneId);
@@ -2688,7 +2702,10 @@ function ChatTabInner({
           setSelectedGroupId(groupId);
           setCreateProfileOpen(true);
         }}
+        settingsOpen={terminalSettingsOpen}
+        onOpenSettings={() => setTerminalSettingsOpen((open) => !open)}
         onProfileSelect={(profileId) => {
+          setTerminalSettingsOpen(false);
           const profile = currentGroup?.profiles.find((p) => p.id === profileId);
           if (profile) void handleActivateProfile(profile);
         }}
@@ -2817,6 +2834,7 @@ function ChatTabInner({
           void runSavedCommand(profileId, command, broadcast);
         }}
         onTerminalSelect={(profileId, terminalId, opts) => {
+          setTerminalSettingsOpen(false);
           const profile = sidebarForest?.groups
             .flatMap((g) => g.profiles)
             .find((p) => p.id === profileId);
@@ -3106,12 +3124,15 @@ function ChatTabInner({
         pasteConfirm={pasteConfirm}
         getPasteTargets={getPasteTargets}
         osc52Mode={settings.terminalOsc52}
-        parked={!shown}
-        // Hidden behind a maximized pane: becoming active again refits xterm.
+        parked={!shown || terminalSettingsOpen}
+        // Hidden behind settings or a maximized pane: becoming active again refits xterm.
         active={
-          active && shown && (!shownMaximizedPaneId || shownMaximizedPaneId === pane.id)
+          active &&
+          shown &&
+          !terminalSettingsOpen &&
+          (!shownMaximizedPaneId || shownMaximizedPaneId === pane.id)
         }
-        focused={shown && focusedPaneId === pane.id}
+        focused={shown && focusedPaneId === pane.id && !terminalSettingsOpen}
         onWrite={handlePtyWrite}
         onCwdReport={reportPaneCwd}
         onTitleReport={reportPaneTitle}
@@ -3455,8 +3476,21 @@ function ChatTabInner({
               {terminalError}
             </div>
           )}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{terminalArea}</div>
-          <TerminalStatusBar pane={displayLayout ? focusedPane : null} visible={active} />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {terminalSettingsOpen ? (
+              <Suspense fallback={null}>
+                <SettingsWindowApp
+                  embedded
+                  onClose={() => setTerminalSettingsOpen(false)}
+                />
+              </Suspense>
+            ) : (
+              terminalArea
+            )}
+          </div>
+          {!terminalSettingsOpen && (
+            <TerminalStatusBar pane={displayLayout ? focusedPane : null} visible={active} />
+          )}
         </div>
       </div>
       <PaneHandoffDialog

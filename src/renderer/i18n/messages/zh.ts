@@ -140,6 +140,7 @@ export const zh: Record<MessageKey, string> = {
   "app.tab.update": "更新",
   "settings.title": "終端機設定",
   "settings.subtitle": "外觀、終端機、快捷鍵、通知與備份",
+  "settings.backToTerminal": "回到終端機",
   "settings.categories": "分類",
   "settings.category.appearance": "外觀",
   "settings.category.terminal": "終端機",

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, Bell, Keyboard, Palette, Settings, Terminal } from "lucide-react";
+import { Archive, Bell, Keyboard, Palette, Settings, Terminal, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   ChatSettingsPanel,
   SETTINGS_CATEGORIES,
@@ -17,7 +18,24 @@ const CATEGORY_ICONS = {
   backup: Archive,
 } as const;
 
-export function SettingsWindowApp() {
+function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return target.isContentEditable || Boolean(target.closest("[contenteditable='true']"));
+}
+
+/**
+ * Terminal settings. Embedded, it replaces the terminal column and `onClose`
+ * puts that column back. Standalone, it is the `#settings` page.
+ */
+export function SettingsWindowApp({
+  embedded = false,
+  onClose,
+}: {
+  embedded?: boolean;
+  onClose?: () => void;
+}) {
   const { t } = useLocale();
   const [category, setCategory] = useState<SettingsCategoryId>("appearance");
   const panelRef = useRef<HTMLElement>(null);
@@ -26,16 +44,48 @@ export function SettingsWindowApp() {
     panelRef.current?.scrollTo({ top: 0 });
   }, [category]);
 
+  useEffect(() => {
+    if (!onClose) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || ev.defaultPrevented) return;
+      // Shortcut recording listens in the capture phase and stops the event.
+      // Text fields keep Escape for themselves.
+      if (isTextEntryTarget(ev.target)) return;
+      ev.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-bg-primary text-text-primary">
-      <header className="border-b border-sand bg-bg-secondary px-5 py-5">
-        <div>
+    <div
+      data-terminal-settings-panel
+      className={`flex flex-col overflow-hidden bg-bg-primary text-text-primary ${
+        embedded ? "h-full min-h-0" : "h-screen"
+      }`}
+    >
+      <header className="flex items-start justify-between gap-4 border-b border-sand bg-bg-secondary px-5 py-5">
+        <div className="min-w-0">
           <h1 className="flex items-center gap-2 text-[17px] font-semibold">
             <Settings aria-hidden className="h-[18px] w-[18px] text-accent" />
             {t("settings.title")}
           </h1>
           <p className="mt-1 text-[13px] text-text-secondary">{t("settings.subtitle")}</p>
         </div>
+        {onClose ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            autoFocus
+            onClick={onClose}
+            className="shrink-0 focus-visible:shadow-[0_0_0_2px_rgba(201,123,90,0.35),0_4px_16px_-6px_rgba(201,123,90,0.25)]"
+          >
+            <X aria-hidden />
+            {t("settings.backToTerminal")}
+          </Button>
+        ) : null}
       </header>
       <div className="flex min-h-0 flex-1">
         <nav
