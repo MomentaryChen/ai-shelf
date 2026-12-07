@@ -27,6 +27,7 @@ import {
 import { fetchOpenAiUsage } from "./providers/openai.js";
 import { LocalUsageNotFoundError } from "./local-sqlite.js";
 import { aggregateUsageDashboard } from "./aggregate-daily.js";
+import { isUsageAuthUnavailable, usageQueryFailureFields } from "./auth-unavailable.js";
 import { USAGE_PROVIDERS } from "./registry.js";
 import type {
   UsageCostInsights,
@@ -117,7 +118,7 @@ async function fetchToolSnapshot(
           statusKey: "usage.status.noLocalData",
         };
       }
-      return { ...base, status: "error", error: (err as Error).message };
+      return { ...base, ...usageQueryFailureFields(err) };
     }
   }
 
@@ -193,7 +194,12 @@ async function fetchToolSnapshot(
     }
     return { ...base, status: "unsupported", error: provider.unsupportedReason };
   } catch (err: unknown) {
-    if (provider.toolId === "codex" || provider.toolId === "cursor") {
+    // An expired supplier token is a note on this row. Don't replace it with a
+    // local estimate, and don't leave the cost page to sign in again.
+    if (
+      !isUsageAuthUnavailable(err) &&
+      (provider.toolId === "codex" || provider.toolId === "cursor")
+    ) {
       try {
         const local = await localConversationSnapshot(provider.toolId, days);
         if (local) {
@@ -203,11 +209,7 @@ async function fetchToolSnapshot(
         /* keep the supplier error */
       }
     }
-    return {
-      ...base,
-      status: "error",
-      error: (err as Error).message,
-    };
+    return { ...base, ...usageQueryFailureFields(err) };
   }
 }
 

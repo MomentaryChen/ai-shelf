@@ -1,4 +1,5 @@
 import { createSign } from "node:crypto";
+import { rejectIfUsageAuthFailed } from "./auth-unavailable.js";
 
 export interface GcpServiceAccount {
   project_id: string;
@@ -51,7 +52,9 @@ export async function getGcpAccessToken(sa: GcpServiceAccount): Promise<string> 
   });
   const body = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string };
   if (!res.ok || !body.access_token) {
-    throw new Error(body.error || `GCP auth failed (HTTP ${res.status})`);
+    const msg = body.error || `GCP auth failed (HTTP ${res.status})`;
+    rejectIfUsageAuthFailed(res, msg);
+    throw new Error(msg);
   }
   return body.access_token;
 }

@@ -1,4 +1,5 @@
 import type { UsageQuotaWindow, UsageToolSnapshot } from "../types.js";
+import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
 import { getGcpAccessToken, parseServiceAccountJson } from "../google-auth.js";
 
 const SERVICE = "generativelanguage.googleapis.com";
@@ -240,9 +241,9 @@ async function gcpGet(path: string, token: string): Promise<unknown> {
     signal: AbortSignal.timeout(30_000),
   });
   const body: unknown = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(errorMessageFromBody(body, res.statusText, res.status));
-  }
+  const msg = errorMessageFromBody(body, res.statusText, res.status);
+  rejectIfUsageAuthFailed(res, msg);
+  if (!res.ok) throw new Error(msg);
   return body;
 }
 
@@ -468,6 +469,8 @@ export async function testGeminiApiKey(apiKey: string): Promise<void> {
   );
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => ({}));
-    throw new Error(errorMessageFromBody(body, res.statusText, res.status));
+    const msg = errorMessageFromBody(body, res.statusText, res.status);
+    rejectIfUsageAuthFailed(res, msg);
+    throw new Error(msg);
   }
 }

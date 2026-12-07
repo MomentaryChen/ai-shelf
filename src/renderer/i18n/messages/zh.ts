@@ -1511,6 +1511,9 @@ export const zh: Record<MessageKey, string> = {
   "usage.status.unsupported": "不提供",
   "usage.status.noLocalData": "無本機資料",
   "usage.status.error": "錯誤",
+  "usage.status.unavailable": "無法查詢",
+  "usage.auth.unavailable":
+    "已存的 token 或 session 無法使用，這筆成本先留空。要再查時，更新憑證即可。",
   "usage.fetchedAt": "上次更新 {time} · {days} 天區間",
   "usage.range.7d": "最近 7 天",
   "usage.range.14d": "最近 14 天",

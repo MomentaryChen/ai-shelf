@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
+## [5.6.1] - 2026-12-07
+
+Stay on the cost page when a saved token or session can no longer be queried.
+
+### Fixed
+
+- **Expired cost credentials** — An expired token or session no longer sends the cost page to a login URL or opens that page in the system browser. The tool is marked **Can't query**, and that cost stays blank until the credential is updated.
+
+### Changed
+
+- **Documentation visuals** — Refreshed the page screenshots and README demo GIFs for v5.6.1.
+
+[5.6.1]: https://github.com/MomentaryChen/ai-shelf/releases/tag/v5.6.1
+
 ## [5.6.0] - 2026-12-07
 
 Search output across open terminals, resume Codex and Cursor conversations, and open Inventory on the last scan.

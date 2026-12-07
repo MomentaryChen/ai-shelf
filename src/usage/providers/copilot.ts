@@ -1,4 +1,5 @@
 import type { UsageDayBucket, UsageModelBreakdown, UsageToolSnapshot } from "../types.js";
+import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
 
 const API_BASE = "https://api.github.com";
 const API_VERSION = "2026-03-10";
@@ -46,18 +47,18 @@ async function githubGet(path: string, pat: string, params?: Record<string, stri
     signal: AbortSignal.timeout(30_000),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      typeof body === "object" && body && "message" in body
-        ? String((body as { message?: string }).message ?? res.statusText)
-        : res.statusText;
-    throw new Error(msg || `HTTP ${res.status}`);
-  }
+  const msg =
+    typeof body === "object" && body && "message" in body
+      ? String((body as { message?: string }).message ?? res.statusText)
+      : res.statusText;
+  rejectIfUsageAuthFailed(res, msg);
+  if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
   return body;
 }
 
 async function downloadText(url: string): Promise<string> {
   const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  rejectIfUsageAuthFailed(res, `Report download failed (HTTP ${res.status})`);
   if (!res.ok) throw new Error(`Report download failed (HTTP ${res.status})`);
   return res.text();
 }
