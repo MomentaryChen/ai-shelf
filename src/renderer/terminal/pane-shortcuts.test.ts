@@ -178,6 +178,18 @@ describe("matchPaneShortcutWithBindings", () => {
     });
   });
 
+  it("opens output search with Ctrl+Shift+F even when this workspace has no panes", () => {
+    const map = resolveKeybindings({}, "win");
+    const action = matchPaneShortcutWithBindings(key("F", { ctrlKey: true, shiftKey: true }), map, xterm());
+    assert.deepEqual(action, { type: "search-output" });
+    assert.equal(shouldConsumePaneShortcut(action!, { panes: [] }), false);
+    let opened = 0;
+    const h = handlers({ panes: [], onOpenOutputSearch: () => (opened += 1) });
+    assert.equal(shouldConsumePaneShortcut(action!, h), true);
+    applyPaneShortcutAction(action!, h);
+    assert.equal(opened, 1);
+  });
+
   it("opens command history with Ctrl+Shift+H only when a handler is registered", () => {
     const map = resolveKeybindings({}, "win");
     const action = matchPaneShortcutWithBindings(key("H", { ctrlKey: true, shiftKey: true }), map, xterm());

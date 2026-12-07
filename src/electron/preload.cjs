@@ -178,6 +178,7 @@ contextBridge.exposeInMainWorld("api", {
   ptyGetOutputBuffer: (sessionId)           => ipcRenderer.invoke("pty-get-output-buffer", sessionId),
   ptyExportOutput: (sessionId, defaultName) => ipcRenderer.invoke("pty-export-output", sessionId, defaultName),
   ptySearchOutput: (sessionId, query, opts)  => ipcRenderer.invoke("pty-search-output", sessionId, query, opts),
+  ptySearchOutputs: (sessionIds, query, opts) => ipcRenderer.invoke("pty-search-outputs", sessionIds, query, opts),
   ptyGetLogPath: (sessionId)                => ipcRenderer.invoke("pty-get-log-path", sessionId),
   pickFolder: (defaultPath)                 => ipcRenderer.invoke("pick-folder", defaultPath),
   pickFile: (defaultPath)                   => ipcRenderer.invoke("pick-file", defaultPath),

@@ -13,6 +13,7 @@ import type {
   ChangeReviewRequest,
 } from "../shared/git-change-review.js";
 import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
+import type { PtySessionSearchResult } from "../shared/pty-output-search.js";
 import type { CloudSyncStateDoc, SyncBundle, SyncMeta, SyncStatus } from "../shared/sync-types.js";
 
 import type { TaskDef, TaskInput, TaskSaveResult } from "../shared/task-types.js";
@@ -1015,6 +1016,18 @@ export interface ElectronAPI {
       contextChars?: number;
     },
   ) => Promise<PtySearchResult>;
+  /** Search output records for many sessions (cross-profile). */
+  ptySearchOutputs: (
+    sessionIds: string[],
+    query: string,
+    opts?: {
+      caseSensitive?: boolean;
+      wholeWord?: boolean;
+      regex?: boolean;
+      maxMatches?: number;
+      contextChars?: number;
+    },
+  ) => Promise<PtySessionSearchResult>;
   ptyGetLogPath: (sessionId: string)                                => Promise<{ path: string }>;
   pickFolder: (defaultPath?: string)                                => Promise<string | null>;
   pickFile: (defaultPath?: string)                                  => Promise<string | null>;

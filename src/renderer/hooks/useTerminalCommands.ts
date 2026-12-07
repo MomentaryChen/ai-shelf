@@ -5,6 +5,7 @@ import {
   FolderGit2,
   History,
   MessagesSquare,
+  Search,
   Inbox,
   LayoutGrid,
   LayoutPanelLeft,
@@ -36,6 +37,8 @@ export interface TerminalCommandActions {
   newWorktreePane: () => void;
   /** Open the OSC 133 command history panel. */
   openCommandHistory?: () => void;
+  /** Search terminal output across every profile. */
+  openOutputSearch?: () => void;
   /** Open the past agent conversations (Claude Code) browser. */
   openConversationHistory?: () => void;
   /** Jump to the next pane in the attention inbox (any profile). */
@@ -76,6 +79,7 @@ export function useTerminalCommands(
     actions;
   const {
     openCommandHistory,
+    openOutputSearch,
     openConversationHistory,
     jumpNextAttention,
     applyLayoutPreset,
@@ -130,6 +134,18 @@ export function useTerminalCommands(
         icon: icon(FolderGit2),
         keywords: "git worktree branch new pane split parallel agent",
         run: () => newWorktreePane(),
+      });
+    }
+
+    if (openOutputSearch) {
+      cmds.push({
+        id: "output-search",
+        title: t("outputSearch.open"),
+        group: t("cmd.group.agents"),
+        icon: icon(Search),
+        keywords: "search output terminal profile pane find across all scrollback",
+        shortcut: shortcutKeys("searchOutput"),
+        run: () => openOutputSearch(),
       });
     }
 
@@ -303,6 +319,7 @@ export function useTerminalCommands(
     runSavedCommand,
     newWorktreePane,
     openCommandHistory,
+    openOutputSearch,
     openConversationHistory,
     jumpNextAttention,
     applyLayoutPreset,

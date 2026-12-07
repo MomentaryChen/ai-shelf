@@ -41,6 +41,7 @@ export const SHORTCUT_LABEL_KEYS: Record<ShortcutId, MessageKey> = {
   profileCycleNext: "shortcuts.profile.cycleNext",
   profileCyclePrev: "shortcuts.profile.cyclePrev",
   find: "shortcuts.terminal.find",
+  searchOutput: "shortcuts.terminal.searchOutput",
   copy: "shortcuts.terminal.copy",
   paste: "shortcuts.terminal.paste",
   pasteAlt: "shortcuts.terminal.pasteAlt",

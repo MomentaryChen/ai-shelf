@@ -12,11 +12,14 @@ import {
   notifyCommandHistoryChanged,
   registerCommandHistorySource,
 } from "../terminal/command-history";
+import { registerOutputJump } from "../terminal/output-search-jump";
 import {
   attachTerminalSearch,
   buildSearchSnapshot,
   clearTerminalSearch,
   jumpToSessionMatch,
+  locateOutputMatch,
+  revealOutputMatch,
   type ResolvedSessionMatch,
   type TerminalSearchFlags,
   SEARCH_DEBOUNCE_MS,
@@ -581,6 +584,12 @@ function EmbeddedTerminalInner({
       },
     });
     commandMarks.setLive(false);
+    const unregisterOutputJump = registerOutputJump(sessionId, (hit) => {
+      const located = locateOutputMatch(term, hit);
+      if (!located) return false;
+      revealOutputMatch(term, located);
+      return true;
+    });
     const unregisterHistory = registerCommandHistorySource(sessionId, {
       list: commandMarks.listCommands,
       jump: commandMarks.jumpToCommand,
@@ -1052,6 +1061,7 @@ function EmbeddedTerminalInner({
       unbindTitle();
       unbindNotify();
       unregisterHistory();
+      unregisterOutputJump();
       commandMarks.dispose();
       webgl?.dispose();
       ro.disconnect();
