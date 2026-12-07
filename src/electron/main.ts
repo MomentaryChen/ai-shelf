@@ -50,8 +50,8 @@ import { stopCodexSessionWatch, watchCodexSession } from "./codex-session-watch.
 import { createCursorChat } from "./cursor-create-chat.js";
 import { wslSessionTranscriptExists } from "./agent-worktree-folder.js";
 import {
-  agentSessionUsageSupported,
   forgetAgentSessionUsage,
+  shouldTrackPaneUsage,
   trackAgentSessionUsage,
 } from "./agent-session-usage.js";
 import { run } from "../utils/exec.js";
@@ -2089,14 +2089,27 @@ ipcMain.handle(
 
       PTY_OUTPUT_BUFFERS.set(sessionId, createPtyChunkBuffer());
       PTY_SESSIONS.set(sessionId, proc);
-      // Per-pane token / cost in the status bar (read from the agent's transcript).
-      // WSL transcripts live in the distro, not this config dir. The folder
-      // button reads them separately; the usage chip stays on the local file.
-      if (agentSessionId && agentSessionUsageSupported(tool) && shell !== "wsl") {
+      // Per-pane tokens and estimated cost, from the pinned local conversation.
+      // SSH and WSL keep their transcripts on the other host, so the chip stays blank.
+      if (
+        agentSessionId &&
+        shouldTrackPaneUsage({
+          tool,
+          agentSessionId,
+          remote: remote != null,
+          wsl: shell === "wsl",
+        })
+      ) {
+        const usageConfigDir =
+          tool === "codex"
+            ? codexHome()
+            : tool === "agent" || tool === "cursor-agent"
+              ? cursorProjectsDir
+              : claudeConfigDir;
         trackAgentSessionUsage(sessionId, {
           tool,
           agentSessionId,
-          configDir: claudeConfigDir,
+          configDir: usageConfigDir,
           cwd: workDir,
         });
       }
@@ -2155,6 +2168,22 @@ ipcMain.handle(
           baseline: codexBaseline,
           onId: (id) => {
             broadcastPtyAgentSession(sessionId, id);
+            // The id is learned after spawn. Track it then, or the status bar stays blank.
+            if (
+              shouldTrackPaneUsage({
+                tool: "codex",
+                agentSessionId: id,
+                remote: remote != null,
+                wsl: shell === "wsl",
+              })
+            ) {
+              trackAgentSessionUsage(sessionId, {
+                tool: "codex",
+                agentSessionId: id,
+                configDir: codexHome(),
+                cwd: workDir,
+              });
+            }
           },
         });
       }

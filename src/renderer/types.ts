@@ -733,6 +733,9 @@ export interface UsageBudgetPrefs {
 export interface UsageCostInsights {
   byTool: UsageAttributionRow[];
   weekSpendUsd: number;
+  /** Tokens on daily rows inside the same 7-day window as `weekSpendUsd`. */
+  weekInputTokens: number;
+  weekOutputTokens: number;
   budget: UsageBudgetPrefs;
   alert: UsageBudgetAlert;
 }

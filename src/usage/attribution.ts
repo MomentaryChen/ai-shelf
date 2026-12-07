@@ -178,3 +178,22 @@ export function weekSpendUsdFromTools(
       return sum + dailyCostInWindow(tool, week.startMs, week.endMs);
     }, 0);
 }
+
+/** Input + output tokens whose daily row falls in the same window as week spend. */
+export function weekTokensFromTools(
+  tools: UsageToolSnapshot[],
+  week: { startMs: number; endMs: number },
+): { inputTokens: number; outputTokens: number } {
+  let inputTokens = 0;
+  let outputTokens = 0;
+  for (const tool of tools) {
+    if (tool.status !== "ok" || tool.costScope === "billingCycle") continue;
+    for (const day of tool.daily) {
+      const ms = Date.parse(`${day.date}T12:00:00.000Z`);
+      if (!Number.isFinite(ms) || ms < week.startMs || ms > week.endMs) continue;
+      inputTokens += day.inputTokens ?? 0;
+      outputTokens += day.outputTokens ?? 0;
+    }
+  }
+  return { inputTokens, outputTokens };
+}

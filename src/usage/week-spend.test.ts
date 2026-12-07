@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { weekSpendUsdFromTools } from "./attribution.js";
+import { weekSpendUsdFromTools, weekTokensFromTools } from "./attribution.js";
 import type { UsageToolSnapshot } from "./types.js";
 
 const week = {
@@ -67,5 +67,28 @@ describe("weekSpendUsdFromTools", () => {
       week,
     );
     assert.equal(spend, 2);
+  });
+});
+
+describe("weekTokensFromTools", () => {
+  it("sums input and output tokens inside the week and skips a billing-cycle tool", () => {
+    const tokens = weekTokensFromTools(
+      [
+        tool({
+          toolId: "codex",
+          daily: [
+            { date: "2026-11-04", costUsd: 1, inputTokens: 1000, outputTokens: 50 },
+            { date: "2026-10-01", costUsd: 1, inputTokens: 9000, outputTokens: 9000 },
+          ],
+        }),
+        tool({
+          toolId: "cursor",
+          costScope: "billingCycle",
+          daily: [{ date: "2026-11-04", costUsd: 1, inputTokens: 400, outputTokens: 40 }],
+        }),
+      ],
+      week,
+    );
+    assert.deepEqual(tokens, { inputTokens: 1000, outputTokens: 50 });
   });
 });

@@ -3,6 +3,7 @@ import {
   collectProviderQuotaAlerts,
   evaluateBudgetAlert,
   weekSpendUsdFromTools,
+  weekTokensFromTools,
   weekWindowMs,
 } from "./attribution.js";
 import { readUsageBudgetPrefs } from "./budget-store.js";
@@ -19,6 +20,10 @@ import { fetchGeminiUsage } from "./providers/gemini.js";
 import { fetchGooseUsage } from "./providers/goose.js";
 import type { LocalUsageResult } from "./providers/local-usage.js";
 import { fetchOpencodeUsage } from "./providers/opencode.js";
+import {
+  fetchCodexConversationUsage,
+  fetchCursorConversationUsage,
+} from "./providers/conversation-local.js";
 import { fetchOpenAiUsage } from "./providers/openai.js";
 import { LocalUsageNotFoundError } from "./local-sqlite.js";
 import { aggregateUsageDashboard } from "./aggregate-daily.js";
@@ -49,15 +54,32 @@ function buildCostInsights(tools: UsageToolSnapshot[]): UsageCostInsights {
   // the whole-period total — that inflates "this week" by up to the full range
   // (e.g. 30 days) and trips false budget alerts.
   const weekSpendUsd = weekSpendUsdFromTools(tools, week);
+  const weekTokens = weekTokensFromTools(tools, week);
 
   const alert = evaluateBudgetAlert(weekSpendUsd, budget, collectProviderQuotaAlerts(tools));
 
   return {
     ...periodInsights,
     weekSpendUsd,
+    weekInputTokens: weekTokens.inputTokens,
+    weekOutputTokens: weekTokens.outputTokens,
     budget,
     alert,
   };
+}
+
+async function localConversationSnapshot(
+  toolId: UsageToolId,
+  days: number,
+): Promise<LocalUsageResult | null> {
+  try {
+    if (toolId === "codex") return await fetchCodexConversationUsage(days);
+    if (toolId === "cursor") return await fetchCursorConversationUsage(days);
+    return null;
+  } catch (err: unknown) {
+    if (err instanceof LocalUsageNotFoundError) return null;
+    throw err;
+  }
 }
 
 async function fetchToolSnapshot(
@@ -100,6 +122,17 @@ async function fetchToolSnapshot(
   }
 
   if (!isUsageToolConfigured(provider.toolId)) {
+    // Codex and Cursor still have local conversations when no supplier key is saved.
+    if (provider.toolId === "codex" || provider.toolId === "cursor") {
+      try {
+        const local = await localConversationSnapshot(provider.toolId, days);
+        if (local) {
+          return { ...base, status: "ok", authSourceKey: "usage.local.estimate", ...local };
+        }
+      } catch (err: unknown) {
+        return { ...base, status: "error", error: (err as Error).message };
+      }
+    }
     return { ...base, status: "not_configured" };
   }
 
@@ -160,6 +193,16 @@ async function fetchToolSnapshot(
     }
     return { ...base, status: "unsupported", error: provider.unsupportedReason };
   } catch (err: unknown) {
+    if (provider.toolId === "codex" || provider.toolId === "cursor") {
+      try {
+        const local = await localConversationSnapshot(provider.toolId, days);
+        if (local) {
+          return { ...base, status: "ok", authSourceKey: "usage.local.estimate", ...local };
+        }
+      } catch {
+        /* keep the supplier error */
+      }
+    }
     return {
       ...base,
       status: "error",

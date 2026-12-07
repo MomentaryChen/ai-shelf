@@ -792,6 +792,12 @@ function CostDecisionsPanel({
             <div className="mt-1 text-[22px] font-semibold tabular-nums text-accent">
               {formatUsd(insights.weekSpendUsd)}
             </div>
+            {insights.weekInputTokens + insights.weekOutputTokens > 0 && (
+              <p className="mt-1 text-[13px] tabular-nums text-text-primary">
+                {formatTokens(insights.weekInputTokens + insights.weekOutputTokens)}{" "}
+                {t("status.usage.tokensUnit")}
+              </p>
+            )}
             <p className="mt-1 text-[13px] text-text-primary">{t(alert.messageKey)}</p>
             {alert.weeklyBudgetUsd != null && (
               <>
