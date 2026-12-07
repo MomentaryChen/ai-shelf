@@ -33,7 +33,7 @@ describe("task file", () => {
   it("round-trips through serialize and parse", () => {
     const text = serializeTaskFile({
       id: "review",
-      name: "Review: \"main\"",
+      name: 'Review: "main"',
       description: "desc",
       profileId: "p1",
       tool: "codex",
@@ -42,12 +42,32 @@ describe("task file", () => {
     const task = parseTaskFile(text, "fallback");
     assert.deepEqual(task, {
       id: "review",
-      name: "Review: \"main\"",
+      name: 'Review: "main"',
       description: "desc",
       profileId: "p1",
       tool: "codex",
       prompt: "Line 1\nLine 2 with 'quotes' and $VARS",
     });
+  });
+
+  it("round-trips an optimize note and omits a blank one", () => {
+    const text = serializeTaskFile({
+      id: "review",
+      name: "Review",
+      optimizePrompt: "Three rounds.\nKeep {{file}} as written.",
+      prompt: "Look at {{file}}.",
+    });
+    assert.match(text, /^---\n/);
+    const task = parseTaskFile(text, "review");
+    assert.equal(task.optimizePrompt, "Three rounds.\nKeep {{file}} as written.");
+    assert.equal(task.prompt, "Look at {{file}}.");
+    const cleared = serializeTaskFile({
+      id: "review",
+      name: "Review",
+      optimizePrompt: "  ",
+      prompt: "Hi",
+    });
+    assert.equal(cleared.includes("optimize"), false);
   });
 
   it("uses the file name when the id is unsafe or missing", () => {

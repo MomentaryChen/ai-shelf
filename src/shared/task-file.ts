@@ -75,6 +75,8 @@ export function parseTaskFile(content: string, fallbackId: string): TaskDef {
   if (profile) task.profileId = profile;
   const tool = str(meta.tool);
   if (tool) task.tool = tool;
+  const optimize = str(meta.optimize);
+  if (optimize) task.optimizePrompt = optimize;
   return task;
 }
 
@@ -83,6 +85,7 @@ export function serializeTaskFile(task: Omit<TaskDef, "updatedAt">): string {
   if (task.description?.trim()) meta.description = task.description.trim();
   if (task.profileId?.trim()) meta.profile = task.profileId.trim();
   if (task.tool?.trim()) meta.tool = task.tool.trim();
+  if (task.optimizePrompt?.trim()) meta.optimize = task.optimizePrompt.trim();
   return `---\n${stringifyYaml(meta).trimEnd()}\n---\n\n${task.prompt.trim()}\n`;
 }
 

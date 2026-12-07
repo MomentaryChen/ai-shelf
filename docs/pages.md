@@ -416,6 +416,7 @@ Dual-pane Tools layouts adapt with container queries on narrower windows.
 What you can do:
 
 - Create a task from scratch or from a **built-in template**: a name, a prompt, and optionally a profile and an agent tool
+- Optionally write **optimization notes**. **Optimize prompt** opens a separate terminal and asks the agent to revise the task prompt in rounds. The task is not run, and the revised text is not saved; copy it back if you want to keep it
 - A prompt can use `{{name}}` placeholders. Running it asks for the values first. `{{branch}}` comes from git in the task's folder, `{{selection}}` from the clipboard, and `{{file}}` from a file picker. Other names remember the last value
 - Click a task card: AI Shelf switches to that profile, opens a new pane with the agent CLI (the profile's default tool unless the task overrides it), and sends the prompt once the agent is ready
 - A task keeps one terminal: while it is open the card shows **Terminal open**, and a click switches to it instead of sending the prompt again

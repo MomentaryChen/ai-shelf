@@ -3069,6 +3069,7 @@ ipcMain.handle("tasks-save", (_event, input: unknown) => {
     description: text(raw.description),
     profileId: text(raw.profileId),
     tool: text(raw.tool),
+    optimizePrompt: text(raw.optimizePrompt),
   };
   return saveTask(task);
 });

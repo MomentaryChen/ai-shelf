@@ -1656,6 +1656,15 @@ export const zh: Record<MessageKey, string> = {
   "tasks.editor.promptPlaceholder": "要請 AI 做什麼？",
   "tasks.editor.promptHint":
     "AI 準備好後就會送出。用 {{ticket}} 這類英文名稱放每次執行時才填的值，{{branch}}、{{selection}}、{{file}} 會自動帶入。按 Ctrl+Enter 儲存。",
+  "tasks.editor.optimize": "優化方式",
+  "tasks.editor.optimizePlaceholder":
+    "例如：每一輪先指出含糊的地方，再寫出完整新版。保留 {{變數}}。三輪後若沒有實質差別就停。",
+  "tasks.editor.optimizeHint":
+    "執行任務時不會送出。用來告訴 AI 怎麼疊代改上面的提示詞。「請 AI 優化」會先儲存任務，再另外開一個終端機。改好的文字要自己貼回來。{{變數}}會保持原樣。",
+  "tasks.action.optimize": "請 AI 優化",
+  "tasks.action.optimizeHint":
+    "另外開一個終端機，請 AI 疊代改這段提示詞。不會執行任務，也不會自動存回。",
+  "tasks.err.optimizeRequired": "請寫下要 AI 怎麼改這段提示詞。",
   "tasks.editor.cancel": "取消",
   "tasks.editor.save": "儲存",
   "tasks.editor.saving": "儲存中…",
