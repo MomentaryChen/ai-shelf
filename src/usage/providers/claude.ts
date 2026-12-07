@@ -1,4 +1,5 @@
 import type { UsageToolSnapshot } from "../types.js";
+import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
 import { fetchClaudeDashboardUsage } from "./claude-dashboard.js";
 
 const API_BASE = "https://api.anthropic.com";
@@ -25,13 +26,12 @@ async function anthropicGet(path: string, apiKey: string, params: Record<string,
     signal: AbortSignal.timeout(30_000),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      typeof body === "object" && body && "error" in body
-        ? String((body as { error?: { message?: string } }).error?.message ?? res.statusText)
-        : res.statusText;
-    throw new Error(msg || `HTTP ${res.status}`);
-  }
+  const msg =
+    typeof body === "object" && body && "error" in body
+      ? String((body as { error?: { message?: string } }).error?.message ?? res.statusText)
+      : res.statusText;
+  rejectIfUsageAuthFailed(res, msg);
+  if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
   return body;
 }
 

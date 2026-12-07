@@ -14,6 +14,7 @@ import {
 } from "./cursor-spending.js";
 import { weekWindowMs } from "../attribution.js";
 import type { UsageQuotaWindow } from "../types.js";
+import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
 
 const DASHBOARD_BASE = "https://cursor.com";
 
@@ -41,13 +42,12 @@ async function dashboardGet(sessionToken: string, path: string): Promise<unknown
     signal: AbortSignal.timeout(30_000),
   });
   const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      typeof payload === "object" && payload && "error" in payload
-        ? String((payload as { error?: string }).error ?? res.statusText)
-        : res.statusText;
-    throw new Error(msg || `HTTP ${res.status}`);
-  }
+  const msg =
+    typeof payload === "object" && payload && "error" in payload
+      ? String((payload as { error?: string }).error ?? res.statusText)
+      : res.statusText;
+  rejectIfUsageAuthFailed(res, msg);
+  if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
   return payload;
 }
 
@@ -63,13 +63,12 @@ async function dashboardPost(
     signal: AbortSignal.timeout(30_000),
   });
   const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      typeof payload === "object" && payload && "error" in payload
-        ? String((payload as { error?: string }).error ?? res.statusText)
-        : res.statusText;
-    throw new Error(msg || `HTTP ${res.status}`);
-  }
+  const msg =
+    typeof payload === "object" && payload && "error" in payload
+      ? String((payload as { error?: string }).error ?? res.statusText)
+      : res.statusText;
+  rejectIfUsageAuthFailed(res, msg);
+  if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
   return payload;
 }
 

@@ -1559,6 +1559,9 @@ export const en = {
   "usage.status.unsupported": "Not available",
   "usage.status.noLocalData": "No local data",
   "usage.status.error": "Error",
+  "usage.status.unavailable": "Can't query",
+  "usage.auth.unavailable":
+    "The saved token or session can't be used, so this cost stays blank. Update the credential when you want to query it again.",
   "usage.fetchedAt": "Last refreshed {time} · {days}-day window",
   "usage.range.7d": "Last 7 days",
   "usage.range.14d": "Last 14 days",

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, Menu, clipboard } from "electron";
+import { app, BrowserWindow, ipcMain, shell, dialog, Menu, clipboard, session } from "electron";
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 import { join, normalize, dirname, basename } from "node:path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,6 +22,7 @@ import {
   trimPtyChunkBuffer,
   type PtyChunkBuffer,
 } from "../shared/pty-chunk-buffer.js";
+import { externalNavigationDecision, USAGE_PROBE_PARTITION } from "./external-navigation-policy.js";
 import {
   detectAll,
   detectTool,
@@ -508,7 +509,20 @@ function isOAuthNavigationUrl(url: string): boolean {
   return false;
 }
 
+function isUsageProbeWindow(win: BrowserWindow): boolean {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) return false;
+  try {
+    return win.webContents.session === session.fromPartition(USAGE_PROBE_PARTITION);
+  } catch {
+    return false;
+  }
+}
+
 function allowOAuthPopupWindows(win: BrowserWindow): void {
+  if (isUsageProbeWindow(win)) {
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    return;
+  }
   const popupOptions = {
     width: 520,
     height: 700,
@@ -527,8 +541,13 @@ function allowOAuthPopupWindows(win: BrowserWindow): void {
 }
 
 function allowOAuthNavigation(win: BrowserWindow): void {
+  const usageProbe = isUsageProbeWindow(win);
   const onNavigate = (event: Electron.Event, url: string) => {
-    if (isOAuthNavigationUrl(url)) return;
+    const decision = externalNavigationDecision({
+      usageProbe,
+      oauthAllowed: isOAuthNavigationUrl(url),
+    });
+    if (decision !== "open-external") return;
     event.preventDefault();
     void shell.openExternal(url);
   };

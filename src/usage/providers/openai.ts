@@ -1,4 +1,5 @@
 import type { UsageDayBucket, UsageModelBreakdown } from "../types.js";
+import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
 
 const API_BASE = "https://api.openai.com";
 
@@ -18,13 +19,12 @@ async function openaiAdminGet(path: string, adminApiKey: string, params: Record<
     },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg =
-      typeof body === "object" && body && "error" in body
-        ? String((body as { error?: { message?: string } }).error?.message ?? res.statusText)
-        : res.statusText;
-    throw new Error(msg || `HTTP ${res.status}`);
-  }
+  const msg =
+    typeof body === "object" && body && "error" in body
+      ? String((body as { error?: { message?: string } }).error?.message ?? res.statusText)
+      : res.statusText;
+  rejectIfUsageAuthFailed(res, msg);
+  if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
   return body;
 }
 
