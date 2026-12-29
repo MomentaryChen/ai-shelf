@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, screen, webContents } from "electron";
 import type { WebContents, WebPreferences } from "electron";
+import { isHeadless } from "./headless.js";
 import { getAppQuitting } from "./tray.js";
 import { PtyOwnership } from "./pty-ownership.js";
 import {
@@ -204,6 +205,7 @@ function sendToView(entry: PaneViewEntry, channel: string, payload?: unknown): v
 }
 
 function revealWindow(win: BrowserWindow): void {
+  if (isHeadless()) return;
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
   win.focus();
@@ -249,6 +251,7 @@ function createViewWindow(decl: PaneViewDecl, origin: WebContents): void {
   // must stay put when the main window goes to the tray.
   const win = new BrowserWindow({
     ...initialBounds(decl, origin),
+    show: !isHeadless(),
     minWidth: POPOUT_MIN_SIZE.width,
     minHeight: POPOUT_MIN_SIZE.height,
     title,

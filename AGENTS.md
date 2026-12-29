@@ -34,7 +34,7 @@ AI Shelf is a pnpm monorepo with two workspaces:
 
 1. **Native module ABI mismatch**: `postinstall` rebuilds `better-sqlite3` and `node-pty` for **Electron's** ABI (NODE_MODULE_VERSION 145). Running `packages/cli` directly via Node.js (e.g. `node packages/cli/dist/cli.js profile list`) will fail with `ERR_DLOPEN_FAILED` because Node.js uses a different ABI (127). The profile CLI is designed to run inside the Electron process. The rebuild is skipped while its stamp (`node_modules/.cache/ai-shelf-native/*.json`: Electron version, platform/arch, module, `.node` size+mtime) still matches; force it with `pnpm rebuild:native:all` or `AISHELF_FORCE_NATIVE_REBUILD=1`.
 
-2. **E2E tests require a display server**: On headless Linux, use `xvfb-run --auto-servernum pnpm exec playwright test`. The tests launch Electron, navigate tabs, and take screenshots.
+2. **E2E tests require a display server**: On headless Linux, use `xvfb-run --auto-servernum pnpm exec playwright test`. The tests launch Electron, navigate tabs, and take screenshots. App windows stay hidden (`AISHELF_HEADLESS=1`, set by `docsElectronEnv`); set `AISHELF_HEADLESS=0` to watch a run. Electron still needs a display server on Linux.
 
 3. **Docs screenshot workspace**: `tests/e2e/screenshot.spec.ts` and `terminal-demo-gif.spec.ts` set `AISHELF_APP_DATA_DIR` to an isolated folder and seed a **Demo** profile group — not the developer's real `%APPDATA%/ai-shelf` data.
 
