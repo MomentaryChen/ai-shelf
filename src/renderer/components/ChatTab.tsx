@@ -133,6 +133,7 @@ import {
 import { shouldIgnoreShortcutForIme } from "../terminal/ime-keys";
 import { getActiveKeybindings } from "../shortcuts/active-keybindings";
 import { openShortcutCheatsheet } from "../shortcuts/open-shortcuts";
+import { registerSettingsOpener } from "../open-settings";
 import { clearTerminalSession, pasteToTerminalSession } from "../terminal/terminal-session-actions";
 import { matchShortcut, resolveKeybindings } from "../shortcuts/keybindings";
 import { shortcutKeys } from "../shortcuts/shortcut-registry";
@@ -347,6 +348,10 @@ function ChatTabInner({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
   /** Settings replace the terminal column; closing mounts the same panes again. */
   const [terminalSettingsOpen, setTerminalSettingsOpen] = useState(false);
+  useEffect(() => {
+    registerSettingsOpener(() => setTerminalSettingsOpen(true));
+    return () => registerSettingsOpener(null);
+  }, []);
   // Main window: the top bar lives in the app title bar. Chat / pop-out windows
   // have no slot, so they keep it as a row above the panes.
   const [titleBarSlot, setTitleBarSlot] = useState<HTMLElement | null>(() =>

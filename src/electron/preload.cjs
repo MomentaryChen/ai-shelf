@@ -428,6 +428,10 @@ contextBridge.exposeInMainWorld("api", {
   remoteAccessConfirmPairing: (code) => ipcRenderer.invoke("remote-access-confirm-pairing", code),
   remoteAccessRevokeDevice: (deviceId) =>
     ipcRenderer.invoke("remote-access-revoke-device", deviceId),
+  remoteAccessDisconnectDevice: (deviceId) =>
+    ipcRenderer.invoke("remote-access-disconnect-device", deviceId),
+  remoteAccessAllowDevice: (deviceId) =>
+    ipcRenderer.invoke("remote-access-allow-device", deviceId),
   remoteAccessResetIdentity: () => ipcRenderer.invoke("remote-access-reset-identity"),
   onRemoteAccessState: (cb) => {
     const handler = (_e, state) => cb(state);

@@ -332,3 +332,13 @@ lost between two polls. Nothing else is extended: after the expiry `start`, `rev
 typing a code, and the `pending` and `rejected` outcomes answer as for an unknown
 offer. A new offer still replaces the old one at once. The phone keeps polling for the
 offer's two minutes plus these 30 s.
+
+### R17. Disconnect from the desktop holds a device without unpairing it
+
+- "Disconnect" in the desktop UI closes the device's sockets with 1008 and sends no
+  `revoked`: the phone keeps its keys and the desktop keeps the device.
+- The phone retries on its own, so the device id is also put on a hold list (saved in
+  `remote-access.json`). While it is held, its upgrades are refused with 403;
+  `GET /api/session` still answers that the cookie is known, so the phone keeps waiting
+  instead of offering to pair again.
+- The hold ends when the user allows the device again, revokes it, or it is dropped.

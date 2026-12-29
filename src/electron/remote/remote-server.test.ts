@@ -1916,6 +1916,35 @@ describe("remote server", () => {
     assert.deepEqual(server.connectedDeviceIds(), [phone.id]);
   });
 
+  it("dropDevice closes a held device's sockets without revoking it", async () => {
+    const held = new Set<string>();
+    await boot({ isHeld: (id) => held.has(id) });
+    const a = await issue("A");
+    const b = await issue("B");
+    const a1 = await connect(a);
+    const b1 = await connect(b);
+    const a2 = await open(a.token);
+    await a2.handshake(a);
+
+    const framesBefore = a1.raw.length;
+    held.add(a.id);
+    server.dropDevice(a.id);
+    assert.deepEqual(server.connectedDeviceIds(), [b.id]);
+    // No `revoked`: the phone keeps its keys, and the desktop keeps the device.
+    assert.equal(await a1.closed, REMOTE_CLOSE_POLICY);
+    assert.equal(a1.raw.length, framesBefore, "nothing is sent, least of all `revoked`");
+    assert.equal(await a2.closed, REMOTE_CLOSE_POLICY);
+    assert.notEqual(auth.authenticate(a.token), null);
+
+    // The phone retries on its own; the hold is what keeps it out.
+    assert.equal(await refusal(dial({ token: a.token })), 403);
+    assert.deepEqual(await b1.sync(), []);
+
+    held.delete(a.id);
+    await connect(a);
+    assert.deepEqual(server.connectedDeviceIds().sort(), [a.id, b.id].sort());
+  });
+
   it("disconnectDevice closes only that device's sockets", async () => {
     await boot();
     const a = await issue("A");

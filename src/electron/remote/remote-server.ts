@@ -35,6 +35,7 @@ import {
 import {
   REMOTE_CLOSE_FULL,
   REMOTE_CLOSE_HANDSHAKE,
+  REMOTE_CLOSE_POLICY,
   REMOTE_CLOSE_REVOKED,
   REMOTE_COOKIE_NAME,
   REMOTE_MAX_CLIENT_FRAME_BYTES,
@@ -136,6 +137,11 @@ export interface RemoteServerOptions {
   lanHosts?: () => string[];
   /** Fired when a device's established socket opens or closes. */
   onConnectionsChanged?: () => void;
+  /**
+   * The user disconnected this device from the desktop: it stays paired, and
+   * its sockets are refused (403) until this says otherwise.
+   */
+  isHeld?: (deviceId: string) => boolean;
   crypto?: E2eeCrypto;
   /**
    * Clock for frame freshness and beats. It must be monotonic (the default
@@ -156,6 +162,11 @@ export interface RemoteServer {
   connectedDeviceIds(): string[];
   /** Tell every socket of that device it was revoked (encrypted), then close them. */
   disconnectDevice(deviceId: string): void;
+  /**
+   * Close every socket of that device and say nothing: without `revoked` the
+   * phone keeps its keys and its pairing. It retries, so pair this with `isHeld`.
+   */
+  dropDevice(deviceId: string): void;
 }
 
 const MIME: Record<string, string> = {
@@ -685,6 +696,10 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       refuseUpgrade(socket, 401, "Unauthorized");
       return;
     }
+    if (options.isHeld?.(device.id)) {
+      refuseUpgrade(socket, 403, "Forbidden");
+      return;
+    }
 
     // Sockets that have not proved anything are capped apart. They never push
     // out an established socket: a stolen cookie must not be able to cut the
@@ -847,6 +862,14 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     }
   }
 
+  function dropDevice(deviceId: string): void {
+    for (const entry of [...live, ...pending]) {
+      if (entry.device.id !== deviceId) continue;
+      entry.channel.close(REMOTE_CLOSE_POLICY, "disconnected");
+      forget(entry);
+    }
+  }
+
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
   async function start(): Promise<{ port: number }> {
@@ -940,6 +963,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     stop,
     connectedDeviceIds: () => [...new Set([...live].map((s) => s.device.id))],
     disconnectDevice,
+    dropDevice,
   };
 }
 

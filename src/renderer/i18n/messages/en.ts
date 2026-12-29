@@ -400,6 +400,15 @@ export const en = {
   "settings.importAction": "Import",
   "settings.importSuccess": "Backup imported (from {date}). The app will restart to apply changes.",
   "settings.importFailed": "Import failed: {error}",
+  "remoteIndicator.one": "1 device connected",
+  "remoteIndicator.many": "{count} devices connected",
+  "remoteIndicator.hint": "Connected devices can see and type into your terminals",
+  "remoteIndicator.unnamed": "Unnamed device",
+  "remoteIndicator.disconnect": "Disconnect",
+  "remoteIndicator.disconnectNamed": "Disconnect {name}",
+  "remoteIndicator.disconnectHint":
+    "A disconnected device stays paired but cannot connect until you allow it again in settings.",
+  "remoteIndicator.openSettings": "Remote access settings…",
   "settings.remote.title": "Remote access",
   "settings.remote.enable": "Allow paired devices to control terminals",
   "settings.remote.enableHint":
@@ -439,6 +448,9 @@ export const en = {
   "settings.remote.noDevices": "No paired devices.",
   "settings.remote.connected": "Connected",
   "settings.remote.lastSeen": "Last seen {time}",
+  "settings.remote.held": "Disconnected by you",
+  "settings.remote.disconnect": "Disconnect",
+  "settings.remote.allow": "Allow again",
   "settings.remote.revoke": "Revoke",
   "settings.remote.revokeTitle": "Revoke {name}?",
   "settings.remote.revokeConfirm":
