@@ -10,6 +10,8 @@ const AXIS_LOCK_RATIO = 1.2;
 export interface TouchScrollHandlers {
   /** Content offset to add, in CSS pixels (positive = further right / down). */
   scrollBy(dx: number, dy: number): void;
+  /** The drag and any glide after it are over. */
+  settle?(): void;
 }
 
 /**
@@ -33,6 +35,22 @@ export function installTouchScroll(
   let velocityX = 0;
   let velocityY = 0;
   let flingFrame = 0;
+  // Finger moves arrive several times a frame; scrolling once per frame keeps
+  // the terminal from laying itself out for positions nobody sees.
+  let pendingX = 0;
+  let pendingY = 0;
+  let moveFrame = 0;
+
+  const flushMoves = () => {
+    if (moveFrame) cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
+    if (pendingX === 0 && pendingY === 0) return;
+    const dx = pendingX;
+    const dy = pendingY;
+    pendingX = 0;
+    pendingY = 0;
+    handlers.scrollBy(dx, dy);
+  };
 
   const stopFling = () => {
     if (flingFrame) cancelAnimationFrame(flingFrame);
@@ -75,7 +93,9 @@ export function installTouchScroll(
     lastX = event.clientX;
     lastY = event.clientY;
     lastTime = event.timeStamp;
-    handlers.scrollBy(-dx, -dy);
+    pendingX -= dx;
+    pendingY -= dy;
+    if (!moveFrame) moveFrame = requestAnimationFrame(flushMoves);
   };
 
   const fling = () => {
@@ -88,6 +108,7 @@ export function installTouchScroll(
       velocityY *= decay;
       if (Math.hypot(velocityX, velocityY) < FLING_MIN_SPEED) {
         flingFrame = 0;
+        handlers.settle?.();
         return;
       }
       handlers.scrollBy(velocityX * elapsed, velocityY * elapsed);
@@ -101,10 +122,15 @@ export function installTouchScroll(
     pointerId = null;
     const wasDragging = dragging;
     dragging = false;
-    if (!wasDragging || event.type === "pointercancel") return;
+    if (!wasDragging) return;
+    flushMoves();
     // A finger that rested before lifting means "stop here".
-    if (event.timeStamp - lastTime > 80) return;
-    if (Math.hypot(velocityX, velocityY) >= FLING_START_SPEED) fling();
+    const flick =
+      event.type !== "pointercancel" &&
+      event.timeStamp - lastTime <= 80 &&
+      Math.hypot(velocityX, velocityY) >= FLING_START_SPEED;
+    if (flick) fling();
+    else handlers.settle?.();
   };
 
   // Keeps the events from reaching xterm.js's document-level gesture handler,
@@ -123,6 +149,7 @@ export function installTouchScroll(
 
   return () => {
     stopFling();
+    if (moveFrame) cancelAnimationFrame(moveFrame);
     element.removeEventListener("pointerdown", onPointerDown);
     element.removeEventListener("pointermove", onPointerMove);
     element.removeEventListener("pointerup", onPointerEnd);
