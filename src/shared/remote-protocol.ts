@@ -468,6 +468,10 @@ export const REMOTE_IPC = {
   confirmPairing: "remote-access-confirm-pairing",
   /** invoke (deviceId: string) → RemoteAccessState; closes that device's sockets */
   revokeDevice: "remote-access-revoke-device",
+  /** invoke (deviceId: string) → RemoteAccessState; closes its sockets and holds it off, still paired */
+  disconnectDevice: "remote-access-disconnect-device",
+  /** invoke (deviceId: string) → RemoteAccessState; lifts the hold of `disconnectDevice` */
+  allowDevice: "remote-access-allow-device",
   /** invoke () → RemoteAccessState; new desktop key, every device unpaired */
   resetIdentity: "remote-access-reset-identity",
   /** main → renderer event with the new RemoteAccessState */
@@ -484,6 +488,8 @@ export interface RemoteDeviceInfo {
   lastSeenAt: number;
   /** Has at least one socket that proved it holds the device key. */
   connected: boolean;
+  /** Disconnected from the desktop: still paired, refused until the user allows it again. */
+  held: boolean;
   /**
    * Paired over plain HTTP: the page that runs the encryption was not
    * authenticated, so this device is only protected against eavesdropping.

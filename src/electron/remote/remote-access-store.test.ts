@@ -43,7 +43,7 @@ const identity: RemoteStoredIdentity = {
   key: base64UrlEncode(nodePrivateKeyToRaw(nodeGenerateKeyPair().privateKey)),
   wrapped: false,
 };
-const DEFAULTS = { enabled: false, baseUrl: null, lan: false, identity: null, devices: [] };
+const DEFAULTS = { enabled: false, baseUrl: null, lan: false, identity: null, devices: [], held: [] };
 
 /** A keystore that XORs, so a wrapped key is recognisably not the plain one. */
 class FakeProtector implements RemoteKeyProtector {
@@ -64,7 +64,7 @@ class FakeProtector implements RemoteKeyProtector {
 }
 
 function prefsWith(overrides: Partial<RemoteAccessPrefs> = {}): RemoteAccessPrefs {
-  return { enabled: true, baseUrl: null, lan: false, identity: null, devices: [], ...overrides };
+  return { enabled: true, baseUrl: null, lan: false, identity: null, devices: [], held: [], ...overrides };
 }
 
 describe("readRemoteAccessPrefs", () => {
@@ -95,6 +95,7 @@ describe("readRemoteAccessPrefs", () => {
       lan: false,
       identity: null,
       devices: [],
+      held: [],
     });
     assert.equal(
       readRemoteAccessPrefs(fileWith('{"baseUrl":"https://PC.tail1.ts.net/"}')).baseUrl,
@@ -179,6 +180,7 @@ describe("writeRemoteAccessPrefs", () => {
       lan: true,
       identity,
       devices: [device],
+      held: [device.id],
     };
     writeRemoteAccessPrefs(path, prefs);
     assert.deepEqual(readRemoteAccessPrefs(path), prefs);
@@ -201,6 +203,7 @@ describe("writeRemoteAccessPrefs", () => {
       lan: false,
       identity: { ...identity, extra: "dropped" } as RemoteStoredIdentity,
       devices: [{ ...device, token: "secret" } as RemoteDeviceRecord],
+      held: [],
     });
     const raw = JSON.parse(readFileSync(path, "utf8"));
     assert.deepEqual(raw, {
@@ -209,6 +212,7 @@ describe("writeRemoteAccessPrefs", () => {
       lan: false,
       identity,
       devices: [device],
+      held: [],
     });
   });
 
@@ -278,6 +282,18 @@ describe("normalizeRemoteBaseUrl", () => {
     for (const input of rejected) {
       assert.equal(normalizeRemoteBaseUrl(input), null, String(input));
     }
+  });
+});
+
+describe("readRemoteAccessPrefs held devices", () => {
+  it("keeps only the ids of paired devices, once each", () => {
+    const path = freshPath();
+    mkdirSync(join(path, ".."), { recursive: true });
+    const file = { enabled: true, identity, devices: [device] };
+    writeFileSync(path, JSON.stringify({ ...file, held: [device.id, "gone", 7, device.id] }));
+    assert.deepEqual(readRemoteAccessPrefs(path).held, [device.id]);
+    writeFileSync(path, JSON.stringify({ ...file, held: "all" }));
+    assert.deepEqual(readRemoteAccessPrefs(path).held, []);
   });
 });
 

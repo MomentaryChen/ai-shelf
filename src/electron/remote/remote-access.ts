@@ -179,9 +179,19 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     desktopPublicKey: () => ensureIdentity().publicKey,
     onDropped: (deviceIds) => {
       for (const id of deviceIds) server?.disconnectDevice(id);
+      // `save` has already run with the shorter list; this needs its own.
+      if (unhold(deviceIds)) savePrefs();
     },
     onPairingChanged: queueBroadcast,
   });
+
+  /** Forget the hold on devices that are no longer paired. True when something changed. */
+  function unhold(deviceIds: readonly string[]): boolean {
+    const kept = prefs.held.filter((id) => !deviceIds.includes(id));
+    if (kept.length === prefs.held.length) return false;
+    prefs.held = kept;
+    return true;
+  }
 
   function fromApp(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
     const url = event.senderFrame?.url;
@@ -270,6 +280,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
         createdAt: d.createdAt,
         lastSeenAt: d.lastSeenAt,
         connected: connected.has(d.id),
+        held: prefs.held.includes(d.id),
         insecureContext: d.insecureContext,
       })),
       connectedCount: connected.size,
@@ -327,6 +338,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
         },
         lanHosts: prefs.lan ? lanHosts : undefined,
         onConnectionsChanged: queueBroadcast,
+        isHeld: (deviceId) => prefs.held.includes(deviceId),
       });
       try {
         const started = await next.start();
@@ -457,8 +469,33 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
   ipcMain.handle(REMOTE_IPC.revokeDevice, (event, deviceId: unknown) => {
     if (!fromApp(event)) throw new Error("forbidden");
     if (typeof deviceId === "string") {
+      unhold([deviceId]);
       auth.revoke(deviceId);
       server?.disconnectDevice(deviceId);
+      queueBroadcast();
+    }
+    return state();
+  });
+
+  // Ends the device's connections now and keeps it out, still paired: its
+  // phone retries on its own, so closing the sockets alone would last a second.
+  ipcMain.handle(REMOTE_IPC.disconnectDevice, (event, deviceId: unknown) => {
+    if (!fromApp(event)) throw new Error("forbidden");
+    if (typeof deviceId === "string" && auth.listDevices().some((d) => d.id === deviceId)) {
+      if (!prefs.held.includes(deviceId)) {
+        prefs.held.push(deviceId);
+        savePrefs();
+      }
+      server?.dropDevice(deviceId);
+      queueBroadcast();
+    }
+    return state();
+  });
+
+  ipcMain.handle(REMOTE_IPC.allowDevice, (event, deviceId: unknown) => {
+    if (!fromApp(event)) throw new Error("forbidden");
+    if (typeof deviceId === "string" && unhold([deviceId])) {
+      savePrefs();
       queueBroadcast();
     }
     return state();

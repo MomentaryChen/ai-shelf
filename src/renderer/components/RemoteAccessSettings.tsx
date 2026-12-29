@@ -755,6 +755,9 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
                       {device.connected && (
                         <Badge variant="ok">{t("settings.remote.connected")}</Badge>
                       )}
+                      {device.held === true && (
+                        <Badge variant="warn">{t("settings.remote.held")}</Badge>
+                      )}
                     </span>
                     <span className={HINT}>
                       {t("settings.remote.lastSeen", {
@@ -767,6 +770,35 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
                       </span>
                     )}
                   </div>
+                  {device.held === true ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0 text-[12px]"
+                      disabled={busy}
+                      onClick={() =>
+                        void mutate(() => window.api.remoteAccessAllowDevice(device.id))
+                      }
+                    >
+                      {t("settings.remote.allow")}
+                    </Button>
+                  ) : (
+                    device.connected && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0 text-[12px]"
+                        disabled={busy}
+                        onClick={() =>
+                          void mutate(() => window.api.remoteAccessDisconnectDevice(device.id))
+                        }
+                      >
+                        {t("settings.remote.disconnect")}
+                      </Button>
+                    )
+                  )}
                   <Button
                     type="button"
                     variant="outline"

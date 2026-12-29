@@ -21,6 +21,8 @@ import {
   Zap,
 } from "lucide-react";
 import { Spinner } from "./components/Spinner";
+import { RemoteConnectedIndicator } from "./components/RemoteConnectedIndicator";
+import { openSettings } from "./open-settings";
 import { WarmTypingDots } from "./components/WarmTypingDots";
 import {
   AppModeSwitch,
@@ -424,6 +426,12 @@ export function App() {
   const handleModeChange = useCallback((mode: AppMode) => {
     startTransition(() => setAppMode(mode));
   }, []);
+
+  const openRemoteSettings = useCallback(() => {
+    // The settings panel lives in the terminal view.
+    handleModeChange("terminal");
+    openSettings("remote");
+  }, [handleModeChange]);
 
   const fillTaskPrompt = useCallback((taskId: string | null, prompt: string) => {
     taskFillNonce.current += 1;
@@ -871,6 +879,7 @@ export function App() {
         />
 
         <div className="app-no-drag ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+          <RemoteConnectedIndicator onOpenSettings={openRemoteSettings} />
           <button
             type="button"
             onClick={openPalette}

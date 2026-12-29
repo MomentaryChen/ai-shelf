@@ -1431,6 +1431,10 @@ export interface ElectronAPI {
   /** The six digits the phone shows, typed by the user. */
   remoteAccessConfirmPairing: (code: string) => Promise<RemotePairingConfirmResult>;
   remoteAccessRevokeDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  /** Ends the device's connections and refuses new ones; it stays paired. */
+  remoteAccessDisconnectDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  /** Lifts `remoteAccessDisconnectDevice`. */
+  remoteAccessAllowDevice: (deviceId: string) => Promise<RemoteAccessState>;
   /** New desktop key; every paired device has to pair again. */
   remoteAccessResetIdentity: () => Promise<RemoteAccessState>;
   onRemoteAccessState: (cb: (state: RemoteAccessState) => void) => () => void;
