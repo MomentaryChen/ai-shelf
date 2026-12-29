@@ -410,3 +410,12 @@ off, so it still acts. When no such window exists the answer is `desktop_unavail
 and the phone says "open AI Shelf on the computer". A window that is restoring or
 switching profile answers `desktop_busy`; one that does not answer within 30 s is
 reported as `timeout`.
+
+### R22. A create is confirmed just before it starts
+
+The window asks the main process "is request N still wanted?" immediately before
+it starts the terminal. The answer is no once the request has timed out or the
+connection that asked is closed (revoked, held, or dropped), so a terminal never
+starts after the phone was told it failed, and never for a device that is no
+longer allowed. When more than one window offers the profile, the request goes
+to one that is showing an app page now.

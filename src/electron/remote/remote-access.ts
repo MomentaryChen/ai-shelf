@@ -252,12 +252,15 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       };
     },
     launchOptions: () => launchCatalog.list(),
-    createTerminal(profileId, launcherId) {
+    createTerminal(profileId, launcherId, stillWanted) {
       // The ids mean only what the catalog says they mean; the window is sent
       // its own profile key and tool id back, never anything from the phone.
-      const choice = launchCatalog.resolve(profileId, launcherId);
-      if (!choice) return Promise.resolve({ ok: false, code: "unknown_choice" });
-      return launchDispatcher.request(choice);
+      const known = launchCatalog.resolve(profileId, launcherId);
+      if (!known) return Promise.resolve({ ok: false, code: "unknown_choice" });
+      // Prefer a window that can act now when more than one offers the profile.
+      const targets = launchDispatcher.targetIds();
+      const choice = launchCatalog.resolve(profileId, launcherId, (id) => targets.has(id)) ?? known;
+      return launchDispatcher.request(choice, stillWanted);
     },
   };
 
@@ -549,6 +552,11 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     if (launchCatalog.set(originId, sanitizeRemoteLaunchOptions(payload))) {
       emit({ kind: "launch" });
     }
+  });
+
+  ipcMain.handle(REMOTE_IPC.createTerminalConfirm, (event, requestId: unknown) => {
+    if (!fromApp(event)) return false;
+    return launchDispatcher.confirm(event.sender.id, requestId);
   });
 
   ipcMain.on(REMOTE_IPC.createTerminalResult, (event, payload: unknown) => {

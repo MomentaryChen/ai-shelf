@@ -577,7 +577,12 @@ export interface RemotePtyBridge {
    * Start what the two ids name in the current `launchOptions()`. Always
    * settles, with `unknown_choice` for ids that are not in the list.
    */
-  createTerminal?(profileId: string, launcherId: string): Promise<RemoteCreateResult>;
+  createTerminal?(
+    profileId: string,
+    launcherId: string,
+    /** False once the device that asked is gone; checked just before the terminal starts. */
+    stillWanted?: () => boolean,
+  ): Promise<RemoteCreateResult>;
 }
 
 // ── Desktop IPC (settings window ↔ main) ────────────────────────────────────
@@ -614,6 +619,7 @@ export const REMOTE_IPC = {
   /** main → one app window event (request: RemoteCreateTerminalRequest) */
   createTerminal: "remote-create-terminal",
   /** renderer → main send (reply: RemoteCreateTerminalReply) */
+  createTerminalConfirm: "remote-create-terminal-confirm",
   createTerminalResult: "remote-create-terminal-result",
 } as const;
 

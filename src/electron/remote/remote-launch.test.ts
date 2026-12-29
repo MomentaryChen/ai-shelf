@@ -161,6 +161,21 @@ describe("RemoteLaunchCatalog", () => {
     assert.equal(catalog.resolve(before.id, launcherId), null);
   });
 
+  it("uses another window that offers the profile when the first cannot act", () => {
+    const catalog = new RemoteLaunchCatalog(countingIds());
+    catalog.set(1, [offer("w:a")]);
+    catalog.set(2, [offer("w:a")]);
+    const a = catalog.list()[0];
+    assert.ok(a);
+    const launcherId = a.launchers[0]?.id ?? "";
+    assert.equal(catalog.resolve(a.id, launcherId, (id) => id !== 1)?.originId, 2);
+    assert.equal(catalog.resolve(a.id, launcherId, () => true)?.originId, 1);
+    assert.equal(
+      catalog.resolve(a.id, launcherId, () => false),
+      null,
+    );
+  });
+
   it("gives a profile to the first window that declared it, then to the next", () => {
     const catalog = new RemoteLaunchCatalog(countingIds());
     catalog.set(1, [offer("w:a")]);
@@ -321,6 +336,34 @@ describe("RemoteLaunchDispatcher", () => {
     dispatcher.dropOrigin(2);
     dispatcher.dropOrigin(1);
     assert.deepEqual(await closing, { ok: false, code: "desktop_unavailable" });
+  });
+
+  it("confirms a request only to the window asked, while it is pending and still wanted", async () => {
+    const { dispatcher, requests } = rig(20);
+    let wanted = true;
+    const asked = dispatcher.request(CHOICE, () => wanted);
+    const requestId = requests[0]?.requestId;
+    assert.equal(dispatcher.confirm(1, requestId), true);
+    assert.equal(dispatcher.confirm(2, requestId), false, "another window");
+    assert.equal(dispatcher.confirm(1, "1"), false, "not a number");
+    assert.equal(dispatcher.confirm(1, 999), false, "never asked");
+
+    // The device that asked was revoked or disconnected.
+    wanted = false;
+    assert.equal(dispatcher.confirm(1, requestId), false);
+    wanted = true;
+
+    // Timed out: the window must not start the terminal late.
+    await sleep(60);
+    assert.deepEqual(await asked, { ok: false, code: "timeout" });
+    assert.equal(dispatcher.confirm(1, requestId), false);
+  });
+
+  it("lists the windows a request could go to", () => {
+    const { dispatcher, setTargets } = rig();
+    assert.deepEqual([...dispatcher.targetIds()], [1]);
+    setTargets([]);
+    assert.deepEqual([...dispatcher.targetIds()], []);
   });
 
   it("answers at once when the window dies between the lookup and the send", async () => {

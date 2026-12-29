@@ -445,5 +445,7 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.on("remote-create-terminal", handler);
     return () => ipcRenderer.off("remote-create-terminal", handler);
   },
+  remoteCreateTerminalConfirm: (requestId) =>
+    ipcRenderer.invoke("remote-create-terminal-confirm", requestId),
   remoteCreateTerminalResult: (reply) => ipcRenderer.send("remote-create-terminal-result", reply),
 });

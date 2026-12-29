@@ -2374,6 +2374,8 @@ function ChatTabInner({
         } while (activeProfileKeyRef.current !== key || isRestoring());
       }
       if (getProfilePanes(profile.id).length >= maxPanes) return refuse("full");
+      // Switching profiles can take a while: do not start a terminal nobody is waiting for.
+      if (!(await window.api.remoteCreateTerminalConfirm(requestId))) return refuse("failed");
       const created = await addPaneRef.current(tool, profile.defaultCwd?.trim() || undefined);
       return created ? { requestId, ok: true, sessionId: created.sessionId } : refuse("failed");
     } catch {

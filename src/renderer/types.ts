@@ -1447,6 +1447,8 @@ export interface ElectronAPI {
   remoteLaunchOptionsSync: (profiles: RemoteLaunchProfileInfo[]) => void;
   /** A paired device chose one of the declared options; main has checked the choice. */
   onRemoteCreateTerminal: (cb: (request: RemoteCreateTerminalRequest) => void) => () => void;
+  /** Asked just before the terminal starts: false once the request timed out or its device left. */
+  remoteCreateTerminalConfirm: (requestId: number) => Promise<boolean>;
   remoteCreateTerminalResult: (reply: RemoteCreateTerminalReply) => void;
 }
 

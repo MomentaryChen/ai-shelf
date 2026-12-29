@@ -689,7 +689,7 @@ export class RemoteHub {
     const settled = state;
     let asked: Promise<RemoteCreateResult>;
     try {
-      asked = this.bridge.createTerminal(ask.profileId, ask.launcherId);
+      asked = this.bridge.createTerminal(ask.profileId, ask.launcherId, () => !conn.isClosed);
     } catch {
       asked = Promise.resolve({ ok: false, code: "failed" });
     }

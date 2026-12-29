@@ -129,8 +129,13 @@ export class RemoteLaunchCatalog {
   }
 
   /** Null unless both ids are in the current list and the profile offers the launcher. */
-  resolve(profileId: string, launcherId: string): RemoteLaunchChoice | null {
-    for (const { originId, profile } of this.entries()) {
+  resolve(
+    profileId: string,
+    launcherId: string,
+    /** Windows that can act right now; another window offering the profile is used instead. */
+    usable?: (originId: number) => boolean,
+  ): RemoteLaunchChoice | null {
+    for (const { originId, profile } of this.entries(usable)) {
       if (this.profileIds.get(profile.profileKey) !== profileId) continue;
       const launcher = profile.launchers.find((l) => this.toolIds.get(l.tool) === launcherId);
       return launcher ? { originId, profileKey: profile.profileKey, tool: launcher.tool } : null;
@@ -138,10 +143,13 @@ export class RemoteLaunchCatalog {
     return null;
   }
 
-  private entries(): Array<{ originId: number; profile: RemoteLaunchProfileInfo }> {
+  private entries(
+    usable?: (originId: number) => boolean,
+  ): Array<{ originId: number; profile: RemoteLaunchProfileInfo }> {
     const out: Array<{ originId: number; profile: RemoteLaunchProfileInfo }> = [];
     const seen = new Set<string>();
     for (const [originId, profiles] of this.byOrigin) {
+      if (usable && !usable(originId)) continue;
       for (const profile of profiles) {
         if (seen.has(profile.profileKey)) continue;
         seen.add(profile.profileKey);
@@ -216,6 +224,7 @@ const REFUSALS: ReadonlyMap<string, RemoteCreateErrorCode> = new Map([
 
 interface PendingCreate {
   originId: number;
+  stillWanted: () => boolean;
   timer: ReturnType<typeof setTimeout>;
   settle: (result: RemoteCreateResult) => void;
 }
@@ -238,7 +247,11 @@ export class RemoteLaunchDispatcher {
   }
 
   /** Always settles: with the window's answer, `desktop_unavailable` or `timeout`. */
-  request(choice: RemoteLaunchChoice): Promise<RemoteCreateResult> {
+  request(
+    choice: RemoteLaunchChoice,
+    /** False once whoever asked is gone (revoked, held, disconnected). */
+    stillWanted: () => boolean = () => true,
+  ): Promise<RemoteCreateResult> {
     const target = this.options.targets().find((t) => t.id === choice.originId);
     if (!target) return Promise.resolve({ ok: false, code: "desktop_unavailable" });
     const requestId = this.nextRequestId;
@@ -248,7 +261,12 @@ export class RemoteLaunchDispatcher {
         this.finish(requestId, { ok: false, code: "timeout" });
       }, this.timeoutMs);
       timer.unref();
-      this.pending.set(requestId, { originId: choice.originId, timer, settle: resolve });
+      this.pending.set(requestId, {
+        originId: choice.originId,
+        stillWanted,
+        timer,
+        settle: resolve,
+      });
       try {
         target.send({ requestId, profileKey: choice.profileKey, tool: choice.tool });
       } catch {
@@ -256,6 +274,26 @@ export class RemoteLaunchDispatcher {
         this.finish(requestId, { ok: false, code: "desktop_unavailable" });
       }
     });
+  }
+
+  /** The ids of the windows a request could go to now. */
+  targetIds(): Set<number> {
+    return new Set(this.options.targets().map((t) => t.id));
+  }
+
+  /**
+   * The window asks this just before it starts the terminal: false once the
+   * request timed out or its device went away, so nothing starts late.
+   */
+  confirm(originId: number, requestId: unknown): boolean {
+    if (typeof requestId !== "number") return false;
+    const pending = this.pending.get(requestId);
+    if (!pending || pending.originId !== originId) return false;
+    try {
+      return pending.stillWanted();
+    } catch {
+      return false;
+    }
   }
 
   /** A window's answer. Ignored unless it is the window that was asked. */
