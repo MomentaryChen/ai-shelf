@@ -435,6 +435,7 @@ export const en = {
   "settings.remote.copied": "Copied",
   "settings.remote.devices": "Devices",
   "settings.remote.addDevice": "Add device",
+  "settings.remote.addDeviceLan": "Add device over local network",
   "settings.remote.addDeviceNeedsAddress": "Set an address before you add a device.",
   "settings.remote.noDevices": "No paired devices.",
   "settings.remote.connected": "Connected",
