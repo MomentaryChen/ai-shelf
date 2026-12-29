@@ -758,6 +758,147 @@ ol {
   margin-top: 22px;
 }
 
+.notice-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.notice .notice-actions .primary-button {
+  margin-top: 0;
+}
+
+.notice .callout + .notice-actions {
+  margin-top: 18px;
+}
+
+/* ── Pairing: the code to type on the computer ───────────────────────────── */
+
+/* Plain text standing on a shelf: no frame, no cells, no cursor. Not an input. */
+.code-shelf {
+  margin-top: 28px;
+}
+
+.code {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 0.34em;
+  padding: 6px 0 2px;
+  font-family: var(--font-serif);
+  font-size: min(21vw, 84px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--clay-hi);
+  white-space: nowrap;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.code-shelf .plank-label {
+  text-align: center;
+}
+
+.code-waiting {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 18px;
+  font-size: 15px;
+  color: var(--state-stalled);
+}
+
+.code-hint {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.code-hint span {
+  display: block;
+}
+
+.code-cancel {
+  margin-top: 20px;
+}
+
+/* ── Passing remarks ─────────────────────────────────────────────────────── */
+
+.context-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--state-stalled);
+}
+
+.context-note .icon {
+  margin-top: 2px;
+}
+
+.toast {
+  position: absolute;
+  z-index: 20;
+  top: calc(10px + env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  max-width: 460px;
+  margin: 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 6px 11px 12px;
+  border: 1px solid #5c4a24;
+  border-radius: 10px;
+  background: #2b2419;
+  color: #f2ddb0;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 10px 24px rgb(0 0 0 / 60%);
+  animation: toast-in 0.18s ease-out;
+}
+
+.toast > .icon {
+  margin-top: 2px;
+  color: var(--state-stalled);
+}
+
+.toast > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.toast-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -7px 0;
+  border-radius: 8px;
+  color: inherit;
+}
+
+.toast-close:active {
+  background: rgb(255 255 255 / 8%);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
 /* ── Terminal: header ────────────────────────────────────────────────────── */
 
 .term-head {

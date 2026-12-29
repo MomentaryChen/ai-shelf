@@ -1,105 +1,125 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { fetchSession, pairDevice, type PairFailure } from "./api.js";
-import { BrandIcon, Icon, type IconName } from "./components/Icons.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchSession } from "./api.js";
+import {
+  OutdatedScreen,
+  PairCodeScreen,
+  ProblemScreen,
+  SplashScreen,
+  UnpairedScreen,
+  UnreachableScreen,
+  type PairingProblem,
+  type UnpairedNotice,
+} from "./components/Screens.js";
 import { Session } from "./components/Session.js";
-import { BrandRow, EmptyShelves } from "./components/Shelf.js";
 import type { StopReason } from "./connection.js";
 import { deviceNameFromUserAgent } from "./lib/device-name.js";
+import type { PickedE2eeProvider } from "./lib/e2ee-provider.js";
+import type { PairFragment } from "./lib/hash.js";
 import type { Messages } from "./lib/i18n.js";
-
-type UnpairedNotice = PairFailure | "revoked" | "signed_out";
+import type { DeviceIdentity, DeviceKeyStore } from "./lib/keystore.js";
+import { pairDeviceName, runPairing, type PairTransport } from "./pairing.js";
 
 type Phase =
-  | { kind: "boot"; pairing: boolean }
+  | { kind: "boot" }
+  | { kind: "pairing"; code: string | null }
   | { kind: "unpaired"; notice: UnpairedNotice | null }
+  | { kind: "problem"; problem: PairingProblem }
   | { kind: "unreachable" }
   | { kind: "outdated" }
-  | { kind: "ready"; deviceName: string };
-
-function noticeText(notice: UnpairedNotice, messages: Messages): string {
-  switch (notice) {
-    case "invalid_code":
-      return messages.pairErrorInvalidCode;
-    case "rate_limited":
-      return messages.pairErrorRateLimited;
-    case "disabled":
-      return messages.pairErrorDisabled;
-    case "bad_request":
-      return messages.pairErrorBadRequest;
-    case "network":
-      return messages.pairErrorNetwork;
-    case "revoked":
-      return messages.pairRevoked;
-    case "signed_out":
-      return messages.pairSignedOut;
-  }
-}
-
-const STEP_ICONS: readonly IconName[] = ["monitor", "sliders", "qr"];
-
-/** Pairing, unreachable and outdated share one page: brand, empty shelves, a serif title. */
-function Notice(props: {
-  messages: Messages;
-  title: string;
-  shelves?: 1 | 2;
-  children: ReactNode;
-}) {
-  return (
-    <div className="screen">
-      <main className="notice">
-        <BrandRow messages={props.messages} />
-        <EmptyShelves label={props.messages.shelfEmpty} rows={props.shelves} />
-        <h1>{props.title}</h1>
-        {props.children}
-      </main>
-    </div>
-  );
-}
+  | { kind: "ready"; identity: DeviceIdentity };
 
 export interface AppProps {
   messages: Messages;
-  /** Pairing code taken from the URL fragment before the first render. */
-  pairCode: string | null;
+  /** What the URL fragment held, taken out of the address bar before the first render. */
+  pairFragment: PairFragment;
+  keyStore: DeviceKeyStore;
+  /** The provider a new pairing makes its key with. */
+  provider: PickedE2eeProvider;
+  pairTransport: PairTransport;
+  /** The page was not opened over HTTPS. */
+  insecureContext: boolean;
 }
 
-export function App({ messages, pairCode }: AppProps) {
-  const [phase, setPhase] = useState<Phase>({ kind: "boot", pairing: pairCode !== null });
-  // The code is single use; it is kept only until the server has answered it.
-  const pendingCode = useRef(pairCode);
+export function App(props: AppProps) {
+  const { messages, keyStore } = props;
+  const [phase, setPhase] = useState<Phase>({ kind: "boot" });
+  // The offer is single use; it is kept only until one pairing has been tried with it.
+  const pending = useRef(props.pairFragment);
   const booting = useRef(false);
+  const pairing = useRef<{ aborted: boolean } | null>(null);
+  const deviceName = useRef(pairDeviceName(deviceNameFromUserAgent(navigator.userAgent)));
+
+  /** Where things stand without a fresh QR code: what is stored here, what the desktop says. */
+  const resume = useCallback(
+    async (onUnpaired: UnpairedNotice | null) => {
+      const [stored, session] = await Promise.all([keyStore.load(), fetchSession()]);
+      if (session.kind === "unreachable") {
+        // A failed pairing explains itself better than "can't reach".
+        setPhase(
+          onUnpaired && onUnpaired !== "network"
+            ? { kind: "unpaired", notice: onUnpaired }
+            : { kind: "unreachable" },
+        );
+      } else if (session.kind === "outdated") {
+        setPhase({ kind: "outdated" });
+      } else if (stored.status === "ok" && session.kind === "ok") {
+        setPhase({ kind: "ready", identity: stored.identity });
+      } else if (onUnpaired) {
+        setPhase({ kind: "unpaired", notice: onUnpaired });
+      } else if (session.kind === "ok") {
+        setPhase({ kind: "problem", problem: "key_missing" });
+      } else if (stored.status === "ok") {
+        setPhase({ kind: "problem", problem: "cookie_rejected" });
+      } else {
+        setPhase({ kind: "unpaired", notice: null });
+      }
+    },
+    [keyStore],
+  );
 
   const boot = useCallback(async () => {
     if (booting.current) return;
     booting.current = true;
     try {
-      let pairError: PairFailure | null = null;
-      const code = pendingCode.current;
-      if (code !== null) {
-        setPhase({ kind: "boot", pairing: true });
-        const paired = await pairDevice(code, deviceNameFromUserAgent(navigator.userAgent));
-        if (paired.ok) pendingCode.current = null;
-        else {
-          pairError = paired.error;
-          // Keep the code for "Try again" only if it never reached the server.
-          if (paired.error !== "network") pendingCode.current = null;
-        }
+      const fragment = pending.current;
+      pending.current = { present: false, offer: null, rest: "" };
+      if (!fragment.present) {
+        await resume(null);
+        return;
       }
-      const session = await fetchSession();
-      if (session.kind === "ok") {
-        // Already paired: a stale code in the URL is not worth an error.
-        pendingCode.current = null;
-        setPhase({ kind: "ready", deviceName: session.deviceName });
-      } else if (session.kind === "unpaired") {
-        setPhase({ kind: "unpaired", notice: pairError });
-      } else if (pairError !== null && pairError !== "network") {
-        setPhase({ kind: "unpaired", notice: pairError });
+      if (!fragment.offer) {
+        await resume("invalid_link");
+        return;
+      }
+
+      const signal = { aborted: false };
+      pairing.current = signal;
+      setPhase({ kind: "pairing", code: null });
+      const outcome = await runPairing({
+        crypto: props.provider.crypto,
+        kind: props.provider.kind,
+        offer: fragment.offer,
+        deviceName: deviceName.current,
+        transport: props.pairTransport,
+        keyStore,
+        signal,
+        onProgress: (progress) => {
+          if (progress.step === "code") setPhase({ kind: "pairing", code: progress.code });
+        },
+      });
+      pairing.current = null;
+      if (outcome.ok) {
+        setPhase({ kind: "ready", identity: outcome.identity });
+      } else if (outcome.reason === "outdated") {
+        setPhase({ kind: "outdated" });
       } else {
-        setPhase({ kind: "unreachable" });
+        // An earlier pairing that still works is worth more than an error about this one.
+        await resume(outcome.reason === "cancelled" ? null : outcome.reason);
       }
     } finally {
       booting.current = false;
     }
-  }, []);
+  }, [keyStore, props.provider, props.pairTransport, resume]);
 
   useEffect(() => {
     void boot();
@@ -121,75 +141,80 @@ export function App({ messages, pairCode }: AppProps) {
   }, [unreachable, boot]);
 
   const onStopped = useCallback((reason: StopReason) => {
-    setPhase(reason === "revoked" ? { kind: "unpaired", notice: "revoked" } : { kind: "outdated" });
+    history.replaceState(null, "");
+    switch (reason) {
+      case "revoked":
+        setPhase({ kind: "unpaired", notice: "revoked" });
+        return;
+      case "signed_out":
+        setPhase({ kind: "unpaired", notice: "signed_out" });
+        return;
+      case "unsupported_version":
+        setPhase({ kind: "outdated" });
+        return;
+      case "insecure":
+        setPhase({ kind: "problem", problem: "insecure" });
+        return;
+      case "unpaired":
+        setPhase({ kind: "problem", problem: "cookie_rejected" });
+        return;
+    }
   }, []);
 
-  const onSignedOut = useCallback(() => {
+  /** "Unpair this phone" where the desktop cannot be asked: delete the keys here (R7). */
+  const unpairHere = useCallback(() => {
     history.replaceState(null, "");
-    setPhase({ kind: "unpaired", notice: "signed_out" });
-  }, []);
+    void keyStore
+      .clear()
+      .catch(() => undefined)
+      .then(() => setPhase({ kind: "unpaired", notice: "unpaired_here" }));
+  }, [keyStore]);
 
   switch (phase.kind) {
     case "boot":
-      return (
-        <div className="screen">
-          <div className="splash" role="status">
-            <BrandIcon size={56} />
-            <p>{phase.pairing ? messages.pairing : messages.loading}</p>
-          </div>
-        </div>
+      return <SplashScreen label={messages.loading} />;
+    case "pairing":
+      return phase.code === null ? (
+        <SplashScreen label={messages.pairing} />
+      ) : (
+        <PairCodeScreen
+          messages={messages}
+          code={phase.code}
+          deviceName={deviceName.current}
+          onCancel={() => {
+            if (pairing.current) pairing.current.aborted = true;
+            setPhase({ kind: "unpaired", notice: null });
+          }}
+        />
       );
     case "unpaired":
+      return <UnpairedScreen messages={messages} notice={phase.notice} />;
+    case "problem":
       return (
-        <Notice messages={messages} title={messages.pairTitle}>
-          <p className="notice-lead">{messages.pairIntro}</p>
-          {phase.notice === "signed_out" ? (
-            <p className="callout" role="status">
-              {noticeText(phase.notice, messages)}
-            </p>
-          ) : phase.notice ? (
-            <p className="callout callout-error" role="alert">
-              <Icon name="alert" size={18} />
-              <span>{noticeText(phase.notice, messages)}</span>
-            </p>
-          ) : null}
-          <ol className="steps">
-            {messages.pairSteps.map((step, index) => (
-              <li key={step}>
-                <span className="step-icon">
-                  <Icon name={STEP_ICONS[index] ?? "monitor"} />
-                </span>
-                <span>{step}</span>
-              </li>
-            ))}
-          </ol>
-        </Notice>
+        <ProblemScreen
+          messages={messages}
+          problem={phase.problem}
+          onRetry={() => {
+            setPhase({ kind: "boot" });
+            void boot();
+          }}
+          onPairAgain={() => setPhase({ kind: "unpaired", notice: null })}
+          onUnpair={unpairHere}
+        />
       );
     case "unreachable":
-      return (
-        <Notice messages={messages} title={messages.unreachableTitle} shelves={1}>
-          <p className="notice-lead">{messages.unreachableBody}</p>
-          <button type="button" className="primary-button" onClick={() => void boot()}>
-            {messages.retry}
-          </button>
-        </Notice>
-      );
+      return <UnreachableScreen messages={messages} onRetry={() => void boot()} />;
     case "outdated":
-      return (
-        <Notice messages={messages} title={messages.outdatedTitle} shelves={1}>
-          <p className="notice-lead">{messages.outdatedBody}</p>
-          <button type="button" className="primary-button" onClick={() => location.reload()}>
-            {messages.reload}
-          </button>
-        </Notice>
-      );
+      return <OutdatedScreen messages={messages} onReload={() => location.reload()} />;
     case "ready":
       return (
         <Session
-          deviceName={phase.deviceName}
+          identity={phase.identity}
+          keyStore={keyStore}
+          insecureContext={props.insecureContext}
           messages={messages}
           onStopped={onStopped}
-          onSignedOut={onSignedOut}
+          onUnpairedHere={unpairHere}
         />
       );
   }

@@ -12,13 +12,42 @@ export interface Messages {
   pairTitle: string;
   pairIntro: string;
   pairSteps: readonly [string, string, string];
-  pairErrorInvalidCode: string;
+  pairErrorInvalidLink: string;
+  pairErrorExpired: string;
+  pairErrorRejected: string;
   pairErrorRateLimited: string;
+  pairErrorBusy: string;
+  pairErrorWrongDesktop: string;
   pairErrorDisabled: string;
-  pairErrorBadRequest: string;
+  pairErrorStorage: string;
+  pairErrorFailed: string;
   pairErrorNetwork: string;
   pairRevoked: string;
   pairSignedOut: string;
+  pairUnpairedHere: string;
+
+  pairCodeTitle: string;
+  pairCodeLead: string;
+  pairCodeLabel: string;
+  /** For screen readers: the digits one by one. */
+  pairCodeSpoken: (code: string) => string;
+  pairCodeWaiting: string;
+  pairCodeHint: string;
+  pairCodeName: (name: string) => string;
+  pairCancel: string;
+
+  keyMissingTitle: string;
+  keyMissingBody: string;
+  cookieRejectedTitle: string;
+  cookieRejectedBody: string;
+  insecureTitle: string;
+  insecureBody: string;
+  pairAgain: string;
+  unpair: string;
+  unpairConfirm: string;
+  insecureContextNote: string;
+  inputNotSent: string;
+  dismiss: string;
 
   unreachableTitle: string;
   unreachableBody: string;
@@ -43,8 +72,6 @@ export interface Messages {
   previewNone: string;
   exitCodeShort: (code: number) => string;
   pairedAs: (name: string) => string;
-  signOut: string;
-  signOutConfirm: string;
 
   stateWaiting: string;
   stateRunning: string;
@@ -73,7 +100,7 @@ export interface Messages {
 const en: Messages = {
   appName: "AI Shelf Remote",
   loading: "Connecting…",
-  pairing: "Pairing this device…",
+  pairing: "Pairing this phone…",
 
   pairTitle: "Pair this phone",
   pairIntro: "This phone is not paired with a computer yet.",
@@ -82,15 +109,52 @@ const en: Messages = {
     "Go to Settings → Remote access and choose Add device.",
     "Scan the QR code with this phone.",
   ],
-  pairErrorInvalidCode:
-    "That pairing code has expired or was already used. Create a new one on the computer and scan it again.",
-  pairErrorRateLimited: "Too many attempts. Wait a minute, then scan a new code.",
+  pairErrorInvalidLink: "That pairing link is incomplete. Scan the QR code on the computer again.",
+  pairErrorExpired:
+    "That QR code has expired or was already used. Make a new one on the computer and scan it again.",
+  pairErrorRejected:
+    "Pairing was cancelled on the computer, or the wrong code was typed three times. Make a new QR code and try again.",
+  pairErrorRateLimited: "Too many attempts. Wait a few minutes, then scan a new QR code.",
+  pairErrorBusy:
+    "Another device is already pairing with that QR code. Make a new one on the computer and scan it with this phone.",
+  pairErrorWrongDesktop:
+    "The computer that answered is not the one whose QR code you scanned, so nothing was saved. Check which network this phone is on, then scan a new QR code.",
   pairErrorDisabled: "Remote access is turned off on the computer.",
-  pairErrorBadRequest: "Pairing failed. Create a new code on the computer and scan it again.",
+  pairErrorStorage:
+    "This browser would not save the pairing key, which private browsing can cause. Open this page in a normal tab and scan a new QR code. If this phone is already in the computer's device list, remove it there.",
+  pairErrorFailed: "Pairing failed. Make a new QR code on the computer and scan it again.",
   pairErrorNetwork:
-    "Could not reach the computer. Check that it is on and that this phone can reach it (same VPN or network), then scan a new code.",
-  pairRevoked: "This device was removed on the computer. Pair it again to continue.",
-  pairSignedOut: "This device is signed out.",
+    "Could not reach the computer. Check that it is on and that this phone can reach it (same VPN or network), then scan a new QR code.",
+  pairRevoked: "This phone was removed on the computer. Pair it again to continue.",
+  pairSignedOut: "This phone is unpaired.",
+  pairUnpairedHere:
+    "This phone's key was deleted. The computer could not be told, so remove this phone from its device list as well.",
+
+  pairCodeTitle: "Type this code on your computer",
+  pairCodeLead: "AI Shelf is asking for it there now.",
+  pairCodeLabel: "Pairing code",
+  pairCodeSpoken: (code) => `Pairing code: ${code.split("").join(" ")}`,
+  pairCodeWaiting: "Waiting for the computer…",
+  pairCodeHint:
+    "Type it only into AI Shelf on your own computer. The code stops working two minutes after the QR code appeared.",
+  pairCodeName: (name) => `The computer lists this phone as ${name}.`,
+  pairCancel: "Cancel",
+
+  keyMissingTitle: "This phone lost its key",
+  keyMissingBody:
+    "The computer still knows this browser, but the encryption key that was stored here is gone. Clearing site data does that. Pair again to make a new one.",
+  cookieRejectedTitle: "Pair again to continue",
+  cookieRejectedBody:
+    "The computer no longer accepts this phone. Its pairing may have expired or been removed there. The key stored on this phone was left alone.",
+  insecureTitle: "Can't connect securely",
+  insecureBody:
+    "The encrypted connection to your computer could not be set up, so nothing was sent. The network in between may be interfering, or the pairing no longer matches the computer. Try again, or pair this phone again.",
+  pairAgain: "Pair again",
+  unpair: "Unpair this phone",
+  unpairConfirm: "Tap again to unpair",
+  insecureContextNote: "Plain HTTP: this connection is only protected against eavesdropping.",
+  inputNotSent: "Your last input was not sent because the connection lagged. Try it again.",
+  dismiss: "Dismiss",
 
   unreachableTitle: "Can't reach your computer",
   unreachableBody:
@@ -117,8 +181,6 @@ const en: Messages = {
   previewNone: "No preview yet",
   exitCodeShort: (code) => `code ${code}`,
   pairedAs: (name) => `Paired as ${name}`,
-  signOut: "Sign out this device",
-  signOutConfirm: "Tap again to sign out",
 
   stateWaiting: "Needs input",
   stateRunning: "Running",
@@ -147,7 +209,7 @@ const en: Messages = {
 const zh: Messages = {
   appName: "AI Shelf 遠端",
   loading: "連線中…",
-  pairing: "正在配對這台裝置…",
+  pairing: "正在配對這支手機…",
 
   pairTitle: "配對這支手機",
   pairIntro: "這支手機尚未與電腦配對。",
@@ -156,14 +218,47 @@ const zh: Messages = {
     "前往「設定 → 遠端存取」，選擇「新增裝置」。",
     "用這支手機掃描 QR Code。",
   ],
-  pairErrorInvalidCode: "這組配對碼已過期或已使用過。請在電腦上重新產生，再掃描一次。",
-  pairErrorRateLimited: "嘗試次數過多。請等一分鐘後，再掃描新的配對碼。",
+  pairErrorInvalidLink: "這個配對連結不完整。請重新掃描電腦上的 QR Code。",
+  pairErrorExpired: "這個 QR Code 已過期或已使用過。請在電腦上重新產生，再掃描一次。",
+  pairErrorRejected: "電腦上取消了配對，或配對碼輸入錯誤已達三次。請重新產生 QR Code 再試一次。",
+  pairErrorRateLimited: "嘗試次數過多。請等幾分鐘後，再掃描新的 QR Code。",
+  pairErrorBusy: "已有另一台裝置正在用這個 QR Code 配對。請在電腦上重新產生，再用這支手機掃描。",
+  pairErrorWrongDesktop:
+    "回應的電腦不是你掃描 QR Code 的那一台，因此沒有儲存任何資料。請確認這支手機連上的網路，再掃描新的 QR Code。",
   pairErrorDisabled: "電腦上的遠端存取已關閉。",
-  pairErrorBadRequest: "配對失敗。請在電腦上重新產生配對碼，再掃描一次。",
+  pairErrorStorage:
+    "這個瀏覽器無法儲存配對金鑰，無痕模式可能造成這種情況。請用一般分頁開啟此頁面，再掃描新的 QR Code。如果電腦的裝置清單裡已出現這支手機，請在那裡移除。",
+  pairErrorFailed: "配對失敗。請在電腦上重新產生 QR Code，再掃描一次。",
   pairErrorNetwork:
-    "無法連上電腦。請確認電腦已開機，且這支手機連得到它（同一個 VPN 或網路），再掃描新的配對碼。",
-  pairRevoked: "這台裝置已在電腦上被移除。請重新配對。",
-  pairSignedOut: "這台裝置已登出。",
+    "無法連上電腦。請確認電腦已開機，且這支手機連得到它（同一個 VPN 或網路），再掃描新的 QR Code。",
+  pairRevoked: "這支手機已在電腦上被移除。請重新配對。",
+  pairSignedOut: "這支手機已解除配對。",
+  pairUnpairedHere: "已刪除這支手機上的金鑰。但無法通知電腦，請也在電腦的裝置清單中移除這支手機。",
+
+  pairCodeTitle: "請在電腦上輸入配對碼",
+  pairCodeLead: "電腦上的 AI Shelf 正在等你輸入。",
+  pairCodeLabel: "配對碼",
+  pairCodeSpoken: (code) => `配對碼：${code.split("").join(" ")}`,
+  pairCodeWaiting: "等待電腦確認…",
+  pairCodeHint: "只能輸入到你自己電腦上的 AI Shelf。QR Code 出現兩分鐘後，這組配對碼就會失效。",
+  pairCodeName: (name) => `電腦上會把這支手機顯示為「${name}」。`,
+  pairCancel: "取消",
+
+  keyMissingTitle: "這支手機的金鑰不見了",
+  keyMissingBody:
+    "電腦仍然認得這個瀏覽器，但原本存在這裡的加密金鑰已經不在了，清除網站資料就會這樣。請重新配對以產生新的金鑰。",
+  cookieRejectedTitle: "需要重新配對",
+  cookieRejectedBody:
+    "電腦已不再接受這支手機，配對可能已過期，或已在電腦上被移除。這支手機上的金鑰沒有被更動。",
+  insecureTitle: "無法安全連線",
+  insecureBody:
+    "無法與電腦建立加密連線，因此沒有送出任何資料。可能是中間的網路在干擾，或配對資料已與電腦不符。請再試一次，或重新配對這支手機。",
+  pairAgain: "重新配對",
+  unpair: "解除這支手機的配對",
+  unpairConfirm: "再點一次以解除配對",
+  insecureContextNote: "純 HTTP 連線：只能防止連線內容被竊聽。",
+  inputNotSent: "連線延遲，剛才的輸入沒有送出。請再試一次。",
+  dismiss: "關閉",
 
   unreachableTitle: "無法連上電腦",
   unreachableBody: "請確認電腦已開機、AI Shelf 正在執行，且這支手機連得到它（同一個 VPN 或網路）。",
@@ -188,8 +283,6 @@ const zh: Messages = {
   previewNone: "還沒有預覽畫面",
   exitCodeShort: (code) => `代碼 ${code}`,
   pairedAs: (name) => `已配對：${name}`,
-  signOut: "登出這台裝置",
-  signOutConfirm: "再點一次以登出",
 
   stateWaiting: "等待輸入",
   stateRunning: "執行中",

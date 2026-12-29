@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { ConnectionStatus } from "../connection.js";
 import type { RemoteTerminalState } from "../../shared/remote-protocol.js";
 import type { Messages } from "../lib/i18n.js";
 import { buildShelves, layoutShelfRows, type Shelf, type ShelfCard } from "../lib/shelves.js";
 import { countWaiting, shortenCwd, type TerminalStatusKind } from "../lib/terminals.js";
+import { ConfirmButton } from "./ConfirmButton.js";
 import { Icon, StateGlyph } from "./Icons.js";
 import { Preview } from "./Preview.js";
 import { BrandRow, EmptyShelves, Plank } from "./Shelf.js";
@@ -142,9 +143,12 @@ export interface TerminalListProps {
   listKnown: boolean;
   status: ConnectionStatus;
   deviceName: string;
+  /** The page was opened over plain HTTP: say what the encryption does not cover. */
+  insecureContext: boolean;
   messages: Messages;
   onOpen: (sessionId: string) => void;
-  onSignOut: () => void;
+  /** The user asked, twice, to unpair this phone. */
+  onUnpair: () => void;
 }
 
 /** Home: every open terminal as a live thumbnail, one shelf per profile. */
@@ -152,13 +156,6 @@ export function TerminalList(props: TerminalListProps) {
   const { terminals, messages } = props;
   const rows = useMemo(() => layoutShelfRows(buildShelves(terminals)), [terminals]);
   const waiting = useMemo(() => countWaiting(terminals), [terminals]);
-
-  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
-  useEffect(() => {
-    if (!confirmingSignOut) return;
-    const timer = window.setTimeout(() => setConfirmingSignOut(false), 4000);
-    return () => window.clearTimeout(timer);
-  }, [confirmingSignOut]);
 
   return (
     <div className="screen">
@@ -174,6 +171,12 @@ export function TerminalList(props: TerminalListProps) {
                 ? messages.listWaiting(waiting)
                 : messages.listNoneWaiting}
           </h1>
+          {props.insecureContext && (
+            <p className="context-note">
+              <Icon name="unlock" size={14} />
+              <span>{messages.insecureContextNote}</span>
+            </p>
+          )}
         </header>
 
         {rows.length === 0 ? (
@@ -215,17 +218,11 @@ export function TerminalList(props: TerminalListProps) {
 
         <footer className="wall-foot">
           {props.deviceName && <p>{messages.pairedAs(props.deviceName)}</p>}
-          <button
-            type="button"
-            className={`outline-button${confirmingSignOut ? " outline-button-danger" : ""}`}
-            onClick={() => {
-              if (confirmingSignOut) props.onSignOut();
-              else setConfirmingSignOut(true);
-            }}
-          >
-            <Icon name="logout" size={18} />
-            {confirmingSignOut ? messages.signOutConfirm : messages.signOut}
-          </button>
+          <ConfirmButton
+            label={messages.unpair}
+            confirmLabel={messages.unpairConfirm}
+            onConfirm={props.onUnpair}
+          />
         </footer>
       </main>
     </div>
