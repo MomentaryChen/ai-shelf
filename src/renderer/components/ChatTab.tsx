@@ -41,11 +41,13 @@ import type {
   ProfileForest,
   ProviderEntry,
   ProfileInfo,
-  RemoteSshConfig,
+  ProfileRemoteConfig,
   RunTaskRequest,
   RunTaskResult,
   TaskRunStart,
 } from "../types";
+import { installPlatform } from "../utils/install-platform";
+import { resolveProfileShell } from "../utils/profile-shell";
 import { isRemotePaneCwd } from "../utils/remote-ssh";
 import { ToolLogo } from "./ToolLogo";
 import { EmptyState } from "./EmptyState";
@@ -454,14 +456,17 @@ function ChatTabInner({
   const spawnPane = useCallback(async (
     tool: string,
     cwd: string,
-    remote: RemoteSshConfig | null,
+    target: ProfileRemoteConfig | null,
     opts?: SpawnPaneOptions,
   ): Promise<PaneInfo | null> => {
     const extraArgs = resolveToolLaunchExtraArgs(settings.toolLaunchArgs, tool);
-    const shell = resolveEmbeddedPtyShell(
-      settings.preferredShell,
-      settings.externalTerminal,
-      tool,
+    const remote = target?.kind === "ssh" ? target : null;
+    // A WSL profile overrides the global shell; its panes are otherwise local ones.
+    const { shell, wslDistro } = resolveProfileShell(
+      target,
+      resolveEmbeddedPtyShell(settings.preferredShell, settings.externalTerminal, tool),
+      settings.wslDistro,
+      installPlatform(),
     );
     // A remote pane's cwd (`host:dir`) is meaningless locally, and vice versa.
     const localCwd = remote || isRemotePaneCwd(cwd) ? "" : cwd;
@@ -479,7 +484,7 @@ function ChatTabInner({
       ? { remote, ...initialInput }
       : shell === "wsl" || agentSession || opts?.initialInput
         ? {
-            ...(shell === "wsl" ? { wslDistro: settings.wslDistro } : {}),
+            ...(shell === "wsl" ? { wslDistro } : {}),
             ...(agentSession ? { agentSession } : {}),
             ...initialInput,
           }
@@ -522,7 +527,7 @@ function ChatTabInner({
     async (
       tool: string,
       cwd: string,
-      remote: RemoteSshConfig | null,
+      remote: ProfileRemoteConfig | null,
       opts?: SpawnPaneOptions,
     ): Promise<PaneInfo | null> => {
       // Fallbacks stay on the same target: a remote profile retries over ssh, never locally.
@@ -620,7 +625,7 @@ function ChatTabInner({
   );
 
   /** Read at call time so add / restart always target the active profile's machine. */
-  const activeRemoteRef = useRef<RemoteSshConfig | null>(null);
+  const activeRemoteRef = useRef<ProfileRemoteConfig | null>(null);
   activeRemoteRef.current = activeProfile?.remote ?? null;
 
   /** Layout drawn in this window: popped-out panes are left out. */
@@ -2503,7 +2508,7 @@ function ChatTabInner({
    */
   async function spawnClosedPane(
     entry: ClosedPaneEntry,
-    remote: RemoteSshConfig | null,
+    remote: ProfileRemoteConfig | null,
     cwd: string,
   ): Promise<PaneInfo | null> {
     const spawned = await spawnPaneResilient(

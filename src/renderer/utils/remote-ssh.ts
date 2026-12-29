@@ -1,4 +1,4 @@
-import type { RemoteSshConfig, SshHop } from "../types";
+import type { ProfileRemoteConfig, RemoteSshConfig, SshHop } from "../types";
 
 /**
  * Form-side mirror of packages/cli/src/runtime/ssh-remote.ts validation.
@@ -22,7 +22,12 @@ export interface SshHopDraft {
 }
 
 export interface RemoteSshDraft {
+  /** Connect over SSH. Never true together with `wsl`. */
   enabled: boolean;
+  /** Open panes in a WSL distro. */
+  wsl: boolean;
+  /** Empty = WSL default distro. */
+  wslDistro: string;
   target: SshHopDraft;
   /** Connection order: this computer → jumpHosts[0] → … → target. */
   jumpHosts: SshHopDraft[];
@@ -58,9 +63,12 @@ export function emptyHopDraft(): SshHopDraft {
   return hopToDraft(null);
 }
 
-export function remoteToDraft(remote: RemoteSshConfig | null | undefined): RemoteSshDraft {
+export function remoteToDraft(config: ProfileRemoteConfig | null | undefined): RemoteSshDraft {
+  const remote = config?.kind === "ssh" ? config : null;
   return {
     enabled: Boolean(remote),
+    wsl: config?.kind === "wsl",
+    wslDistro: config?.kind === "wsl" ? (config.distro ?? "") : "",
     target: hopToDraft(remote),
     jumpHosts: (remote?.jumpHosts ?? []).map((hop) => hopToDraft(hop)),
     cwd: remote?.cwd ?? "",
@@ -118,7 +126,15 @@ function draftToHop(hop: SshHopDraft): SshHop {
 }
 
 /** Draft → config for profileCreate / profileUpdate (null = local profile). Call after validation. */
-export function draftToRemote(draft: RemoteSshDraft): RemoteSshConfig | null {
+export function draftToRemote(draft: RemoteSshDraft): ProfileRemoteConfig | null {
+  if (draft.wsl) {
+    return draft.wslDistro ? { kind: "wsl", distro: draft.wslDistro } : { kind: "wsl" };
+  }
+  return draftToSsh(draft);
+}
+
+/** SSH part of the draft; null when SSH is off. */
+export function draftToSsh(draft: RemoteSshDraft): RemoteSshConfig | null {
   if (!draft.enabled) return null;
   const out: RemoteSshConfig = { kind: "ssh", ...draftToHop(draft.target) };
   if (draft.jumpHosts.length > 0) out.jumpHosts = draft.jumpHosts.map(draftToHop);

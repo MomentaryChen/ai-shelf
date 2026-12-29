@@ -80,7 +80,7 @@ function profileRoots(): WeekCwdRoot[] {
   const roots: WeekCwdRoot[] = [];
   for (const group of forest.groups) {
     for (const profile of group.profiles) {
-      if (profile.remote) continue;
+      if (profile.remote?.kind === "ssh") continue;
       if (profile.defaultCwd.trim()) roots.push({ groupId: group.id, cwd: profile.defaultCwd });
       for (const pane of profile.terminals) {
         if (pane.cwd.trim()) roots.push({ groupId: group.id, cwd: pane.cwd });

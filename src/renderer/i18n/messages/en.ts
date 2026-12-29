@@ -582,8 +582,11 @@ export const en = {
   "profile.remote.legend": "Remote (SSH)",
   "profile.tab.label": "Profile settings sections",
   "profile.tab.general": "General",
-  "profile.tab.remote": "Remote (SSH)",
-  "profile.remote.cwdReplacesLocal": "This profile connects over SSH — set the start directory under Remote (SSH).",
+  "profile.tab.remote": "Connection (WSL / SSH)",
+  "profile.wsl.enable": "Open every terminal in WSL",
+  "profile.wsl.hint": "Only this profile uses the distro below; the shell in Settings stays as it is.",
+  "profile.wsl.cwdHint": "This profile opens in WSL. A Linux path such as /home/you/project works when a distro is chosen. Folders on Windows drives are slower.",
+  "profile.remote.cwdReplacesLocal": "This profile connects over SSH — set the start directory under Connection (WSL / SSH).",
   "profile.remote.enable": "Connect every terminal over SSH",
   "profile.remote.hint": "Every terminal in this profile opens on the remote host, using this computer's ssh and ~/.ssh/config. Passwords are typed in the terminal and never saved.",
   "profile.remote.host": "Host",
@@ -983,7 +986,7 @@ export const en = {
   "terminal.newOutput": "New output",
   "terminal.ssh.exitedPrompt": "[SSH session ended — press R to reconnect, any other key to close]",
   "terminal.ssh.fail.keyfile":
-    "SSH: the private key could not be used (missing file, wrong format, permissions or passphrase). Check the key path in Profile settings → Remote (SSH).",
+    "SSH: the private key could not be used (missing file, wrong format, permissions or passphrase). Check the key path in Profile settings → Connection (WSL / SSH).",
   "terminal.ssh.fail.auth":
     "SSH: authentication failed. Check the user name, and that your key is in ssh-agent or ~/.ssh/config (or set a private key file).",
   "terminal.ssh.fail.hostkey":

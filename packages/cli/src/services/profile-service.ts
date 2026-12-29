@@ -8,7 +8,7 @@ import { AppError } from "../core/errors/app-error.js";
 import { homedir } from "node:os";
 import { isProfileAccentColor, pickNextProfileAccentColor } from "../models/profile-colors.js";
 import { DEFAULT_PROFILE_GROUP_NAME, type ProfileGroupInfo } from "./profile-group-service.js";
-import { normalizeRemoteSshConfig, type RemoteSshConfig } from "../runtime/ssh-remote.js";
+import { normalizeProfileRemote, type ProfileRemoteConfig } from "../runtime/profile-remote.js";
 
 /** @deprecated Use DEFAULT_PROFILE_GROUP_NAME */
 export const PROFILES_WORKSPACE_NAME = DEFAULT_PROFILE_GROUP_NAME;
@@ -23,7 +23,7 @@ export interface ProfileInfo {
   broadcastInput: boolean;
   accentColor: string | null;
   /** SSH remote every pane of this profile connects to; null = local. */
-  remote: RemoteSshConfig | null;
+  remote: ProfileRemoteConfig | null;
   paneCount: number;
   terminals: { tool: string; cwd: string; title?: string }[];
   savedCommands: SavedCommandSnippet[];
@@ -55,7 +55,7 @@ export interface CreateProfileInput {
   accentColor?: string | null;
   broadcastInput?: boolean;
   /** null / omitted = local profile (copies the source's remote when copying). */
-  remote?: RemoteSshConfig | null;
+  remote?: ProfileRemoteConfig | null;
   copyFromProfileId?: string;
 }
 
@@ -237,7 +237,7 @@ export class ProfileService {
       accentColor?: string | null;
       savedCommands?: SavedCommandSnippet[];
       /** null clears (local profile); undefined keeps the stored remote. */
-      remote?: RemoteSshConfig | null;
+      remote?: ProfileRemoteConfig | null;
       groupId?: string;
     },
   ): ProfileInfo {
@@ -516,9 +516,9 @@ export class ProfileService {
 }
 
 /** Validate a remote from callers; a non-null value that fails validation is rejected loudly. */
-function resolveRemoteInput(remote: RemoteSshConfig | null | undefined): RemoteSshConfig | null {
+function resolveRemoteInput(remote: ProfileRemoteConfig | null | undefined): ProfileRemoteConfig | null {
   if (remote === undefined || remote === null) return null;
-  const safe = normalizeRemoteSshConfig(remote);
-  if (!safe) throw new AppError("Invalid SSH remote configuration", "INVALID_REMOTE");
+  const safe = normalizeProfileRemote(remote);
+  if (!safe) throw new AppError("Invalid WSL / SSH configuration", "INVALID_REMOTE");
   return safe;
 }
