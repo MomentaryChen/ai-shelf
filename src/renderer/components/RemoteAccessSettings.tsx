@@ -12,11 +12,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { E2EE_INSECURE_SESSION_IDLE_MS, E2EE_SAS_DIGITS } from "../../shared/remote-e2ee.js";
 import {
   REMOTE_SESSION_IDLE_MS,
   type RemoteAccessState,
   type RemoteDeviceInfo,
   type RemotePairingOffer,
+  type RemotePairingRequestInfo,
 } from "../../shared/remote-protocol.js";
 import { useLocale } from "../i18n/LocaleProvider";
 import {
@@ -29,6 +31,8 @@ import { writeClipboardText } from "../terminal/xterm-clipboard";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 const IDLE_DAYS = Math.round(REMOTE_SESSION_IDLE_MS / 86_400_000);
+const INSECURE_IDLE_DAYS = Math.round(E2EE_INSECURE_SESSION_IDLE_MS / 86_400_000);
+const PAIRING_CODE_SHAPE = new RegExp(`^[0-9]{${E2EE_SAS_DIGITS}}$`);
 const PAIRED_NOTICE_MS = 5000;
 const COPIED_NOTICE_MS = 1500;
 
@@ -118,20 +122,29 @@ type PairingPhase =
   /** `message` is null when the request itself failed (handler missing). */
   | { kind: "error"; message: string | null };
 
+type ConfirmNote = { kind: "wrong"; attemptsLeft: number } | { kind: "failed" };
+
 function PairingDialog({
   open,
   devices,
+  request,
   onClose,
   onPaired,
 }: {
   open: boolean;
   devices: RemoteDeviceInfo[];
+  /** A device that scanned the code and waits for its six digits to be typed here. */
+  request: RemotePairingRequestInfo | null;
   onClose: () => void;
   onPaired: () => void;
 }) {
   const { t } = useLocale();
   const [phase, setPhase] = useState<PairingPhase>({ kind: "loading" });
   const [now, setNow] = useState(() => Date.now());
+  const [code, setCode] = useState("");
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmNote, setConfirmNote] = useState<ConfirmNote | null>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
 
   const devicesRef = useRef(devices);
   devicesRef.current = devices;
@@ -192,14 +205,58 @@ function PairingDialog({
 
   const msLeft = phase.kind === "offer" ? phase.offer.expiresAt - now : 0;
   const expired = phase.kind === "offer" && msLeft <= 0;
+  /** A device is waiting: the QR code gives way to the box for its code. */
+  const confirming = phase.kind === "offer" && !expired && request !== null;
+  const codeComplete = PAIRING_CODE_SHAPE.test(code);
+
+  useEffect(() => {
+    if (!confirming) return;
+    setCode("");
+    setConfirmNote(null);
+    // The box takes the focus, never a button: nothing here is one keypress away.
+    codeRef.current?.focus();
+  }, [confirming]);
+
+  const submitCode = useCallback(async () => {
+    if (!PAIRING_CODE_SHAPE.test(code) || confirmBusy) return;
+    setConfirmBusy(true);
+    const result = await callRemote(() => window.api.remoteAccessConfirmPairing(code));
+    setConfirmBusy(false);
+    if (!activeRef.current) return;
+    switch (result?.result) {
+      case "paired":
+        if (!pairedRef.current) {
+          pairedRef.current = true;
+          onPaired();
+        }
+        return;
+      case "wrong":
+        setCode("");
+        setConfirmNote({ kind: "wrong", attemptsLeft: result.attemptsLeft });
+        codeRef.current?.focus();
+        return;
+      case "rejected":
+        setPhase({ kind: "error", message: "rejected" });
+        return;
+      case "none":
+        setPhase({ kind: "error", message: "expired" });
+        return;
+      default:
+        setConfirmNote({ kind: "failed" });
+    }
+  }, [code, confirmBusy, onPaired]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-w-sm" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle className="text-[15px]">{t("settings.remote.pair.title")}</DialogTitle>
+          <DialogTitle className="text-[15px]">
+            {confirming ? t("settings.remote.pair.confirmTitle") : t("settings.remote.pair.title")}
+          </DialogTitle>
           <DialogDescription className="text-[13px] leading-relaxed">
-            {t("settings.remote.pair.description")}
+            {confirming
+              ? t("settings.remote.pair.confirmDescription")
+              : t("settings.remote.pair.description")}
           </DialogDescription>
         </DialogHeader>
 
@@ -219,7 +276,11 @@ function PairingDialog({
                       ? t("settings.remote.pair.errorNoAddress")
                       : phase.message === "qr-failed"
                         ? t("settings.remote.pair.errorQrFailed")
-                        : t("settings.remote.pair.error", { error: phase.message })}
+                        : phase.message === "rejected"
+                          ? t("settings.remote.pair.errorRejected")
+                          : phase.message === "expired"
+                            ? t("settings.remote.pair.expired")
+                            : t("settings.remote.pair.error", { error: phase.message })}
               </p>
               <Button
                 type="button"
@@ -248,7 +309,70 @@ function PairingDialog({
             </>
           )}
 
-          {phase.kind === "offer" && !expired && (
+          {confirming && request && (
+            <div className="flex w-full flex-col gap-3">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">
+                <dt className="text-chrome-text-muted">{t("settings.remote.pair.confirmDevice")}</dt>
+                <dd className="min-w-0 break-words font-medium text-chrome-text">
+                  {request.deviceName}
+                </dd>
+                <dt className="text-chrome-text-muted">
+                  {t("settings.remote.pair.confirmUserAgent")}
+                </dt>
+                <dd className="min-w-0 break-words text-chrome-text">
+                  {request.userAgent || t("settings.remote.pair.confirmUserAgentUnknown")}
+                </dd>
+              </dl>
+              {request.insecureContext && (
+                <p className="text-[12px] leading-snug text-warn">
+                  {t("settings.remote.pair.confirmInsecure")}
+                </p>
+              )}
+              <Label
+                htmlFor="remote-pairing-code"
+                className="text-[12px] font-normal text-chrome-text-muted"
+              >
+                {t("settings.remote.pair.confirmCodeLabel")}
+              </Label>
+              <Input
+                ref={codeRef}
+                id="remote-pairing-code"
+                data-no-dialog-drag
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={E2EE_SAS_DIGITS}
+                placeholder={"0".repeat(E2EE_SAS_DIGITS)}
+                value={code}
+                readOnly={confirmBusy}
+                aria-invalid={confirmNote?.kind === "wrong"}
+                onChange={(e) => {
+                  setCode(e.target.value.replace(/[^0-9]/g, "").slice(0, E2EE_SAS_DIGITS));
+                  setConfirmNote(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  // Enter does nothing until all the digits are there.
+                  e.preventDefault();
+                  if (codeComplete) void submitCode();
+                }}
+                className="border-chrome-border-subtle bg-chrome-bg text-center font-mono text-[20px] tracking-[0.4em] text-chrome-text tabular-nums"
+              />
+              {confirmNote && (
+                <p role="alert" className="text-[12px] leading-snug text-fail">
+                  {confirmNote.kind === "wrong"
+                    ? t("settings.remote.pair.confirmWrong", { count: confirmNote.attemptsLeft })
+                    : t("settings.remote.pair.confirmFailed")}
+                </p>
+              )}
+              <p className="text-[12px] text-chrome-text-muted tabular-nums">
+                {t("settings.remote.pair.expiresIn", { time: formatPairingCountdown(msLeft) })}
+              </p>
+            </div>
+          )}
+
+          {phase.kind === "offer" && !expired && !confirming && (
             <>
               {/* Always white with a quiet zone: a QR code on a dark surface does not scan. */}
               <div className="rounded-lg bg-white p-4">
@@ -269,14 +393,26 @@ function PairingDialog({
           )}
         </div>
 
-        {phase.kind === "offer" && !expired && (
+        {phase.kind === "offer" && !expired && !confirming && (
           <CopyRow text={phase.offer.url} tone="chrome" wrap />
         )}
 
         <DialogFooter>
+          {/* Closing the dialog cancels the offer, which rejects a waiting device. */}
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-            {t("settings.remote.pair.close")}
+            {confirming ? t("settings.remote.pair.reject") : t("settings.remote.pair.close")}
           </Button>
+          {confirming && (
+            <Button
+              type="button"
+              variant="chromeSolid"
+              size="sm"
+              disabled={!codeComplete || confirmBusy}
+              onClick={() => void submitCode()}
+            >
+              {t("settings.remote.pair.confirmAction")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -310,6 +446,7 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
   const [pairedNotice, setPairedNotice] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<RemoteDeviceInfo | null>(null);
   const [revokeOpen, setRevokeOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const applyResult = useCallback((result: unknown) => {
@@ -599,6 +736,11 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
                         time: formatLastSeen(device.lastSeenAt, now),
                       })}
                     </span>
+                    {device.insecureContext === true && (
+                      <span className="text-[11px] leading-snug text-warn">
+                        {t("settings.remote.insecureDevice", { days: INSECURE_IDLE_DAYS })}
+                      </span>
+                    )}
                   </div>
                   <Button
                     type="button"
@@ -620,9 +762,21 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
 
           <p className={`mt-3 ${HINT}`}>{t("settings.remote.idleNote", { days: IDLE_DAYS })}</p>
 
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mt-2 text-[12px]"
+            disabled={busy}
+            onClick={() => setResetOpen(true)}
+          >
+            {t("settings.remote.resetKey")}
+          </Button>
+
           <PairingDialog
             open={pairingOpen}
             devices={state.devices}
+            request={state.pairingRequest ?? null}
             onClose={closePairing}
             onPaired={handlePaired}
           />
@@ -641,6 +795,20 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
           setRevokeOpen(false);
           const id = revokeTarget?.id;
           if (id) void mutate(() => window.api.remoteAccessRevokeDevice(id));
+        }}
+      />
+
+      <ConfirmDialog
+        open={resetOpen}
+        title={t("settings.remote.resetKeyTitle")}
+        description={t("settings.remote.resetKeyConfirm")}
+        confirmLabel={t("settings.remote.resetKey")}
+        confirmVariant="destructive"
+        defaultFocus="cancel"
+        onCancel={() => setResetOpen(false)}
+        onConfirm={() => {
+          setResetOpen(false);
+          void mutate(() => window.api.remoteAccessResetIdentity());
         }}
       />
     </>

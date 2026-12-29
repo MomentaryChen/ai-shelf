@@ -3,42 +3,119 @@
  * sessions through an HTTP + WebSocket server in the Electron main process
  * (bound to 127.0.0.1, published by `tailscale serve`).
  *
+ * Protocol v2: everything on the WebSocket after the two handshake frames is
+ * end-to-end encrypted (src/shared/remote-e2ee.ts, docs/design/remote-e2ee.md).
+ *
  * Shared by the main process, the desktop renderer and the phone bundle, so it
  * must stay free of Electron, Node and DOM imports.
  */
+import {
+  E2EE_COMMIT_BYTES,
+  E2EE_PAIR_ID_BYTES,
+  E2EE_PAIR_NONCE_BYTES,
+  E2EE_PROTOCOL_VERSION,
+  E2EE_PUBLIC_KEY_BYTES,
+  E2EE_TAG_BYTES,
+  base64UrlDecodeExact,
+  hasPublicKeyShape,
+} from "./remote-e2ee.js";
 
-export const REMOTE_PROTOCOL_VERSION = 1;
+export const REMOTE_PROTOCOL_VERSION = E2EE_PROTOCOL_VERSION;
 
 // ── HTTP surface ────────────────────────────────────────────────────────────
 
-/** WebSocket upgrade path. Requires the session cookie. */
+/** WebSocket upgrade path. The session cookie only lets the upgrade through. */
 export const REMOTE_WS_PATH = "/ws";
-/** POST `RemotePairRequest` → `RemotePairResponse`; sets the session cookie. */
-export const REMOTE_PAIR_PATH = "/api/pair";
-/** GET → `RemoteSessionResponse` (401 when not paired). DELETE signs this device out. */
+/** POST `RemotePairStartRequest` → `RemotePairStartResponse`. */
+export const REMOTE_PAIR_START_PATH = "/api/pair/start";
+/** POST `RemotePairRevealRequest` → `RemotePairRevealResponse`. */
+export const REMOTE_PAIR_REVEAL_PATH = "/api/pair/reveal";
+/** POST `RemotePairPollRequest` → `RemotePairPollResponse`; sets the session cookie once paired. */
+export const REMOTE_PAIR_POLL_PATH = "/api/pair/poll";
+/** GET → `RemoteSessionResponse` (401 when the cookie is not known). */
 export const REMOTE_SESSION_PATH = "/api/session";
 /** HttpOnly, Secure, SameSite=Strict, Path=/. Value is the opaque session token. */
 export const REMOTE_COOKIE_NAME = "aishelf_remote";
 
-/** A pairing code is single use and dies this long after it was shown. */
+/** A pairing offer is single use and dies this long after it was shown. */
 export const REMOTE_PAIRING_TTL_MS = 2 * 60_000;
+/**
+ * A finished pairing can still be collected this long after its offer expired,
+ * so a code typed in the offer's last second does not strand the phone.
+ */
+export const REMOTE_PAIRING_RESULT_GRACE_MS = 30_000;
 /** A paired device that stays away this long has to pair again. */
 export const REMOTE_SESSION_IDLE_MS = 30 * 24 * 60 * 60_000;
+/** Longest `deviceName` a pairing request may carry, in JS string units. */
+export const REMOTE_PAIR_DEVICE_NAME_MAX_CHARS = 80;
 
-export interface RemotePairRequest {
-  /** From the QR code. It travels in the URL fragment, so no server ever logs it. */
-  code: string;
-  /** What the device list shows; the server falls back to the User-Agent. */
-  deviceName?: string;
+/**
+ * Pairing (R3 in the design). Every byte string is unpadded base64url. The QR
+ * code's fragment is `#pair=<S>&dk=<desktop key, compressed>`; neither part is
+ * ever sent to the server.
+ */
+export interface RemotePairStartRequest {
+  v: typeof REMOTE_PROTOCOL_VERSION;
+  /** 16 bytes derived from `S`. */
+  pairId: string;
+  /** `SHA-256(LP(P_pub) || LP(N_p))`, 32 bytes. */
+  commit: string;
+  /** Covered by `tag` exactly as sent; may be empty. */
+  deviceName: string;
+  /** `pairStartTag`, 32 bytes. */
+  tag: string;
 }
 
-export type RemotePairError = "invalid_code" | "rate_limited" | "disabled" | "bad_request";
+export interface RemotePairRevealRequest {
+  pairId: string;
+  /** `P_pub`, 65 bytes uncompressed. */
+  devicePub: string;
+  /** `N_p`, 32 bytes. */
+  np: string;
+}
 
-export type RemotePairResponse =
-  | { ok: true; deviceName: string }
-  | { ok: false; error: RemotePairError };
+export interface RemotePairPollRequest {
+  pairId: string;
+  /** `pairPollTag`, 32 bytes. */
+  tag: string;
+}
 
-export type RemoteSessionResponse = { ok: true; deviceName: string } | { ok: false };
+export type RemotePairError =
+  /** No live offer with this `pairId`, a tag that does not verify, or a reveal that does not open the commit. */
+  | "invalid_code"
+  | "rate_limited"
+  | "disabled"
+  | "bad_request"
+  /** `v` is not the version this desktop speaks. */
+  | "unsupported_version"
+  /** The offer is already bound to another device's commit. */
+  | "busy"
+  /** The desktop user cancelled, or typed the wrong code too often. The offer is spent. */
+  | "rejected";
+
+export interface RemotePairFailure {
+  ok: false;
+  error: RemotePairError;
+}
+
+/** `nd` is `N_d`, 32 bytes; the same request always gets the same one back. */
+export type RemotePairStartResponse = { ok: true; nd: string } | RemotePairFailure;
+
+export type RemotePairRevealResponse = { ok: true } | RemotePairFailure;
+
+export type RemotePairPollResponse =
+  /** The desktop user has not typed the code yet. Ask again in a second. */
+  | { ok: true; status: "pending" }
+  | { ok: true; status: "rejected" }
+  /** `tag2` is `pairDoneTag`. Comes with the session cookie, on every repeat too. */
+  | { ok: true; status: "paired"; deviceId: string; tag2: string }
+  | RemotePairFailure;
+
+/** Says only whether the cookie is known. The device name is in the encrypted `welcome`. */
+export interface RemoteSessionResponse {
+  ok: boolean;
+  v: number;
+}
 
 // ── Terminal list ───────────────────────────────────────────────────────────
 
@@ -87,24 +164,60 @@ export interface RemoteTerminalState extends RemoteTerminalInfo {
 
 /** Longest `input.data` accepted, in JS string units. */
 export const REMOTE_MAX_INPUT_CHARS = 64 * 1024;
-/** Largest client frame the server reads before closing the socket. */
+/**
+ * Largest frame the server reads from a client before closing the socket. It
+ * bounds a ciphertext frame (plaintext plus the 16-byte tag) and both
+ * handshake frames.
+ */
 export const REMOTE_MAX_CLIENT_FRAME_BYTES = 256 * 1024;
 export const REMOTE_MIN_COLS = 20;
 export const REMOTE_MAX_COLS = 500;
 export const REMOTE_MIN_ROWS = 5;
 export const REMOTE_MAX_ROWS = 200;
 
+/** WebSocket close codes the desktop uses. */
+export const REMOTE_CLOSE_POLICY = 1008;
+/** The server has as many sockets as it allows. */
+export const REMOTE_CLOSE_FULL = 1013;
+/** Sent after an encrypted `error` with code `revoked`, or alone before key confirmation. */
+export const REMOTE_CLOSE_REVOKED = 4001;
+/** A frame did not decrypt, or a frame after the handshake was not binary. */
+export const REMOTE_CLOSE_DECRYPT = 4002;
+/** `hs1` was malformed, named another device, or the handshake took too long. */
+export const REMOTE_CLOSE_HANDSHAKE = 4003;
+/** No `beat` answer in time. */
+export const REMOTE_CLOSE_BEAT = 4004;
+
+/**
+ * Plaintext of the encrypted frames, phone → desktop. The two cleartext
+ * handshake frames (`hs1`, `hs2`) are in remote-e2ee.ts.
+ *
+ * `ack` is how many desktop frames the phone had decrypted when it sent the
+ * message (R5). Messages that change something carry it; the desktop drops
+ * one whose `ack` is too old and answers `error` with code `stale`.
+ */
 export type RemoteClientMessage =
-  /** First frame after the socket opens. */
+  /** First encrypted frame. Decrypting it is what confirms the keys. */
   | { t: "hello"; v: number }
   /** Start receiving a session; the server answers with one `snapshot`. */
-  | { t: "attach"; sessionId: string }
-  | { t: "detach"; sessionId: string }
+  | { t: "attach"; sessionId: string; ack: number }
+  | { t: "detach"; sessionId: string; ack: number }
   /** Keystrokes for an attached session. */
-  | { t: "input"; sessionId: string; data: string }
+  | { t: "input"; sessionId: string; data: string; ack: number }
   /** Resize the PTY itself. Every viewer, the desktop included, sees the new size. */
-  | { t: "resize"; sessionId: string; cols: number; rows: number }
+  | { t: "resize"; sessionId: string; cols: number; rows: number; ack: number }
+  /** Answer to the desktop's `beat`, sent at once with the same `n`. */
+  | { t: "beat"; n: number }
+  /** Unpair this device. The desktop answers `error: revoked` and closes. */
+  | { t: "signout"; ack: number }
   | { t: "ping"; id: number };
+
+/** A client message before the connection layer stamps `ack` on it. */
+export type RemoteClientMessageDraft = RemoteClientMessage extends infer M
+  ? M extends { ack: number }
+    ? Omit<M, "ack">
+    : M
+  : never;
 
 export type RemoteErrorCode =
   | "bad_message"
@@ -113,9 +226,13 @@ export type RemoteErrorCode =
   | "not_attached"
   /** This socket already has as many sessions attached as the server allows. */
   | "too_many_sessions"
+  /** The message's `ack` named a frame sent too long ago; it was dropped. */
+  | "stale"
+  /** The device is no longer paired. The only message that tells the phone to delete its keys. */
   | "revoked";
 
 export type RemoteServerMessage =
+  /** First encrypted frame from the desktop, in answer to `hello`. */
   | { t: "welcome"; v: number; deviceName: string; terminals: RemoteTerminalState[] }
   /** The whole list again, whenever a terminal opens, closes or changes. */
   | { t: "terminals"; terminals: RemoteTerminalState[] }
@@ -147,6 +264,8 @@ export type RemoteServerMessage =
     }
   | { t: "exit"; sessionId: string; exitCode: number }
   | { t: "error"; code: RemoteErrorCode; sessionId?: string }
+  /** Liveness (R5): sent every `E2EE_BEAT_INTERVAL_MS`; answer with the same `n`. */
+  | { t: "beat"; n: number }
   | { t: "pong"; id: number };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -161,7 +280,11 @@ function isIntIn(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
 
-/** Parse and validate one client frame. Anything malformed is null. */
+function isAck(value: unknown): value is number {
+  return isIntIn(value, 0, Number.MAX_SAFE_INTEGER);
+}
+
+/** Parse and validate one decrypted client frame. Anything malformed is null. */
 export function parseRemoteClientMessage(raw: string): RemoteClientMessage | null {
   let msg: unknown;
   try {
@@ -174,17 +297,32 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
     case "hello":
       return isIntIn(msg.v, 0, 1_000_000) ? { t: "hello", v: msg.v } : null;
     case "attach":
+      if (!isSessionId(msg.sessionId) || !isAck(msg.ack)) return null;
+      return { t: "attach", sessionId: msg.sessionId, ack: msg.ack };
     case "detach":
-      return isSessionId(msg.sessionId) ? { t: msg.t, sessionId: msg.sessionId } : null;
+      if (!isSessionId(msg.sessionId) || !isAck(msg.ack)) return null;
+      return { t: "detach", sessionId: msg.sessionId, ack: msg.ack };
     case "input":
       if (!isSessionId(msg.sessionId) || typeof msg.data !== "string") return null;
       if (msg.data.length === 0 || msg.data.length > REMOTE_MAX_INPUT_CHARS) return null;
-      return { t: "input", sessionId: msg.sessionId, data: msg.data };
+      if (!isAck(msg.ack)) return null;
+      return { t: "input", sessionId: msg.sessionId, data: msg.data, ack: msg.ack };
     case "resize":
       if (!isSessionId(msg.sessionId)) return null;
       if (!isIntIn(msg.cols, REMOTE_MIN_COLS, REMOTE_MAX_COLS)) return null;
       if (!isIntIn(msg.rows, REMOTE_MIN_ROWS, REMOTE_MAX_ROWS)) return null;
-      return { t: "resize", sessionId: msg.sessionId, cols: msg.cols, rows: msg.rows };
+      if (!isAck(msg.ack)) return null;
+      return {
+        t: "resize",
+        sessionId: msg.sessionId,
+        cols: msg.cols,
+        rows: msg.rows,
+        ack: msg.ack,
+      };
+    case "beat":
+      return isIntIn(msg.n, 0, Number.MAX_SAFE_INTEGER) ? { t: "beat", n: msg.n } : null;
+    case "signout":
+      return isAck(msg.ack) ? { t: "signout", ack: msg.ack } : null;
     case "ping":
       return isIntIn(msg.id, 0, Number.MAX_SAFE_INTEGER) ? { t: "ping", id: msg.id } : null;
     default:
@@ -201,6 +339,64 @@ export function parseRemoteServerMessage(raw: string): RemoteServerMessage | nul
   } catch {
     return null;
   }
+}
+
+function isBytesField(value: unknown, length: number): value is string {
+  return base64UrlDecodeExact(value, length) !== null;
+}
+
+export type RemotePairParse<T> =
+  | { ok: true; request: T }
+  | { ok: false; error: "bad_request" | "unsupported_version" };
+
+/** Validate the JSON body of `POST /api/pair/start`. */
+export function parseRemotePairStartRequest(
+  body: unknown,
+): RemotePairParse<RemotePairStartRequest> {
+  if (!isRecord(body)) return { ok: false, error: "bad_request" };
+  // A v1 phone sends `{ code }` and no `v`: tell it to reload, not that it mistyped.
+  if (body.v !== REMOTE_PROTOCOL_VERSION) {
+    const versioned = body.v === undefined || isIntIn(body.v, 0, 1_000_000);
+    return { ok: false, error: versioned ? "unsupported_version" : "bad_request" };
+  }
+  if (
+    !isBytesField(body.pairId, E2EE_PAIR_ID_BYTES) ||
+    !isBytesField(body.commit, E2EE_COMMIT_BYTES) ||
+    !isBytesField(body.tag, E2EE_TAG_BYTES) ||
+    typeof body.deviceName !== "string" ||
+    body.deviceName.length > REMOTE_PAIR_DEVICE_NAME_MAX_CHARS
+  ) {
+    return { ok: false, error: "bad_request" };
+  }
+  return {
+    ok: true,
+    request: {
+      v: REMOTE_PROTOCOL_VERSION,
+      pairId: body.pairId,
+      commit: body.commit,
+      deviceName: body.deviceName,
+      tag: body.tag,
+    },
+  };
+}
+
+/** Validate the JSON body of `POST /api/pair/reveal`. Null when malformed. */
+export function parseRemotePairRevealRequest(body: unknown): RemotePairRevealRequest | null {
+  if (!isRecord(body)) return null;
+  if (!isBytesField(body.pairId, E2EE_PAIR_ID_BYTES)) return null;
+  if (!isBytesField(body.np, E2EE_PAIR_NONCE_BYTES)) return null;
+  if (!isBytesField(body.devicePub, E2EE_PUBLIC_KEY_BYTES)) return null;
+  // Exactly 65 bytes starting 0x04; the curve check happens where the key is used.
+  if (!hasPublicKeyShape(base64UrlDecodeExact(body.devicePub, E2EE_PUBLIC_KEY_BYTES))) return null;
+  return { pairId: body.pairId, devicePub: body.devicePub, np: body.np };
+}
+
+/** Validate the JSON body of `POST /api/pair/poll`. Null when malformed. */
+export function parseRemotePairPollRequest(body: unknown): RemotePairPollRequest | null {
+  if (!isRecord(body)) return null;
+  if (!isBytesField(body.pairId, E2EE_PAIR_ID_BYTES)) return null;
+  if (!isBytesField(body.tag, E2EE_TAG_BYTES)) return null;
+  return { pairId: body.pairId, tag: body.tag };
 }
 
 // ── Main-process seam ───────────────────────────────────────────────────────
@@ -262,10 +458,14 @@ export const REMOTE_IPC = {
   setLanEnabled: "remote-access-set-lan-enabled",
   /** invoke () → RemotePairingOffer | { error: string }; replaces any earlier offer */
   createPairing: "remote-access-create-pairing",
-  /** invoke () → void; kills the offer on screen */
+  /** invoke () → void; kills the offer on screen and rejects a device waiting on it */
   cancelPairing: "remote-access-cancel-pairing",
+  /** invoke (code: string) → RemotePairingConfirmResult; the six digits the phone shows */
+  confirmPairing: "remote-access-confirm-pairing",
   /** invoke (deviceId: string) → RemoteAccessState; closes that device's sockets */
   revokeDevice: "remote-access-revoke-device",
+  /** invoke () → RemoteAccessState; new desktop key, every device unpaired */
+  resetIdentity: "remote-access-reset-identity",
   /** main → renderer event with the new RemoteAccessState */
   stateChanged: "remote-access-state",
   /** renderer → main send (terminals: RemoteTerminalInfo[]): everything this window has open */
@@ -278,9 +478,35 @@ export interface RemoteDeviceInfo {
   userAgent: string;
   createdAt: number;
   lastSeenAt: number;
-  /** Has at least one open socket right now. */
+  /** Has at least one socket that proved it holds the device key. */
   connected: boolean;
+  /**
+   * Paired over plain HTTP: the page that runs the encryption was not
+   * authenticated, so this device is only protected against eavesdropping.
+   */
+  insecureContext: boolean;
 }
+
+/** A device that scanned the code and is waiting for the user to type its six digits. */
+export interface RemotePairingRequestInfo {
+  /** What the device calls itself. Not verified. */
+  deviceName: string;
+  /** "Chrome on Android" and the like, from the User-Agent header. Not verified; may be empty. */
+  userAgent: string;
+  /** Wrong codes left before the offer is spent. */
+  attemptsLeft: number;
+  insecureContext: boolean;
+}
+
+export type RemotePairingConfirmResult =
+  | { result: "paired" }
+  /** Not six digits; nothing was counted. */
+  | { result: "bad_input"; attemptsLeft: number }
+  | { result: "wrong"; attemptsLeft: number }
+  /** The last allowed attempt was wrong: the offer is spent. */
+  | { result: "rejected" }
+  /** No device is waiting (the offer expired or was cancelled). */
+  | { result: "none" };
 
 export interface RemoteAccessState {
   enabled: boolean;
@@ -297,11 +523,13 @@ export interface RemoteAccessState {
   lanUrls: string[];
   devices: RemoteDeviceInfo[];
   connectedCount: number;
+  /** Set while a device waits for its code to be typed. */
+  pairingRequest: RemotePairingRequestInfo | null;
   error: string | null;
 }
 
 export interface RemotePairingOffer {
-  /** `${origin}/#pair=<code>` */
+  /** `${origin}/#pair=<S>&dk=<desktop key, compressed>` */
   url: string;
   /** PNG data URL of `url` as a QR code. */
   qrDataUrl: string;

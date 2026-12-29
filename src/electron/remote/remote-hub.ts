@@ -1,10 +1,23 @@
 /**
- * Protocol and per-socket state for remote access, with no real sockets in it:
- * a connection only sees `send`, `bufferedAmount` and `close`, so the whole
- * state machine runs against fakes in tests. remote-server.ts wires it to `ws`.
+ * Protocol and per-socket state for remote access, with no real sockets and
+ * no cryptography in it: a connection sees decrypted frames coming in and
+ * `send`, `bufferedAmount`, `ackVerdict` and `close` going out, so the whole
+ * state machine runs against fakes in tests. remote-channel.ts is the
+ * encrypted channel underneath; remote-server.ts wires both to `ws`.
+ *
+ * A connection only exists once the phone's first frame has decrypted, so
+ * everything here is talking to a device that holds its key.
  */
 import { ptyBytesAfter } from "../../shared/pty-attach-replay.js";
 import {
+  E2EE_BEAT_TIMEOUT_MS,
+  monotonicNow,
+  type E2eeAckVerdict,
+} from "../../shared/remote-e2ee.js";
+import {
+  REMOTE_CLOSE_BEAT,
+  REMOTE_CLOSE_POLICY,
+  REMOTE_CLOSE_REVOKED,
   REMOTE_PROTOCOL_VERSION,
   parseRemoteClientMessage,
   type RemoteErrorCode,
@@ -14,9 +27,7 @@ import {
   type RemoteTerminalState,
 } from "../../shared/remote-protocol.js";
 
-/** WebSocket close codes the hub asks for. */
-export const REMOTE_CLOSE_POLICY = 1008;
-export const REMOTE_CLOSE_REVOKED = 4001;
+export { REMOTE_CLOSE_BEAT, REMOTE_CLOSE_POLICY, REMOTE_CLOSE_REVOKED };
 
 export interface RemoteHubLimits {
   /** Attached sessions per socket. */
@@ -29,6 +40,8 @@ export interface RemoteHubLimits {
   lowWaterBytes: number;
   /** Minimum gap between two `terminals` broadcasts. */
   terminalsCoalesceMs: number;
+  /** A socket whose newest answered `beat` was sent longer ago than this is closed. */
+  beatTimeoutMs: number;
   /**
    * Minimum gap, per socket, between two `terminals` messages that differ only
    * in previews. A terminal opening, closing or changing state is not held back.
@@ -42,15 +55,31 @@ export const DEFAULT_REMOTE_HUB_LIMITS: RemoteHubLimits = {
   highWaterBytes: 4 * 1024 * 1024,
   lowWaterBytes: 512 * 1024,
   terminalsCoalesceMs: 100,
+  beatTimeoutMs: E2EE_BEAT_TIMEOUT_MS,
   previewCoalesceMs: 1000,
 };
 
 /** The socket as the hub sees it. */
 export interface RemoteHubSocket {
+  /** Encrypts and sends, in call order. */
   send(msg: RemoteServerMessage): void;
   /** Bytes accepted by `send` that have not reached the network yet. */
   bufferedAmount(): number;
+  /**
+   * R5: judge the `ack` of a message that changes something, against the
+   * send times of the frames that went out through `send`.
+   */
+  ackVerdict(ack: number): E2eeAckVerdict;
+  /** Closes once everything handed to `send` has gone out. */
   close(code: number, reason: string): void;
+}
+
+/** What a connection tells its owner. */
+export interface RemoteHubConnectionHooks {
+  /** The phone answered a beat: it is there and holds its key. */
+  onAlive?: () => void;
+  /** The phone asked to be unpaired. The owner revokes the device, which closes this socket. */
+  onSignOut?: () => void;
 }
 
 export interface RemoteHubDevice {
@@ -84,6 +113,11 @@ export class RemoteHubConnection {
   private closed = false;
   private badFrames = 0;
   private terminalsOwed = false;
+  private beatSeq = 0;
+  /** Beats not answered yet: `n` → when it was sent. */
+  private readonly beatsOut = new Map<number, number>();
+  /** When the newest answered beat was sent; the `hello` time before any. */
+  private aliveAt = 0;
   /** `terminalsShape` and time of the list this socket was last sent. */
   private lastShape: string | null = null;
   private lastTerminalsAt = Number.NEGATIVE_INFINITY;
@@ -94,8 +128,9 @@ export class RemoteHubConnection {
     private readonly socket: RemoteHubSocket,
     private readonly bridge: RemotePtyBridge,
     private readonly limits: RemoteHubLimits,
+    private readonly now: () => number,
+    private readonly hooks: RemoteHubConnectionHooks,
     private readonly onDispose: (conn: RemoteHubConnection) => void,
-    private readonly now: () => number = Date.now,
   ) {}
 
   /** `hello` was accepted. */
@@ -118,10 +153,10 @@ export class RemoteHubConnection {
     return false;
   }
 
-  /** One text frame from the client; null stands for a frame that is not text. */
-  handleFrame(raw: string | null): void {
+  /** The plaintext of one frame from the client, already decrypted and in order. */
+  handleFrame(raw: string): void {
     if (this.closed) return;
-    const msg = raw === null ? null : parseRemoteClientMessage(raw);
+    const msg = parseRemoteClientMessage(raw);
 
     if (!this.helloDone) {
       if (!msg || msg.t !== "hello") {
@@ -133,6 +168,7 @@ export class RemoteHubConnection {
         return;
       }
       this.helloDone = true;
+      this.aliveAt = this.now();
       const terminals = this.bridge.listTerminals();
       this.socket.send({
         t: "welcome",
@@ -152,12 +188,13 @@ export class RemoteHubConnection {
 
     switch (msg.t) {
       case "attach":
-        this.attach(msg.sessionId);
+        if (this.isFresh(msg.ack, msg.sessionId)) this.attach(msg.sessionId);
         return;
       case "detach":
-        this.release(msg.sessionId);
+        if (this.isFresh(msg.ack, msg.sessionId)) this.release(msg.sessionId);
         return;
       case "input":
+        if (!this.isFresh(msg.ack, msg.sessionId)) return;
         if (!this.attached.has(msg.sessionId)) {
           this.error("not_attached", msg.sessionId);
         } else if (!this.bridge.write(msg.sessionId, msg.data)) {
@@ -165,16 +202,39 @@ export class RemoteHubConnection {
         }
         return;
       case "resize":
+        if (!this.isFresh(msg.ack, msg.sessionId)) return;
         if (!this.attached.has(msg.sessionId)) {
           this.error("not_attached", msg.sessionId);
         } else {
           this.resize(msg.sessionId, msg.cols, msg.rows);
         }
         return;
+      case "beat":
+        this.beatAnswered(msg.n);
+        return;
+      case "signout":
+        if (this.isFresh(msg.ack)) this.hooks.onSignOut?.();
+        return;
       case "ping":
         this.socket.send({ t: "pong", id: msg.id });
         return;
     }
+  }
+
+  /**
+   * Liveness (R5): close when the phone has gone quiet, otherwise send the
+   * next `beat`. The owner calls this every `E2EE_BEAT_INTERVAL_MS`.
+   */
+  beat(): void {
+    if (!this.ready) return;
+    const now = this.now();
+    if (now - this.aliveAt > this.limits.beatTimeoutMs) {
+      this.shut(REMOTE_CLOSE_BEAT, "beat timeout");
+      return;
+    }
+    this.beatSeq += 1;
+    this.beatsOut.set(this.beatSeq, now);
+    this.socket.send({ t: "beat", n: this.beatSeq });
   }
 
   /** A `data`, `exit` or `meta` event from the bridge. */
@@ -363,6 +423,37 @@ export class RemoteHubConnection {
     });
   }
 
+  /**
+   * R5: a message that changes something must have been sent by a phone that
+   * was up to date. One that was held back on the way is dropped, with an
+   * `error` so the phone can show that the keystroke did not land.
+   */
+  private isFresh(ack: number, sessionId?: string): boolean {
+    const verdict = this.socket.ackVerdict(ack);
+    if (verdict === "fresh") return true;
+    // More frames than were ever sent: not a delay, a broken or lying client.
+    if (verdict === "invalid") this.badFrame();
+    else this.error("stale", sessionId);
+    return false;
+  }
+
+  private beatAnswered(n: number): void {
+    if (n > this.beatSeq || n < 1) {
+      this.badFrame();
+      return;
+    }
+    // Already counted, or older than one that was: nothing new to learn.
+    const sentAt = this.beatsOut.get(n);
+    if (sentAt === undefined) return;
+    for (const pending of this.beatsOut.keys()) {
+      if (pending <= n) this.beatsOut.delete(pending);
+    }
+    // The send time, not the arrival time: an answer that was held back on
+    // the way must not make the phone look more recent than it is.
+    if (sentAt > this.aliveAt) this.aliveAt = sentAt;
+    this.hooks.onAlive?.();
+  }
+
   private badFrame(): void {
     this.badFrames += 1;
     if (this.badFrames >= this.limits.maxBadFrames) {
@@ -400,7 +491,8 @@ export class RemoteHub {
   constructor(
     private readonly bridge: RemotePtyBridge,
     limits: Partial<RemoteHubLimits> = {},
-    private readonly now: () => number = Date.now,
+    /** Monotonic: beats and coalescing measure elapsed time, never a date. */
+    private readonly now: () => number = monotonicNow,
   ) {
     this.limits = { ...DEFAULT_REMOTE_HUB_LIMITS, ...limits };
   }
@@ -421,19 +513,30 @@ export class RemoteHub {
     for (const conn of [...this.conns]) conn.dispose();
   }
 
-  open(device: RemoteHubDevice, socket: RemoteHubSocket): RemoteHubConnection {
+  /** Call once the socket's first frame has decrypted, then feed it that frame. */
+  open(
+    device: RemoteHubDevice,
+    socket: RemoteHubSocket,
+    hooks: RemoteHubConnectionHooks = {},
+  ): RemoteHubConnection {
     const conn = new RemoteHubConnection(
       device,
       socket,
       this.bridge,
       this.limits,
+      this.now,
+      hooks,
       (c) => {
         this.conns.delete(c);
       },
-      this.now,
     );
     this.conns.add(conn);
     return conn;
+  }
+
+  /** One round of liveness: drop the quiet sockets, ask the rest. */
+  beat(): void {
+    for (const conn of [...this.conns]) conn.beat();
   }
 
   connections(): RemoteHubConnection[] {

@@ -15,6 +15,7 @@ import type {
 import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
 import type {
   RemoteAccessState,
+  RemotePairingConfirmResult,
   RemotePairingOffer,
   RemoteTerminalInfo,
 } from "../shared/remote-protocol.js";
@@ -1424,8 +1425,13 @@ export interface ElectronAPI {
   remoteAccessSetLanEnabled: (enabled: boolean) => Promise<RemoteAccessState>;
   /** Replaces any pairing code already on screen. */
   remoteAccessCreatePairing: () => Promise<RemotePairingOffer | { error: string }>;
+  /** Also rejects a device that is waiting for its code to be typed. */
   remoteAccessCancelPairing: () => Promise<void>;
+  /** The six digits the phone shows, typed by the user. */
+  remoteAccessConfirmPairing: (code: string) => Promise<RemotePairingConfirmResult>;
   remoteAccessRevokeDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  /** New desktop key; every paired device has to pair again. */
+  remoteAccessResetIdentity: () => Promise<RemoteAccessState>;
   onRemoteAccessState: (cb: (state: RemoteAccessState) => void) => () => void;
   /** Declare every terminal this window has open, so paired devices can list them. */
   remoteTerminalsSync: (terminals: RemoteTerminalInfo[]) => void;

@@ -520,6 +520,10 @@ export class TerminalSession {
           // The server lost the attachment (it restarted its side); the gate
           // is replaced by attach(), so repeated errors cannot loop.
           this.attach();
+        } else if (message.code === "stale" && !this.gate.attached) {
+          // The desktop refused the attach as held back on the way (R5): no
+          // snapshot is coming for it, so ask again with a current `ack`.
+          this.attach();
         }
         return;
       default:

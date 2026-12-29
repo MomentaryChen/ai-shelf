@@ -3,10 +3,17 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import { base64UrlDecode, base64UrlEncode } from "../../shared/remote-e2ee.js";
+import { nodeE2eeCrypto, nodeGenerateKeyPair, nodePrivateKeyToRaw } from "./e2ee-node.js";
 import {
+  loadRemoteIdentity,
   normalizeRemoteBaseUrl,
   readRemoteAccessPrefs,
+  resetRemoteIdentity,
   writeRemoteAccessPrefs,
+  type RemoteAccessPrefs,
+  type RemoteKeyProtector,
+  type RemoteStoredIdentity,
 } from "./remote-access-store.js";
 import type { RemoteDeviceRecord } from "./remote-pairing.js";
 
@@ -28,8 +35,37 @@ const device: RemoteDeviceRecord = {
   tokenHash: "ab".repeat(32),
   createdAt: 1000,
   lastSeenAt: 2000,
+  devicePub: base64UrlEncode(nodeGenerateKeyPair().publicKey),
+  insecureContext: false,
 };
-const DEFAULTS = { enabled: false, baseUrl: null, lan: false, devices: [] };
+/** A stored desktop key, unwrapped. */
+const identity: RemoteStoredIdentity = {
+  key: base64UrlEncode(nodePrivateKeyToRaw(nodeGenerateKeyPair().privateKey)),
+  wrapped: false,
+};
+const DEFAULTS = { enabled: false, baseUrl: null, lan: false, identity: null, devices: [] };
+
+/** A keystore that XORs, so a wrapped key is recognisably not the plain one. */
+class FakeProtector implements RemoteKeyProtector {
+  on = true;
+  broken = false;
+  wraps = 0;
+  available(): boolean {
+    return this.on;
+  }
+  wrap(plain: Uint8Array): Uint8Array {
+    this.wraps += 1;
+    return Uint8Array.from([0x76, 0x31, 0x30, ...plain].map((b, i) => (i < 3 ? b : b ^ 0x5a)));
+  }
+  unwrap(wrapped: Uint8Array): Uint8Array {
+    if (this.broken) throw new Error("keystore lost its secret");
+    return wrapped.slice(3).map((b) => b ^ 0x5a);
+  }
+}
+
+function prefsWith(overrides: Partial<RemoteAccessPrefs> = {}): RemoteAccessPrefs {
+  return { enabled: true, baseUrl: null, lan: false, identity: null, devices: [], ...overrides };
+}
 
 describe("readRemoteAccessPrefs", () => {
   it("returns defaults for a missing file", () => {
@@ -53,7 +89,13 @@ describe("readRemoteAccessPrefs", () => {
     const prefs = readRemoteAccessPrefs(
       fileWith(JSON.stringify({ enabled: true, baseUrl: "ftp://x", devices: "nope" })),
     );
-    assert.deepEqual(prefs, { enabled: true, baseUrl: null, lan: false, devices: [] });
+    assert.deepEqual(prefs, {
+      enabled: true,
+      baseUrl: null,
+      lan: false,
+      identity: null,
+      devices: [],
+    });
     assert.equal(
       readRemoteAccessPrefs(fileWith('{"baseUrl":"https://PC.tail1.ts.net/"}')).baseUrl,
       "https://pc.tail1.ts.net",
@@ -76,13 +118,55 @@ describe("readRemoteAccessPrefs", () => {
       { ...device, id: "no-ua", tokenHash: "cd".repeat(32), userAgent: undefined },
       { ...device, name: "same id", tokenHash: "ef".repeat(32) },
       { ...device, id: "same-hash" },
+      { ...device, id: "no-secure-flag", tokenHash: "34".repeat(32), insecureContext: undefined },
+      { ...device, id: "odd-secure-flag", tokenHash: "34".repeat(32), insecureContext: "no" },
       { ...device, id: "dev-2", tokenHash: "12".repeat(32), extra: "ignored" },
+      { ...device, id: "dev-3", tokenHash: "56".repeat(32), insecureContext: true },
     ];
-    const prefs = readRemoteAccessPrefs(fileWith(JSON.stringify({ devices: rows })));
+    const prefs = readRemoteAccessPrefs(fileWith(JSON.stringify({ identity, devices: rows })));
     assert.deepEqual(prefs.devices, [
       device,
       { ...device, id: "dev-2", tokenHash: "12".repeat(32) },
+      { ...device, id: "dev-3", tokenHash: "56".repeat(32), insecureContext: true },
     ]);
+  });
+
+  it("drops devices that have no usable device key", () => {
+    const { devicePub: _unused, ...v1 } = device;
+    const key = base64UrlDecode(device.devicePub);
+    const rows: unknown[] = [
+      // Paired before protocol v2.
+      v1,
+      { ...device, id: "empty", devicePub: "" },
+      { ...device, id: "number", devicePub: 4 },
+      { ...device, id: "short", devicePub: base64UrlEncode(key.subarray(0, 64)) },
+      { ...device, id: "compressed", devicePub: base64UrlEncode(key.subarray(0, 33)) },
+      {
+        ...device,
+        id: "bad-prefix",
+        devicePub: base64UrlEncode(Uint8Array.from(key).fill(2, 0, 1)),
+      },
+      { ...device, id: "padded", devicePub: `${device.devicePub}=` },
+      { ...device, id: "kept", tokenHash: "78".repeat(32) },
+    ];
+    const prefs = readRemoteAccessPrefs(fileWith(JSON.stringify({ identity, devices: rows })));
+    assert.deepEqual(
+      prefs.devices.map((d) => d.id),
+      ["kept"],
+    );
+  });
+
+  it("keeps no device without a stored desktop key", () => {
+    for (const stored of [undefined, null, "key", {}, { key: "", wrapped: false }, { key: "AA" }]) {
+      const prefs = readRemoteAccessPrefs(
+        fileWith(JSON.stringify({ identity: stored, devices: [device] })),
+      );
+      assert.equal(prefs.identity, null, JSON.stringify(stored));
+      assert.deepEqual(prefs.devices, []);
+    }
+    const prefs = readRemoteAccessPrefs(fileWith(JSON.stringify({ identity, devices: [device] })));
+    assert.deepEqual(prefs.identity, identity);
+    assert.deepEqual(prefs.devices, [device]);
   });
 });
 
@@ -93,6 +177,7 @@ describe("writeRemoteAccessPrefs", () => {
       enabled: true,
       baseUrl: "https://pc.tail1.ts.net",
       lan: true,
+      identity,
       devices: [device],
     };
     writeRemoteAccessPrefs(path, prefs);
@@ -102,8 +187,8 @@ describe("writeRemoteAccessPrefs", () => {
 
   it("replaces an existing file", () => {
     const path = freshPath();
-    writeRemoteAccessPrefs(path, { enabled: true, baseUrl: null, lan: false, devices: [device] });
-    writeRemoteAccessPrefs(path, { enabled: false, baseUrl: null, lan: false, devices: [] });
+    writeRemoteAccessPrefs(path, prefsWith({ identity, devices: [device] }));
+    writeRemoteAccessPrefs(path, prefsWith({ enabled: false }));
     assert.deepEqual(readRemoteAccessPrefs(path), DEFAULTS);
     assert.deepEqual(readdirSync(join(path, "..")), ["remote-access.json"]);
   });
@@ -114,6 +199,7 @@ describe("writeRemoteAccessPrefs", () => {
       enabled: true,
       baseUrl: "https://pc.tail1.ts.net/path?q=1",
       lan: false,
+      identity: { ...identity, extra: "dropped" } as RemoteStoredIdentity,
       devices: [{ ...device, token: "secret" } as RemoteDeviceRecord],
     });
     const raw = JSON.parse(readFileSync(path, "utf8"));
@@ -121,22 +207,21 @@ describe("writeRemoteAccessPrefs", () => {
       enabled: true,
       baseUrl: "https://pc.tail1.ts.net",
       lan: false,
+      identity,
       devices: [device],
     });
   });
 
   it("keeps the old file and cleans up when the write fails", () => {
     const path = freshPath();
-    writeRemoteAccessPrefs(path, { enabled: true, baseUrl: null, lan: false, devices: [device] });
+    writeRemoteAccessPrefs(path, prefsWith({ identity, devices: [device] }));
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     assert.throws(() =>
-      writeRemoteAccessPrefs(path, {
-        enabled: true,
-        baseUrl: null,
-        lan: false,
-        devices: [{ ...device, name: cyclic as unknown as string }],
-      }),
+      writeRemoteAccessPrefs(
+        path,
+        prefsWith({ identity, devices: [{ ...device, name: cyclic as unknown as string }] }),
+      ),
     );
     assert.equal(readRemoteAccessPrefs(path).devices.length, 1);
     assert.deepEqual(readdirSync(join(path, "..")), ["remote-access.json"]);
@@ -204,5 +289,129 @@ describe("readRemoteAccessPrefs lan flag", () => {
     assert.equal(readRemoteAccessPrefs(path).lan, false);
     writeFileSync(path, JSON.stringify({ enabled: true, lan: true }));
     assert.equal(readRemoteAccessPrefs(path).lan, true);
+  });
+});
+
+describe("desktop identity key", () => {
+  it("is made on first use and comes back the same from then on", async () => {
+    const prefs = prefsWith();
+    const first = loadRemoteIdentity(prefs, null);
+    assert.equal(first.changed, true);
+    assert.equal(first.regenerated, true);
+    assert.equal(first.identity.publicKey.length, 65);
+    assert.equal(prefs.identity?.wrapped, false);
+    assert.deepEqual(
+      base64UrlDecode(prefs.identity?.key ?? ""),
+      nodePrivateKeyToRaw(first.identity.privateKey),
+    );
+
+    // Through the file, as the app does on the next start.
+    const path = freshPath();
+    writeRemoteAccessPrefs(path, prefs);
+    const reread = readRemoteAccessPrefs(path);
+    const second = loadRemoteIdentity(reread, null);
+    assert.equal(second.changed, false);
+    assert.equal(second.regenerated, false);
+    assert.deepEqual(second.identity.publicKey, first.identity.publicKey);
+
+    // And it is the same key, not just the same public half.
+    const peer = nodeGenerateKeyPair();
+    assert.deepEqual(
+      await nodeE2eeCrypto.ecdh(second.identity.privateKey, peer.publicKey),
+      await nodeE2eeCrypto.ecdh(peer.privateKey, first.identity.publicKey),
+    );
+  });
+
+  it("is wrapped by the keystore when there is one", () => {
+    const protector = new FakeProtector();
+    const prefs = prefsWith();
+    const made = loadRemoteIdentity(prefs, protector);
+    assert.equal(prefs.identity?.wrapped, true);
+    const scalar = nodePrivateKeyToRaw(made.identity.privateKey);
+    assert.notEqual(prefs.identity?.key, base64UrlEncode(scalar));
+    assert.equal(JSON.stringify(prefs).includes(base64UrlEncode(scalar)), false);
+
+    const again = loadRemoteIdentity(prefs, protector);
+    assert.equal(again.changed, false);
+    assert.deepEqual(again.identity.publicKey, made.identity.publicKey);
+  });
+
+  it("is stored as it is when the keystore is not a real one", () => {
+    const protector = new FakeProtector();
+    protector.on = false;
+    const prefs = prefsWith();
+    const made = loadRemoteIdentity(prefs, protector);
+    assert.equal(prefs.identity?.wrapped, false);
+    assert.equal(protector.wraps, 0);
+    assert.deepEqual(
+      loadRemoteIdentity(prefs, protector).identity.publicKey,
+      made.identity.publicKey,
+    );
+  });
+
+  it("starts using a keystore that appeared later, keeping the key and the devices", () => {
+    const prefs = prefsWith();
+    const made = loadRemoteIdentity(prefs, null);
+    prefs.devices = [device];
+    const upgraded = loadRemoteIdentity(prefs, new FakeProtector());
+    assert.equal(upgraded.changed, true);
+    assert.equal(upgraded.regenerated, false);
+    assert.equal(prefs.identity?.wrapped, true);
+    assert.deepEqual(upgraded.identity.publicKey, made.identity.publicKey);
+    assert.deepEqual(prefs.devices, [device]);
+  });
+
+  it("makes a new key and drops every device when unwrapping fails", () => {
+    const protector = new FakeProtector();
+    const cases: Array<(prefs: RemoteAccessPrefs) => RemoteKeyProtector | null> = [
+      // The keystore lost its secret.
+      () => Object.assign(new FakeProtector(), { broken: true }),
+      // The keystore is gone.
+      () => Object.assign(new FakeProtector(), { on: false }),
+      () => null,
+      // The blob was damaged.
+      (prefs) => {
+        if (prefs.identity) prefs.identity.key = prefs.identity.key.slice(0, 20);
+        return protector;
+      },
+      (prefs) => {
+        if (prefs.identity) prefs.identity.key = "not base64url!";
+        return protector;
+      },
+    ];
+    for (const [index, damage] of cases.entries()) {
+      const prefs = prefsWith();
+      const before = loadRemoteIdentity(prefs, protector).identity.publicKey;
+      prefs.devices = [device];
+      const loaded = loadRemoteIdentity(prefs, damage(prefs));
+      assert.equal(loaded.regenerated, true, `case ${index}`);
+      assert.equal(loaded.changed, true);
+      assert.notDeepEqual(loaded.identity.publicKey, before);
+      assert.deepEqual(prefs.devices, []);
+    }
+  });
+
+  it("replaces an unwrapped key that is not a valid one", () => {
+    for (const key of ["", "AAAA", base64UrlEncode(new Uint8Array(32)), "*".repeat(43)]) {
+      const prefs = prefsWith({ identity: { key, wrapped: false }, devices: [device] });
+      const loaded = loadRemoteIdentity(prefs, null);
+      assert.equal(loaded.regenerated, true, key);
+      assert.deepEqual(prefs.devices, []);
+      assert.notEqual(prefs.identity?.key, key);
+    }
+  });
+
+  it("reset makes a different key and drops every device", () => {
+    const protector = new FakeProtector();
+    const prefs = prefsWith();
+    const before = loadRemoteIdentity(prefs, protector).identity.publicKey;
+    prefs.devices = [device, { ...device, id: "dev-2", tokenHash: "12".repeat(32) }];
+
+    const after = resetRemoteIdentity(prefs, protector);
+    assert.notDeepEqual(after.publicKey, before);
+    assert.deepEqual(prefs.devices, []);
+    assert.equal(prefs.identity?.wrapped, true);
+    // What was stored is the new key.
+    assert.deepEqual(loadRemoteIdentity(prefs, protector).identity.publicKey, after.publicKey);
   });
 });
