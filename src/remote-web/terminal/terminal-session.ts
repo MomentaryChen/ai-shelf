@@ -143,6 +143,15 @@ export class TerminalSession {
   /** Keep the cursor row in view; off while the user is panning around. */
   private followCursor = true;
   private lineRemainder = 0;
+  /**
+   * Offset to show once xterm.js has drawn the row change it goes with. Set
+   * while a `scrollLines` is waiting for its render; applying it earlier would
+   * show the new offset over the old rows for a frame.
+   */
+  private offsetOnRender: number | null = null;
+  private settleOnRender = false;
+  /** Ends a glide left over from a flick. */
+  private stopGlide: () => void = () => {};
   /** The program asked for SGR mouse reports (DECSET 1006). */
   private sgrMouse = false;
   /** Size each terminal to this phone on opening it, until the user says otherwise. */
@@ -190,7 +199,9 @@ export class TerminalSession {
       // Falls back to the built-in Unicode 6 widths.
     }
     this.term.open(this.mount);
-    this.useGpuRenderer();
+    // Opt-in for now: measured no faster than the DOM renderer for plain text and
+    // slower the first time it meets CJK glyphs. `?gpu=1` turns it on to compare.
+    if (new URLSearchParams(window.location.search).get("gpu") === "1") this.useGpuRenderer();
 
     const onScheme = () => {
       this.term.options.theme = terminalTheme(lightScheme.matches);
@@ -211,6 +222,7 @@ export class TerminalSession {
       }),
       this.term.onWriteParsed(() => this.scheduleFollow()),
       this.term.onScroll(() => this.syncScrolledUp()),
+      this.term.onRender(() => this.applyOffsetOnRender()),
     ];
     this.cleanups.push(() => subscriptions.forEach((s) => s.dispose()));
 
@@ -221,12 +233,12 @@ export class TerminalSession {
       }),
     );
 
-    this.cleanups.push(
-      installTouchScroll(this.scroller, {
-        scrollBy: (dx, dy) => this.scrollBy(dx, dy),
-        settle: () => this.settleScroll(),
-      }),
-    );
+    const touchScroll = installTouchScroll(this.scroller, {
+      scrollBy: (dx, dy) => this.scrollBy(dx, dy),
+      settle: () => this.settleScroll(),
+    });
+    this.stopGlide = () => touchScroll.stop();
+    this.cleanups.push(() => touchScroll.dispose());
 
     const relayout = () => this.scheduleLayout();
     const observer = new ResizeObserver(relayout);
@@ -293,7 +305,10 @@ export class TerminalSession {
   }
 
   jumpToLatest(): void {
+    this.stopGlide();
     this.lineRemainder = 0;
+    this.offsetOnRender = null;
+    this.settleOnRender = false;
     this.setScrollOffset(0, false);
     this.term.scrollToBottom();
     this.followCursor = true;
@@ -543,7 +558,10 @@ export class TerminalSession {
     }
     // Typing means "show me the prompt again".
     this.followCursor = true;
+    this.stopGlide();
     this.lineRemainder = 0;
+    this.offsetOnRender = null;
+    this.settleOnRender = false;
     this.setScrollOffset(0, false);
     this.term.scrollToBottom();
     this.scheduleFollow();
@@ -575,7 +593,10 @@ export class TerminalSession {
     const rest = dy - (scroller.scrollTop - before);
     if (Math.abs(rest) < 0.5) {
       this.lineRemainder = 0;
-      this.setScrollOffset(0, false);
+      this.settleOnRender = false;
+      // A row change still waiting for its render takes the offset with it.
+      if (this.offsetOnRender !== null) this.offsetOnRender = 0;
+      else this.setScrollOffset(0, false);
       return;
     }
 
@@ -588,12 +609,15 @@ export class TerminalSession {
       // xterm.js moves by whole rows; the part of a row still owed is shown by
       // shifting the grid, so the text follows the finger instead of stepping.
       this.lineRemainder -= lines;
-      if (lines !== 0) this.term.scrollLines(lines);
+      this.settleOnRender = false;
+      const moved = this.scrollRows(lines);
       const buffer = this.term.buffer.active;
       const atTop = buffer.viewportY <= 0 && this.lineRemainder < 0;
       const atBottom = buffer.viewportY >= buffer.baseY && this.lineRemainder > 0;
       if (atTop || atBottom) this.lineRemainder = 0;
-      this.setScrollOffset(this.lineRemainder, false);
+      // A row change is drawn in the next frame; the offset has to wait for it.
+      if (moved || this.offsetOnRender !== null) this.offsetOnRender = this.lineRemainder;
+      else this.setScrollOffset(this.lineRemainder, false);
       this.syncScrolledUp();
       return;
     }
@@ -643,11 +667,39 @@ export class TerminalSession {
       });
   }
 
+  /** Scrolls the scrollback by whole rows; false when it was already at that end. */
+  private scrollRows(lines: number): boolean {
+    if (lines === 0) return false;
+    const buffer = this.term.buffer.active;
+    const before = buffer.viewportY;
+    this.term.scrollLines(lines);
+    return buffer.viewportY !== before;
+  }
+
   /** Shifts the grid by part of a row (positive = text moves up). */
   private setScrollOffset(rows: number, animate: boolean): void {
     const style = this.mount.style;
-    style.transition = animate ? "transform 120ms ease-out" : "";
-    style.transform = rows === 0 ? "" : `translate3d(0, ${-rows * this.cellHeight()}px, 0)`;
+    // Whole device pixels keep the text sharp while it is shifted.
+    const ratio = window.devicePixelRatio || 1;
+    const px = Math.round(-rows * this.cellHeight() * ratio) / ratio;
+    style.transition = animate ? "transform 120ms ease-out" : "none";
+    // Never cleared: dropping the transform would make the browser repaint the layer.
+    style.transform = `translate3d(0, ${px}px, 0)`;
+  }
+
+  private applyOffsetOnRender(): void {
+    if (this.offsetOnRender === null) return;
+    const rows = this.offsetOnRender;
+    this.offsetOnRender = null;
+    this.setScrollOffset(rows, false);
+    if (!this.settleOnRender) return;
+    this.settleOnRender = false;
+    this.lineRemainder = 0;
+    requestAnimationFrame(() => {
+      if (!this.disposed && this.offsetOnRender === null && this.lineRemainder === 0) {
+        this.setScrollOffset(0, true);
+      }
+    });
   }
 
   /** Brings the grid back onto a whole row once the finger and the glide are done. */
@@ -655,6 +707,21 @@ export class TerminalSession {
     if (this.disposed || this.lineRemainder === 0) return;
     const mouse = this.term.modes.mouseTrackingMode;
     if ((mouse !== "none" && mouse !== "x10") || this.term.buffer.active.type === "alternate") {
+      return;
+    }
+    // Settle on the nearest row, so the text never slides back most of a row.
+    const step = Math.abs(this.lineRemainder) >= 0.5 ? Math.sign(this.lineRemainder) : 0;
+    if (step !== 0 && this.scrollRows(step)) {
+      // Kept in step at once, so a drag that starts before the render is not a row off.
+      this.lineRemainder -= step;
+      this.offsetOnRender = this.lineRemainder;
+      this.settleOnRender = true;
+      this.syncScrolledUp();
+      return;
+    }
+    if (this.offsetOnRender !== null) {
+      this.offsetOnRender = this.lineRemainder;
+      this.settleOnRender = true;
       return;
     }
     this.lineRemainder = 0;

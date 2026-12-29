@@ -957,6 +957,8 @@ ol {
 }
 
 .term-mount {
+  /* Shifted by part of a row while dragging; its own layer avoids repainting it. */
+  will-change: transform;
   width: max-content;
   min-width: 100%;
 }
