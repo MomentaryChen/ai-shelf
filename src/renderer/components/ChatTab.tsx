@@ -143,6 +143,7 @@ import {
 import { shouldIgnoreShortcutForIme } from "../terminal/ime-keys";
 import { getActiveKeybindings } from "../shortcuts/active-keybindings";
 import { openShortcutCheatsheet } from "../shortcuts/open-shortcuts";
+import { registerSettingsOpener } from "../open-settings";
 import { clearTerminalSession, pasteToTerminalSession } from "../terminal/terminal-session-actions";
 import { matchShortcut, resolveKeybindings } from "../shortcuts/keybindings";
 import { shortcutKeys } from "../shortcuts/shortcut-registry";
@@ -238,7 +239,7 @@ import {
   resolveLaunchTool,
   toolIdsFromInventory,
 } from "../utils/available-tools";
-import { reorderById } from "../utils/reorder-by-id";
+import { moveBesideId } from "../utils/reorder-by-id";
 import { useLocale } from "../i18n/LocaleProvider";
 import { zoomFontSize } from "../terminal/font-zoom";
 import { effectiveMaximizedPaneId, toggleMaximizedPaneId } from "../terminal/split-tree";
@@ -358,6 +359,10 @@ function ChatTabInner({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
   /** Settings replace the terminal column; closing mounts the same panes again. */
   const [terminalSettingsOpen, setTerminalSettingsOpen] = useState(false);
+  useEffect(() => {
+    registerSettingsOpener(() => setTerminalSettingsOpen(true));
+    return () => registerSettingsOpener(null);
+  }, []);
   // Main window: the top bar lives in the app title bar. Chat / pop-out windows
   // have no slot, so they keep it as a row above the panes.
   const [titleBarSlot, setTitleBarSlot] = useState<HTMLElement | null>(() =>
@@ -2949,9 +2954,15 @@ function ChatTabInner({
           const profile = currentGroup?.profiles.find((p) => p.id === profileId);
           if (profile) void handleActivateProfile(profile);
         }}
-        onProfileReorder={(dragProfileId, dropProfileId) => {
+        onProfileReorder={(dragProfileId, dropProfileId, zone) => {
           if (!currentGroup) return;
-          const reordered = reorderById(currentGroup.profiles, dragProfileId, dropProfileId, (p) => p.id);
+          const reordered = moveBesideId(
+            currentGroup.profiles,
+            dragProfileId,
+            dropProfileId,
+            zone,
+            (p) => p.id,
+          );
           if (!reordered) return;
           const orderedIds = reordered.map((p) => p.id);
           const prevForest = sidebarForest;

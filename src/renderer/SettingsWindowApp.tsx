@@ -16,6 +16,7 @@ import {
   type SettingsCategoryId,
 } from "./components/ChatSettingsPanel";
 import { useLocale } from "./i18n/LocaleProvider";
+import { registerSettingsCategorySelector, takePendingSettingsCategory } from "./open-settings";
 
 const SETTINGS_PANEL_ID = "settings-category-panel";
 
@@ -49,6 +50,14 @@ export function SettingsWindowApp({
   const { t } = useLocale();
   const [category, setCategory] = useState<SettingsCategoryId>("appearance");
   const panelRef = useRef<HTMLElement>(null);
+
+  // Opened on a category from outside (the title bar's remote indicator).
+  useEffect(() => {
+    const asked = takePendingSettingsCategory();
+    if (asked) setCategory(asked);
+    registerSettingsCategorySelector(setCategory);
+    return () => registerSettingsCategorySelector(null);
+  }, []);
 
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });

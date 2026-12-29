@@ -29,6 +29,8 @@ export interface RemoteAccessPrefs {
   /** Null until remote access is first used. */
   identity: RemoteStoredIdentity | null;
   devices: RemoteDeviceRecord[];
+  /** Ids of paired devices the user disconnected; refused until allowed again. */
+  held: string[];
 }
 
 /**
@@ -55,7 +57,7 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 const DEV_HTTP_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 function defaults(): RemoteAccessPrefs {
-  return { enabled: false, baseUrl: null, lan: false, identity: null, devices: [] };
+  return { enabled: false, baseUrl: null, lan: false, identity: null, devices: [], held: [] };
 }
 
 /**
@@ -160,6 +162,11 @@ export function readRemoteAccessPrefs(filePath: string): RemoteAccessPrefs {
     lan: raw.lan === true,
     identity,
     devices: identity ? devices : [],
+    // An id that is not a paired device means nothing; keeping it would only grow the file.
+    held:
+      identity && Array.isArray(raw.held)
+        ? [...new Set(raw.held.filter((id): id is string => typeof id === "string" && ids.has(id)))]
+        : [],
   };
 }
 
@@ -180,6 +187,7 @@ export function writeRemoteAccessPrefs(filePath: string, prefs: RemoteAccessPref
       devicePub: d.devicePub,
       insecureContext: d.insecureContext,
     })),
+    held: [...prefs.held],
   };
   mkdirSync(dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${String(process.pid)}.tmp`;
@@ -279,5 +287,6 @@ export function resetRemoteIdentity(
   const identity = nodeGenerateKeyPair();
   prefs.identity = storeIdentity(identity, protector);
   prefs.devices = [];
+  prefs.held = [];
   return identity;
 }

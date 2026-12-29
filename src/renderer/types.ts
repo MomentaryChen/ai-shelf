@@ -1427,12 +1427,17 @@ export interface ElectronAPI {
   remoteAccessSetBaseUrl: (baseUrl: string | null) => Promise<RemoteAccessState>;
   remoteAccessSetLanEnabled: (enabled: boolean) => Promise<RemoteAccessState>;
   /** Replaces any pairing code already on screen. */
-  remoteAccessCreatePairing: () => Promise<RemotePairingOffer | { error: string }>;
+  /** `via`: one of the state's `lanUrls`, to pair over the local network instead of the HTTPS address. */
+  remoteAccessCreatePairing: (via?: string) => Promise<RemotePairingOffer | { error: string }>;
   /** Also rejects a device that is waiting for its code to be typed. */
   remoteAccessCancelPairing: () => Promise<void>;
   /** The six digits the phone shows, typed by the user. */
   remoteAccessConfirmPairing: (code: string) => Promise<RemotePairingConfirmResult>;
   remoteAccessRevokeDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  /** Ends the device's connections and refuses new ones; it stays paired. */
+  remoteAccessDisconnectDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  /** Lifts `remoteAccessDisconnectDevice`. */
+  remoteAccessAllowDevice: (deviceId: string) => Promise<RemoteAccessState>;
   /** New desktop key; every paired device has to pair again. */
   remoteAccessResetIdentity: () => Promise<RemoteAccessState>;
   onRemoteAccessState: (cb: (state: RemoteAccessState) => void) => () => void;

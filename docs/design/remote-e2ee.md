@@ -170,7 +170,7 @@ mixed-version window beyond a cached page, which already shows "reload".
   sha256, aesGcmSeal, aesGcmOpen, randomBytes). No node or DOM imports.
 - `src/electron/remote/e2ee-node.ts`: `E2eeCrypto` over `node:crypto`.
 - `src/remote-web/lib/e2ee-webcrypto.ts`, `e2ee-noble.ts`: the two phone providers;
-  `e2ee-keystore.ts`: IndexedDB.
+  `lib/keystore.ts`: IndexedDB.
 - Tests: known-answer vectors shared by all three providers; every pair of providers
   completes a handshake with each other; tamper, replay, wrong-key and truncated-frame
   cases; pairing MAC and binding cases.
@@ -333,13 +333,23 @@ typing a code, and the `pending` and `rejected` outcomes answer as for an unknow
 offer. A new offer still replaces the old one at once. The phone keeps polling for the
 offer's two minutes plus these 30 s.
 
+### R17. Disconnect from the desktop holds a device without unpairing it
+
+- "Disconnect" in the desktop UI closes the device's sockets with 1008 and sends no
+  `revoked`: the phone keeps its keys and the desktop keeps the device.
+- The phone retries on its own, so the device id is also put on a hold list (saved in
+  `remote-access.json`). While it is held, its upgrades are refused with 403;
+  `GET /api/session` still answers that the cookie is known, so the phone keeps waiting
+  instead of offering to pair again.
+- The hold ends when the user allows the device again, revokes it, or it is dropped.
+
 ## Revision 4 (normative; adds to Revision 3)
 
 A paired phone can start a new terminal. This lets a remote device start a process on
 the desktop, so the phone chooses only among what the desktop offers and never says
 what to run.
 
-### R17. The desktop offers, the phone picks
+### R18. The desktop offers, the phone picks
 
 Each app window declares to the main process the profiles it can open a terminal in
 and, for each, the launchers the app itself would offer there: the plain shell and
@@ -353,7 +363,7 @@ sends the list, encrypted, right after `welcome` and whenever it changes:
 right shelf. An id stays the same for as long as some window offers what it names and
 is forgotten, for good, once none does.
 
-### R18. `create`
+### R19. `create`
 
 `{ t: "create", reqId, profileId, launcherId, ack }`
 
@@ -372,7 +382,7 @@ is forgotten, for good, once none does.
   `{ t: "create_error", reqId, code }`. The new terminal reaches the phone through the
   existing `terminals` list; `created` may arrive before the list that contains it.
 
-### R19. Limits, per device
+### R20. Limits, per device
 
 Counted per paired device, across all its sockets, so reconnecting resets nothing:
 
@@ -385,7 +395,7 @@ Counted per paired device, across all its sockets, so reconnecting resets nothin
 The profile's own pane limit still applies (`profile_full`). The counts live with the
 running server; turning remote access off and on, or restarting the app, clears them.
 
-### R20. Only an app window acts
+### R21. Only an app window acts
 
 Panes belong to the renderer, so the main process forwards the resolved choice to the
 one window that declared the profile, and only if that window passes the "is one of

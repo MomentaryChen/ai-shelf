@@ -26,6 +26,7 @@ import { slideClassName } from "../utils/workspace-slide";
 import { AccountSidebar } from "./AccountSidebar";
 import { EmptyState } from "./EmptyState";
 import { writeProfilePaneDrag } from "../terminal/profile-pane-display";
+import { hitPaneDropZone1D } from "../terminal/pane-drop-zone";
 import { EditablePaneTitle } from "./EditablePaneTitle";
 import { ToolLogo } from "./ToolLogo";
 import { BackgroundAttentionBadge } from "./BackgroundAttentionBadge";
@@ -123,7 +124,11 @@ interface SidebarProps {
   onOpenWeekSheet?: (groupId: string) => void;
   onCreateProfile?: (groupId: string) => void;
   onProfileSelect?: (profileId: string) => void;
-  onProfileReorder?: (dragProfileId: string, dropProfileId: string) => void;
+  onProfileReorder?: (
+    dragProfileId: string,
+    dropProfileId: string,
+    zone: "above" | "below",
+  ) => void;
   onProfileMoveToGroup?: (profileId: string, targetGroupId: string) => void;
   onProfileSettings?: (profileId: string) => void;
   onProfileOpenFolder?: (profileId: string) => void;
@@ -199,7 +204,8 @@ export function Sidebar({
   const { t } = useLocale();
   const [expandedProfiles, setExpandedProfiles] = useState<Set<string>>(new Set());
   const [draggingProfileId, setDraggingProfileId] = useState<string | null>(null);
-  const [dragOverProfileId, setDragOverProfileId] = useState<string | null>(null);
+  const [dragOverProfile, setDragOverProfile] = useState<{ id: string; zone: "above" | "below" } | null>(null);
+  const profileDragTimerRef = useRef<number | undefined>(undefined);
   const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
   const [draggingTerminal, setDraggingTerminal] = useState<{ profileId: string; terminalId: string } | null>(null);
   const [dragOverTerminal, setDragOverTerminal] = useState<{ profileId: string; terminalId: string; zone: "above" | "below" } | null>(null);
@@ -212,6 +218,13 @@ export function Sidebar({
     if (!searchOpen) return;
     searchInputRef.current?.focus();
   }, [searchOpen]);
+
+  const endProfileDrag = () => {
+    window.clearTimeout(profileDragTimerRef.current);
+    setDraggingProfileId(null);
+    setDragOverProfile(null);
+    setDragOverGroupId(null);
+  };
 
   const closeSearch = () => {
     setSearchOpen(false);
@@ -318,40 +331,6 @@ export function Sidebar({
             onOpenWeekSheet={onOpenWeekSheet}
           />
         </div>
-        {draggingProfileId && onProfileMoveToGroup && !collapsed && groups.length > 1 && (
-          <div className="mt-1 space-y-1 rounded-lg border border-chrome-border-input bg-chrome-surface p-1">
-            <div className="px-2 py-1 text-[11px] text-chrome-text-muted">{t("profile.dialog.groupHint")}</div>
-            {groups
-              .filter((group) => group.id !== currentGroup?.id)
-              .map((group) => (
-                <div
-                  key={group.id}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-chrome-text-muted ${
-                    dragOverGroupId === group.id ? "bg-chrome-hover text-chrome-text ring-2 ring-chrome-ui-accent/35" : ""
-                  }`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    setDragOverGroupId(group.id);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverGroupId === group.id) setDragOverGroupId(null);
-                  }}
-                  onDrop={(e) => {
-                    if (!draggingProfileId) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onProfileMoveToGroup(draggingProfileId, group.id);
-                    setDraggingProfileId(null);
-                    setDragOverGroupId(null);
-                  }}
-                >
-                  {group.icon}
-                  <span className="truncate">{group.name}</span>
-                </div>
-              ))}
-          </div>
-        )}
       </div>
 
       <nav className="flex-1 min-h-0 space-y-1 overflow-y-auto px-2 py-1">
@@ -580,30 +559,60 @@ export function Sidebar({
                 return (
                   <div
                     key={item.id}
-                    className={`rounded-md transition-colors ${
-                      dragOverProfileId === item.id && draggingProfileId !== item.id
-                        ? "ring-1 ring-chrome-ui-accent/40"
-                        : ""
+                    className={`relative rounded-md transition-opacity ${
+                      draggingProfileId === item.id ? "opacity-50" : ""
                     }`}
                     onDragOver={(e) => {
                       if (!draggingProfileId) return;
+                      if (draggingProfileId === item.id) {
+                        setDragOverProfile(null);
+                        return;
+                      }
                       e.preventDefault();
                       e.dataTransfer.dropEffect = "move";
-                      setDragOverProfileId(item.id);
+                      const zone = hitPaneDropZone1D(
+                        e.clientY,
+                        e.currentTarget.getBoundingClientRect(),
+                      );
+                      setDragOverProfile((prev) =>
+                        prev?.id === item.id && prev.zone === zone ? prev : { id: item.id, zone },
+                      );
                     }}
-                    onDragLeave={() => {
-                      if (dragOverProfileId === item.id) setDragOverProfileId(null);
+                    onDragLeave={(e) => {
+                      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                      setDragOverProfile((prev) => (prev?.id === item.id ? null : prev));
                     }}
                     onDrop={(e) => {
                       if (!draggingProfileId || draggingProfileId === item.id) return;
                       e.preventDefault();
-                      onProfileReorder?.(draggingProfileId, item.id);
-                      setDraggingProfileId(null);
-                      setDragOverProfileId(null);
+                      onProfileReorder?.(
+                        draggingProfileId,
+                        item.id,
+                        hitPaneDropZone1D(e.clientY, e.currentTarget.getBoundingClientRect()),
+                      );
+                      endProfileDrag();
                     }}
                   >
+                    {dragOverProfile?.id === item.id && (
+                      <span
+                        aria-hidden
+                        className={`pointer-events-none absolute left-1 right-1 z-20 h-0.5 rounded-full bg-chrome-ui-accent ${
+                          dragOverProfile.zone === "above" ? "-top-0.5" : "-bottom-0.5"
+                        }`}
+                      />
+                    )}
                     <div
                       data-profile-header={item.id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = "move";
+                        // Changing layout inside dragstart makes Chromium cancel the drag.
+                        profileDragTimerRef.current = window.setTimeout(
+                          () => setDraggingProfileId(item.id),
+                          0,
+                        );
+                      }}
+                      onDragEnd={endProfileDrag}
                       className={`group/profile relative flex h-7 items-center gap-1 rounded-md pl-1.5 pr-0.5 transition-colors duration-200 ${
                         active
                           ? "text-chrome-text"
@@ -612,16 +621,7 @@ export function Sidebar({
                     >
                       <button
                         type="button"
-                        draggable
-                        onDragStart={(e) => {
-                          setDraggingProfileId(item.id);
-                          e.dataTransfer.effectAllowed = "move";
-                        }}
-                        onDragEnd={() => {
-                          setDraggingProfileId(null);
-                          setDragOverProfileId(null);
-                          setDragOverGroupId(null);
-                        }}
+                        title={`${item.name}\n${t("profile.dragHint")}`}
                         onClick={() => onProfileSelect?.(item.id)}
                         className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] leading-tight"
                       >
@@ -961,6 +961,41 @@ export function Sidebar({
           </>
         )}
       </nav>
+
+      {/* Below the list: anything inserted above it would shift the dragged row and cancel the drag. */}
+      {draggingProfileId && onProfileMoveToGroup && !collapsed && groups.length > 1 && (
+        <div className="mx-2 mb-1 max-h-40 shrink-0 space-y-1 overflow-y-auto rounded-lg border border-chrome-border-input bg-chrome-surface p-1">
+          <div className="px-2 py-1 text-[11px] text-chrome-text-muted">{t("profile.dialog.groupHint")}</div>
+          {groups
+            .filter((group) => group.id !== currentGroup?.id)
+            .map((group) => (
+              <div
+                key={group.id}
+                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-chrome-text-muted ${
+                  dragOverGroupId === group.id ? "bg-chrome-hover text-chrome-text ring-2 ring-chrome-ui-accent/35" : ""
+                }`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  setDragOverGroupId(group.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverGroupId === group.id) setDragOverGroupId(null);
+                }}
+                onDrop={(e) => {
+                  if (!draggingProfileId) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onProfileMoveToGroup(draggingProfileId, group.id);
+                  endProfileDrag();
+                }}
+              >
+                {group.icon}
+                <span className="truncate">{group.name}</span>
+              </div>
+            ))}
+        </div>
+      )}
 
       <div className="border-t border-chrome-border p-2 space-y-1">
         <button
