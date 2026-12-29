@@ -3287,6 +3287,7 @@ app.whenReady().then(async () => {
   // Before the first window: its settings and terminal list talk to these handlers.
   remoteAccess = initRemoteAccess({
     staticRoot: REMOTE_WEB_DIR,
+    isAppPage: (url) => url.startsWith(getRendererPageUrl()),
     pty: {
       meta: remotePtyMeta,
       snapshot: (sessionId) => {

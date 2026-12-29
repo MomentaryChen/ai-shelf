@@ -20,6 +20,8 @@ export interface RemoteAuthOptions {
   save: (devices: RemoteDeviceRecord[]) => void;
   now?: () => number;
   randomBytes?: (size: number) => Buffer;
+  /** Devices removed without `revoke`: idle for too long, or pushed out by newer ones. */
+  onDropped?: (deviceIds: string[]) => void;
 }
 
 export type RemoteRedeemResult =
@@ -27,7 +29,6 @@ export type RemoteRedeemResult =
   | { ok: false; error: RemotePairError };
 
 /** Wrong guesses one pairing code survives. */
-export const REMOTE_PAIR_MAX_FAILURES_PER_CODE = 5;
 /** Wrong guesses allowed in any window, however many codes were created in it. */
 export const REMOTE_PAIR_MAX_FAILURES_PER_WINDOW = 20;
 export const REMOTE_PAIR_FAILURE_WINDOW_MS = 10 * 60_000;
@@ -98,13 +99,14 @@ export class RemoteAuth {
   /** Device id → the lastSeenAt that the last `save` wrote. */
   private readonly persistedSeenAt = new Map<string, number>();
 
-  private pairing: { codeHash: Buffer; expiresAt: number; failures: number } | null = null;
-  /** Set when a code died of wrong guesses; cleared by the next code. */
-  private locked = false;
+  private readonly onDropped: ((deviceIds: string[]) => void) | undefined;
+
+  private pairing: { codeHash: Buffer; expiresAt: number } | null = null;
   private failureTimes: number[] = [];
 
   constructor(options: RemoteAuthOptions) {
     this.save = options.save;
+    this.onDropped = options.onDropped;
     this.now = options.now ?? Date.now;
     this.randomBytes = options.randomBytes ?? cryptoRandomBytes;
     this.devices = options.load().map((device) => ({ ...device }));
@@ -115,8 +117,7 @@ export class RemoteAuth {
   createPairingCode(): { code: string; expiresAt: number } {
     const code = this.randomBytes(SECRET_BYTES).toString("base64url");
     const expiresAt = this.now() + REMOTE_PAIRING_TTL_MS;
-    this.pairing = { codeHash: sha256(code), expiresAt, failures: 0 };
-    this.locked = false;
+    this.pairing = { codeHash: sha256(code), expiresAt };
     return { code, expiresAt };
   }
 
@@ -129,30 +130,27 @@ export class RemoteAuth {
     info: { deviceName?: string; userAgent: string },
   ): RemoteRedeemResult {
     const now = this.now();
-    this.failureTimes = this.failureTimes.filter((at) => now - at < REMOTE_PAIR_FAILURE_WINDOW_MS);
-    // Refused attempts are not evaluated, so they are not recorded either;
-    // otherwise a client that keeps retrying would hold the limiter shut forever.
-    if (this.locked || this.failureTimes.length >= REMOTE_PAIR_MAX_FAILURES_PER_WINDOW) {
-      return { ok: false, error: "rate_limited" };
-    }
-
     if (this.pairing && now >= this.pairing.expiresAt) this.pairing = null;
     const pairing = this.pairing;
-    if (!pairing) {
-      this.failureTimes.push(now);
-      return { ok: false, error: "invalid_code" };
-    }
 
     const plausible = typeof code === "string" && code.length > 0 && code.length <= CODE_MAX_CHARS;
     // Hashing both sides gives timingSafeEqual equal-length inputs whatever was sent.
-    const matches = timingSafeEqual(sha256(plausible ? code : ""), pairing.codeHash) && plausible;
+    const matches =
+      pairing !== null &&
+      timingSafeEqual(sha256(plausible ? code : ""), pairing.codeHash) &&
+      plausible;
     if (!matches) {
-      this.failureTimes.push(now);
-      pairing.failures += 1;
-      if (pairing.failures >= REMOTE_PAIR_MAX_FAILURES_PER_CODE) {
-        this.pairing = null;
-        this.locked = true;
+      // The code is 256 random bits, so wrong guesses cannot find it. They must
+      // not be able to burn it or block the right one either: anyone who can
+      // reach this port could then keep the owner from pairing. The count only
+      // tells a noisy client to back off.
+      this.failureTimes = this.failureTimes.filter(
+        (at) => now - at < REMOTE_PAIR_FAILURE_WINDOW_MS,
+      );
+      if (this.failureTimes.length >= REMOTE_PAIR_MAX_FAILURES_PER_WINDOW) {
+        return { ok: false, error: "rate_limited" };
       }
+      this.failureTimes.push(now);
       return { ok: false, error: "invalid_code" };
     }
 
@@ -176,14 +174,17 @@ export class RemoteAuth {
     };
     this.dropExpired(now);
     this.devices.push(device);
+    const evicted: string[] = [];
     while (this.devices.length > REMOTE_MAX_DEVICES) {
       let oldest = 0;
       for (let i = 1; i < this.devices.length; i++) {
         if (this.devices[i].lastSeenAt < this.devices[oldest].lastSeenAt) oldest = i;
       }
+      evicted.push(this.devices[oldest].id);
       this.devices.splice(oldest, 1);
     }
     this.persist();
+    if (evicted.length > 0) this.onDropped?.(evicted);
     return { ok: true, token, device: { ...device } };
   }
 
@@ -209,6 +210,21 @@ export class RemoteAuth {
     return device ? { ...device } : null;
   }
 
+  /**
+   * A device with an open socket is in use even though it sends no requests;
+   * without this it would idle out while connected.
+   */
+  touch(deviceId: string): void {
+    const device = this.devices.find((d) => d.id === deviceId);
+    if (!device) return;
+    const now = this.now();
+    device.lastSeenAt = now;
+    const persisted = this.persistedSeenAt.get(deviceId);
+    if (persisted === undefined || now - persisted >= REMOTE_LAST_SEEN_SAVE_INTERVAL_MS) {
+      this.persist();
+    }
+  }
+
   revoke(deviceId: string): boolean {
     const index = this.devices.findIndex((d) => d.id === deviceId);
     if (index === -1) return false;
@@ -223,14 +239,16 @@ export class RemoteAuth {
   }
 
   private dropExpired(now: number): boolean {
-    let dropped = false;
+    const dropped: string[] = [];
     for (let i = this.devices.length - 1; i >= 0; i--) {
       if (now - this.devices[i].lastSeenAt > REMOTE_SESSION_IDLE_MS) {
+        dropped.push(this.devices[i].id);
         this.devices.splice(i, 1);
-        dropped = true;
       }
     }
-    return dropped;
+    // Their sockets were authenticated once, at upgrade; the owner cuts them.
+    if (dropped.length > 0) this.onDropped?.(dropped);
+    return dropped.length > 0;
   }
 
   private persist(): void {

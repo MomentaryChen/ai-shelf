@@ -576,6 +576,13 @@ describe("remote server", () => {
     assert.equal(await refusal(dial({ token: "bogus" })), 401);
     assert.equal(await refusal(dial({ token, origin: "https://evil.example" })), 403);
     assert.equal(await refusal(dial({ token, origin: null })), 403);
+    // Same machine name is not enough: cookies ignore the port and the scheme.
+    assert.equal(await refusal(dial({ token, origin: `${PUBLIC_ORIGIN}:8443` })), 403);
+    assert.equal(
+      await refusal(dial({ token, origin: PUBLIC_ORIGIN.replace("https:", "http:") })),
+      403,
+    );
+    assert.equal(await refusal(dial({ token, origin: "http://localhost:5173" })), 403);
     assert.equal(await refusal(dial({ token, host: "evil.example" })), 421);
     assert.equal(await refusal(dial({ token, path: "/other" })), 404);
     assert.deepEqual(server.connectedDeviceIds(), []);

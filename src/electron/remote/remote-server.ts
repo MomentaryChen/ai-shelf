@@ -40,6 +40,8 @@ export interface RemoteServerAuth {
   /** Null for unknown, revoked or expired tokens. */
   authenticate(token: string): { id: string; name: string } | null;
   revoke(deviceId: string): boolean;
+  /** The device still has a live socket. */
+  touch?(deviceId: string): void;
 }
 
 /** Timing and caps; the defaults are what production uses, tests shrink them. */
@@ -204,8 +206,31 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     return isAllowedHostname(host) ? host : null;
   }
 
+  /**
+   * The page must come from the very origin it is calling. Hostname alone is
+   * not enough: cookies ignore the port, so any other site served from the same
+   * machine name (another `tailscale serve` port, a dev server on localhost)
+   * would otherwise ride a paired browser's session.
+   */
   function hasAllowedOrigin(req: IncomingMessage): boolean {
-    return isAllowedHostname(hostnameOfOrigin(headerValue(req.headers.origin)));
+    const origin = headerValue(req.headers.origin);
+    const hostHeader = req.headers.host;
+    if (!origin || !hostHeader || /[\s/@?#\\]/.test(hostHeader)) return false;
+    let from: URL;
+    let to: URL;
+    try {
+      from = new URL(origin);
+      // Same scheme on both sides, so a default port is dropped from both or neither.
+      to = new URL(`${from.protocol}//${hostHeader}`);
+    } catch {
+      return false;
+    }
+    const hostname = normalizeHostname(from.hostname);
+    if (!isAllowedHostname(hostname)) return false;
+    if (from.protocol !== "https:" && !(from.protocol === "http:" && LOCAL_HOSTS.has(hostname))) {
+      return false;
+    }
+    return hostname === normalizeHostname(to.hostname) && from.port === to.port;
   }
 
   function tokenOf(req: IncomingMessage): string | null {
@@ -518,6 +543,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     });
     ws.on("pong", () => {
       entry.alive = true;
+      auth.touch?.(device.id);
     });
     // An oversized frame lands here; ws closes the socket itself (1009).
     ws.on("error", () => {});

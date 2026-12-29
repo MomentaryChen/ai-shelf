@@ -2,7 +2,7 @@
  * Remote access service: owns the local server, the paired devices and the
  * settings IPC, and adapts the PTY layer in main.ts to `RemotePtyBridge`.
  */
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { join } from "node:path";
 import QRCode from "qrcode";
 import {
@@ -41,6 +41,11 @@ export interface RemoteAccessDeps {
   pty: RemotePtyAccess;
   /** Built phone bundle (dist/remote). */
   staticRoot: string;
+  /**
+   * True for the app's own pages. Sign-in popups load third-party pages with
+   * the same preload, and these handlers can open the machine to a new device.
+   */
+  isAppPage: (url: string) => boolean;
 }
 
 /** Hooks main.ts calls from its PTY broadcast functions. */
@@ -113,7 +118,15 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       savePrefs();
       queueBroadcast();
     },
+    onDropped: (deviceIds) => {
+      for (const id of deviceIds) server?.disconnectDevice(id);
+    },
   });
+
+  function fromApp(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+    const url = event.senderFrame?.url;
+    return typeof url === "string" && deps.isAppPage(url);
+  }
 
   function emit(event: RemotePtyEvent): void {
     for (const listener of listeners) listener(event);
@@ -245,12 +258,14 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     return serverQueue;
   }
 
-  ipcMain.handle(REMOTE_IPC.getState, () => {
+  ipcMain.handle(REMOTE_IPC.getState, (event) => {
+    if (!fromApp(event)) throw new Error("forbidden");
     if (prefs.enabled) void refreshTailscale();
     return state();
   });
 
-  ipcMain.handle(REMOTE_IPC.setEnabled, async (_event, enabled: unknown) => {
+  ipcMain.handle(REMOTE_IPC.setEnabled, async (event, enabled: unknown) => {
+    if (!fromApp(event)) throw new Error("forbidden");
     prefs.enabled = enabled === true;
     savePrefs();
     if (prefs.enabled) {
@@ -261,7 +276,8 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     return state();
   });
 
-  ipcMain.handle(REMOTE_IPC.setBaseUrl, (_event, baseUrl: unknown) => {
+  ipcMain.handle(REMOTE_IPC.setBaseUrl, (event, baseUrl: unknown) => {
+    if (!fromApp(event)) throw new Error("forbidden");
     prefs.baseUrl = normalizeRemoteBaseUrl(baseUrl);
     savePrefs();
     queueBroadcast();
@@ -270,7 +286,8 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
 
   ipcMain.handle(
     REMOTE_IPC.createPairing,
-    async (): Promise<RemotePairingOffer | { error: string }> => {
+    async (event): Promise<RemotePairingOffer | { error: string }> => {
+      if (!fromApp(event)) throw new Error("forbidden");
       if (!prefs.enabled || !server) return { error: "not-enabled" };
       if (!prefs.baseUrl) await refreshTailscale();
       const base = effectiveBaseUrl();
@@ -292,11 +309,13 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     },
   );
 
-  ipcMain.handle(REMOTE_IPC.cancelPairing, () => {
+  ipcMain.handle(REMOTE_IPC.cancelPairing, (event) => {
+    if (!fromApp(event)) throw new Error("forbidden");
     auth.cancelPairingCode();
   });
 
-  ipcMain.handle(REMOTE_IPC.revokeDevice, (_event, deviceId: unknown) => {
+  ipcMain.handle(REMOTE_IPC.revokeDevice, (event, deviceId: unknown) => {
+    if (!fromApp(event)) throw new Error("forbidden");
     if (typeof deviceId === "string") {
       auth.revoke(deviceId);
       server?.disconnectDevice(deviceId);
@@ -306,6 +325,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
   });
 
   ipcMain.on(REMOTE_IPC.terminalsSync, (event, payload: unknown) => {
+    if (!fromApp(event)) return;
     const originId = event.sender.id;
     if (!watchedOrigins.has(originId)) {
       watchedOrigins.add(originId);

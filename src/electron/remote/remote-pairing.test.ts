@@ -6,7 +6,6 @@ import {
   REMOTE_LAST_SEEN_SAVE_INTERVAL_MS,
   REMOTE_MAX_DEVICES,
   REMOTE_PAIR_FAILURE_WINDOW_MS,
-  REMOTE_PAIR_MAX_FAILURES_PER_CODE,
   REMOTE_PAIR_MAX_FAILURES_PER_WINDOW,
   RemoteAuth,
   deviceNameFromUserAgent,
@@ -103,50 +102,28 @@ describe("RemoteAuth pairing codes", () => {
       undefined,
       42,
     ];
-    for (const value of bad.slice(0, REMOTE_PAIR_MAX_FAILURES_PER_CODE - 1)) {
+    for (const value of bad) {
       assert.deepEqual(auth.redeemPairingCode(value as string, info), {
         ok: false,
         error: "invalid_code",
       });
     }
     assert.equal(auth.redeemPairingCode(code, info).ok, true);
-
-    const again = auth.createPairingCode();
-    for (const value of bad.slice(REMOTE_PAIR_MAX_FAILURES_PER_CODE - 1)) {
-      assert.equal(auth.redeemPairingCode(value as string, info).ok, false);
-    }
-    assert.equal(auth.redeemPairingCode(again.code, info).ok, true);
   });
 });
 
-describe("RemoteAuth rate limiting", () => {
-  it("destroys the code after five wrong guesses and stays shut until a new code", () => {
+describe("RemoteAuth wrong guesses", () => {
+  it("cannot burn a live code or block the right one", () => {
     const { auth } = harness();
     const { code } = auth.createPairingCode();
-    for (let i = 0; i < REMOTE_PAIR_MAX_FAILURES_PER_CODE; i++) {
-      assert.deepEqual(auth.redeemPairingCode(`wrong-${i}`, info), {
-        ok: false,
-        error: "invalid_code",
-      });
-    }
-    assert.deepEqual(auth.redeemPairingCode(code, info), { ok: false, error: "rate_limited" });
-    assert.deepEqual(auth.redeemPairingCode("x", info), { ok: false, error: "rate_limited" });
-    assert.equal(auth.listDevices().length, 0);
-
-    const fresh = auth.createPairingCode();
-    assert.equal(auth.redeemPairingCode(fresh.code, info).ok, true);
-  });
-
-  it("four wrong guesses leave the code usable", () => {
-    const { auth } = harness();
-    const { code } = auth.createPairingCode();
-    for (let i = 0; i < REMOTE_PAIR_MAX_FAILURES_PER_CODE - 1; i++) {
-      auth.redeemPairingCode("nope", info);
+    for (let i = 0; i < REMOTE_PAIR_MAX_FAILURES_PER_WINDOW * 3; i++) {
+      assert.equal(auth.redeemPairingCode(`wrong-${i}`, info).ok, false);
     }
     assert.equal(auth.redeemPairingCode(code, info).ok, true);
+    assert.equal(auth.listDevices().length, 1);
   });
 
-  it("a guess with no live code is invalid_code and counts towards the window", () => {
+  it("answers rate_limited once the window is full, and invalid_code again after it", () => {
     const { auth, state } = harness();
     for (let i = 0; i < REMOTE_PAIR_MAX_FAILURES_PER_WINDOW; i++) {
       assert.deepEqual(auth.redeemPairingCode("guess", info), {
@@ -154,32 +131,55 @@ describe("RemoteAuth rate limiting", () => {
         error: "invalid_code",
       });
     }
-    const { code } = auth.createPairingCode();
-    assert.deepEqual(auth.redeemPairingCode(code, info), { ok: false, error: "rate_limited" });
+    assert.deepEqual(auth.redeemPairingCode("guess", info), { ok: false, error: "rate_limited" });
 
-    // Refused attempts must not extend the lockout.
+    // Refused attempts are not recorded, so retrying does not extend the window.
     state.now += REMOTE_PAIR_FAILURE_WINDOW_MS;
-    const fresh = auth.createPairingCode();
-    assert.equal(auth.redeemPairingCode(fresh.code, info).ok, true);
+    assert.deepEqual(auth.redeemPairingCode("guess", info), { ok: false, error: "invalid_code" });
   });
 
-  it("caps failures per window across freshly created codes", () => {
-    const { auth, state } = harness();
-    let failures = 0;
-    while (failures < REMOTE_PAIR_MAX_FAILURES_PER_WINDOW) {
-      auth.createPairingCode();
-      for (let i = 0; i < REMOTE_PAIR_MAX_FAILURES_PER_CODE - 1; i++, failures++) {
-        assert.equal(auth.redeemPairingCode("guess", info).ok, false);
-      }
+  it("lets a fresh code through while the window is full", () => {
+    const { auth } = harness();
+    for (let i = 0; i <= REMOTE_PAIR_MAX_FAILURES_PER_WINDOW; i++) {
+      auth.redeemPairingCode("guess", info);
     }
     const { code } = auth.createPairingCode();
-    assert.deepEqual(auth.redeemPairingCode(code, info), { ok: false, error: "rate_limited" });
+    assert.equal(auth.redeemPairingCode(code, info).ok, true);
+  });
+});
 
-    state.now += REMOTE_PAIR_FAILURE_WINDOW_MS - 1;
-    assert.deepEqual(auth.redeemPairingCode(code, info), { ok: false, error: "rate_limited" });
-    state.now += 1;
-    const fresh = auth.createPairingCode();
-    assert.equal(auth.redeemPairingCode(fresh.code, info).ok, true);
+describe("RemoteAuth dropped devices", () => {
+  it("reports a device that idled out", () => {
+    const dropped: string[][] = [];
+    const state = { now: 1_000_000 };
+    const auth = new RemoteAuth({
+      load: () => [],
+      save: () => {},
+      now: () => state.now,
+      onDropped: (ids) => dropped.push(ids),
+    });
+    const { code } = auth.createPairingCode();
+    const paired = auth.redeemPairingCode(code, info);
+    assert.equal(paired.ok, true);
+    if (!paired.ok) return;
+
+    state.now += REMOTE_SESSION_IDLE_MS + 1;
+    assert.equal(auth.listDevices().length, 0);
+    assert.deepEqual(dropped, [[paired.device.id]]);
+  });
+
+  it("keeps a device alive while its socket is touched", () => {
+    const state = { now: 1_000_000 };
+    const auth = new RemoteAuth({ load: () => [], save: () => {}, now: () => state.now });
+    const { code } = auth.createPairingCode();
+    const paired = auth.redeemPairingCode(code, info);
+    assert.equal(paired.ok, true);
+    if (!paired.ok) return;
+
+    state.now += REMOTE_SESSION_IDLE_MS - 1;
+    auth.touch(paired.device.id);
+    state.now += REMOTE_SESSION_IDLE_MS - 1;
+    assert.equal(auth.listDevices().length, 1);
   });
 });
 
