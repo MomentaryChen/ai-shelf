@@ -15,6 +15,7 @@ const CTRL_ALT = { ctrl: true, alt: true };
 
 describe("barKeySequence", () => {
   it("sends the plain keys", () => {
+    assert.equal(barKeySequence("enter"), "\r");
     assert.equal(barKeySequence("esc"), "\x1b");
     assert.equal(barKeySequence("tab"), "\t");
     assert.equal(barKeySequence("shift-tab"), "\x1b[Z");
@@ -129,5 +130,13 @@ describe("sticky modifiers", () => {
 
   it("ignores empty input", () => {
     assert.deepEqual(applyStickyModifiers("", CTRL), { data: "", consumed: false });
+  });
+});
+
+describe("Enter on the bar", () => {
+  it("sends a carriage return, with ESC in front for Alt", () => {
+    assert.equal(barKeySequence("enter", CTRL), "\r");
+    assert.equal(barKeySequence("enter", ALT), "\x1b\r");
+    assert.equal(barKeySequence("enter", NO_MODIFIERS, { applicationCursor: true }), "\r");
   });
 });

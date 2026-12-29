@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchSession, pairDevice, type PairFailure } from "./api.js";
+import { BrandIcon, Icon, type IconName } from "./components/Icons.js";
 import { Session } from "./components/Session.js";
+import { BrandRow, EmptyShelves } from "./components/Shelf.js";
 import type { StopReason } from "./connection.js";
 import { deviceNameFromUserAgent } from "./lib/device-name.js";
 import type { Messages } from "./lib/i18n.js";
@@ -33,10 +35,20 @@ function noticeText(notice: UnpairedNotice, messages: Messages): string {
   }
 }
 
-function Notice(props: { title: string; children: ReactNode }) {
+const STEP_ICONS: readonly IconName[] = ["monitor", "sliders", "qr"];
+
+/** Pairing, unreachable and outdated share one page: brand, empty shelves, a serif title. */
+function Notice(props: {
+  messages: Messages;
+  title: string;
+  shelves?: 1 | 2;
+  children: ReactNode;
+}) {
   return (
     <div className="screen">
       <main className="notice">
+        <BrandRow messages={props.messages} />
+        <EmptyShelves label={props.messages.shelfEmpty} rows={props.shelves} />
         <h1>{props.title}</h1>
         {props.children}
       </main>
@@ -121,31 +133,42 @@ export function App({ messages, pairCode }: AppProps) {
     case "boot":
       return (
         <div className="screen">
-          <p className="splash" role="status">
-            {phase.pairing ? messages.pairing : messages.loading}
-          </p>
+          <div className="splash" role="status">
+            <BrandIcon size={56} />
+            <p>{phase.pairing ? messages.pairing : messages.loading}</p>
+          </div>
         </div>
       );
     case "unpaired":
       return (
-        <Notice title={messages.pairTitle}>
-          {phase.notice && (
-            <p className={`callout${phase.notice === "signed_out" ? "" : " callout-error"}`}>
+        <Notice messages={messages} title={messages.pairTitle}>
+          <p className="notice-lead">{messages.pairIntro}</p>
+          {phase.notice === "signed_out" ? (
+            <p className="callout" role="status">
               {noticeText(phase.notice, messages)}
             </p>
-          )}
-          <p>{messages.pairIntro}</p>
+          ) : phase.notice ? (
+            <p className="callout callout-error" role="alert">
+              <Icon name="alert" size={18} />
+              <span>{noticeText(phase.notice, messages)}</span>
+            </p>
+          ) : null}
           <ol className="steps">
-            {messages.pairSteps.map((step) => (
-              <li key={step}>{step}</li>
+            {messages.pairSteps.map((step, index) => (
+              <li key={step}>
+                <span className="step-icon">
+                  <Icon name={STEP_ICONS[index] ?? "monitor"} />
+                </span>
+                <span>{step}</span>
+              </li>
             ))}
           </ol>
         </Notice>
       );
     case "unreachable":
       return (
-        <Notice title={messages.unreachableTitle}>
-          <p>{messages.unreachableBody}</p>
+        <Notice messages={messages} title={messages.unreachableTitle} shelves={1}>
+          <p className="notice-lead">{messages.unreachableBody}</p>
           <button type="button" className="primary-button" onClick={() => void boot()}>
             {messages.retry}
           </button>
@@ -153,8 +176,8 @@ export function App({ messages, pairCode }: AppProps) {
       );
     case "outdated":
       return (
-        <Notice title={messages.outdatedTitle}>
-          <p>{messages.outdatedBody}</p>
+        <Notice messages={messages} title={messages.outdatedTitle} shelves={1}>
+          <p className="notice-lead">{messages.outdatedBody}</p>
           <button type="button" className="primary-button" onClick={() => location.reload()}>
             {messages.reload}
           </button>

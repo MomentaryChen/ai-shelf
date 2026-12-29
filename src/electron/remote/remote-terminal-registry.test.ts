@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { RemoteTerminalRegistry, sanitizeRemoteTerminals } from "./remote-terminal-registry.js";
+import { REMOTE_PREVIEW_MAX_COLS, REMOTE_PREVIEW_MAX_ROWS } from "../../shared/remote-protocol.js";
+import {
+  RemoteTerminalRegistry,
+  sanitizeRemotePreview,
+  sanitizeRemoteTerminals,
+} from "./remote-terminal-registry.js";
 
 function term(sessionId: string, label = sessionId) {
   return {
@@ -53,7 +58,114 @@ describe("sanitizeRemoteTerminals", () => {
   });
 });
 
+describe("sanitizeRemotePreview", () => {
+  it("keeps a well-formed preview as it is", () => {
+    const preview = {
+      cols: 80,
+      lines: [[["$ ls", null, null]], [], [["ok", "#00ff00", "#102030"]]],
+    };
+    assert.deepEqual(sanitizeRemotePreview(preview), preview);
+  });
+
+  it("drops anything of the wrong shape", () => {
+    const bad: unknown[] = [
+      null,
+      "preview",
+      [],
+      { lines: [] },
+      { cols: 0, lines: [] },
+      { cols: 80.5, lines: [] },
+      { cols: "80", lines: [] },
+      { cols: 80 },
+      { cols: 80, lines: "x" },
+      { cols: 80, lines: ["x"] },
+      { cols: 80, lines: [["x"]] },
+      { cols: 80, lines: [[["x", null]]] },
+      { cols: 80, lines: [[["x", null, null, null]]] },
+      { cols: 80, lines: [[[7, null, null]]] },
+    ];
+    for (const value of bad) {
+      assert.equal(sanitizeRemotePreview(value), undefined, JSON.stringify(value));
+    }
+  });
+
+  it("drops a preview with a colour that is not lower-case #rrggbb", () => {
+    for (const color of ["red", "#FFF", "#ABCDEF", "#12345", "#1234567", "url(x)", 3, undefined]) {
+      assert.equal(sanitizeRemotePreview({ cols: 80, lines: [[["x", color, null]]] }), undefined);
+      assert.equal(sanitizeRemotePreview({ cols: 80, lines: [[["x", null, color]]] }), undefined);
+    }
+  });
+
+  it("keeps the bottom rows of a preview that is too tall", () => {
+    const lines = Array.from({ length: 100 }, (_, i) => [[`r${i}`, null, null]]);
+    const out = sanitizeRemotePreview({ cols: 80, lines });
+    assert.equal(out?.lines.length, REMOTE_PREVIEW_MAX_ROWS);
+    assert.deepEqual(out?.lines.at(-1), [["r99", null, null]]);
+  });
+
+  it("clamps the column count", () => {
+    assert.equal(sanitizeRemotePreview({ cols: 5000, lines: [] })?.cols, REMOTE_PREVIEW_MAX_COLS);
+  });
+
+  it("cuts a row's text to what its columns can hold", () => {
+    const out = sanitizeRemotePreview({
+      cols: 10,
+      lines: [
+        [
+          ["a".repeat(30), null, null],
+          ["b".repeat(30), "#ff0000", null],
+          ["c", null, null],
+          ["", null, null],
+        ],
+      ],
+    });
+    assert.deepEqual(out?.lines, [
+      [
+        ["a".repeat(30), null, null],
+        ["b".repeat(10), "#ff0000", null],
+      ],
+    ]);
+  });
+
+  it("bounds the runs of a row", () => {
+    const runs = Array.from({ length: 100_000 }, () => ["x", null, null]);
+    const out = sanitizeRemotePreview({ cols: REMOTE_PREVIEW_MAX_COLS, lines: [runs] });
+    assert.equal(out?.lines[0]?.length, REMOTE_PREVIEW_MAX_COLS * 4);
+  });
+});
+
+describe("sanitizeRemoteTerminals with previews", () => {
+  it("keeps a terminal's preview", () => {
+    const preview = { cols: 80, lines: [[["hi", null, null]]] };
+    const out = sanitizeRemoteTerminals([{ ...term("a"), preview }]);
+    assert.deepEqual(out[0]?.preview, preview);
+  });
+
+  it("drops a malformed preview and keeps the terminal", () => {
+    const out = sanitizeRemoteTerminals([
+      { ...term("a"), preview: { cols: 80, lines: [[["hi", "javascript:1", null]]] } },
+      { ...term("b"), preview: null },
+    ]);
+    assert.deepEqual(
+      out.map((t) => t.sessionId),
+      ["a", "b"],
+    );
+    assert.equal("preview" in out[0]!, false);
+    assert.equal("preview" in out[1]!, false);
+  });
+});
+
 describe("RemoteTerminalRegistry", () => {
+  it("reports a preview change and keeps the preview", () => {
+    const reg = new RemoteTerminalRegistry();
+    const preview = { cols: 80, lines: [[["one", null, null] as [string, null, null]]] };
+    reg.set(1, [term("a")]);
+    assert.equal(reg.set(1, [{ ...term("a"), preview }]), true);
+    assert.equal(reg.set(1, [{ ...term("a"), preview }]), false);
+    assert.deepEqual(reg.list()[0]?.preview, preview);
+    assert.equal(reg.set(1, [term("a")]), true);
+  });
+
   it("merges windows and reports whether the list changed", () => {
     const reg = new RemoteTerminalRegistry();
     assert.equal(reg.set(1, [term("a")]), true);
