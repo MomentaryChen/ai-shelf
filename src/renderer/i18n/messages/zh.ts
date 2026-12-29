@@ -528,6 +528,7 @@ export const zh: Record<MessageKey, string> = {
   "profile.addTerminal": "新增 terminal（{tool}）",
   "profile.addTerminalPlain": "新增 terminal",
   "profile.openFolder": "開啟資料夾",
+  "profile.dragHint": "拖曳可調整順序",
   "profile.moreActions": "Profile 操作",
   "profile.settings": "Profile 設定",
   "profile.dragReorder": "拖曳到目標上方或下方",
