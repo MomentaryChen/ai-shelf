@@ -41,11 +41,13 @@ import type {
   ProfileForest,
   ProviderEntry,
   ProfileInfo,
-  RemoteSshConfig,
+  ProfileRemoteConfig,
   RunTaskRequest,
   RunTaskResult,
   TaskRunStart,
 } from "../types";
+import { installPlatform } from "../utils/install-platform";
+import { resolveProfileShell } from "../utils/profile-shell";
 import { isRemotePaneCwd } from "../utils/remote-ssh";
 import { ToolLogo } from "./ToolLogo";
 import { EmptyState } from "./EmptyState";
@@ -80,6 +82,18 @@ import {
   type BackgroundAgentPane,
 } from "../hooks/usePaneAgentAwareness";
 import {
+  buildRemoteTerminals,
+  locateRemoteTerminal,
+  remoteWorkspaceOf,
+  withRemotePreviews,
+  type RemoteTerminalProfile,
+} from "../terminal/remote-terminals";
+import {
+  buildRemoteLaunchOptions,
+  resolveRemoteCreateRequest,
+} from "../terminal/remote-launch-options";
+import { remotePreviewFeed } from "../terminal/remote-preview-feed";
+import {
   enqueuePaneNotice,
   strongestAttention,
 } from "../../shared/background-agent-attention.js";
@@ -105,6 +119,16 @@ import {
 } from "./ConversationHistoryDialog";
 import { WeekSheetDialog } from "./WeekSheetDialog";
 import type { ConversationSummary } from "../../shared/conversation-history.js";
+import type {
+  RemoteAccessState,
+  RemoteCloseTerminalReply,
+  RemoteCloseTerminalRefusal,
+  RemoteCloseTerminalRequest,
+  RemoteCreateTerminalReply,
+  RemoteCreateTerminalRefusal,
+  RemoteCreateTerminalRequest,
+  RemoteTerminalInfo,
+} from "../../shared/remote-protocol";
 import { savedCommandNameFor } from "../terminal/command-history";
 import {
   copySplitRatios,
@@ -124,6 +148,7 @@ import {
 import { shouldIgnoreShortcutForIme } from "../terminal/ime-keys";
 import { getActiveKeybindings } from "../shortcuts/active-keybindings";
 import { openShortcutCheatsheet } from "../shortcuts/open-shortcuts";
+import { registerSettingsOpener } from "../open-settings";
 import { clearTerminalSession, pasteToTerminalSession } from "../terminal/terminal-session-actions";
 import { matchShortcut, resolveKeybindings } from "../shortcuts/keybindings";
 import { shortcutKeys } from "../shortcuts/shortcut-registry";
@@ -212,13 +237,14 @@ import { agentSessionSupported } from "../../shared/agent-session-resume.js";
 import {
   PLAIN_SHELL_TOOL_ID,
   isPlainShellTool,
+  profileToolChoices,
   profileToolLabel,
   resolveEmbeddedPtyShell,
   resolveInstalledLaunchTool,
   resolveLaunchTool,
   toolIdsFromInventory,
 } from "../utils/available-tools";
-import { reorderById } from "../utils/reorder-by-id";
+import { moveBesideId } from "../utils/reorder-by-id";
 import { useLocale } from "../i18n/LocaleProvider";
 import { zoomFontSize } from "../terminal/font-zoom";
 import { effectiveMaximizedPaneId, toggleMaximizedPaneId } from "../terminal/split-tree";
@@ -338,6 +364,10 @@ function ChatTabInner({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
   /** Settings replace the terminal column; closing mounts the same panes again. */
   const [terminalSettingsOpen, setTerminalSettingsOpen] = useState(false);
+  useEffect(() => {
+    registerSettingsOpener(() => setTerminalSettingsOpen(true));
+    return () => registerSettingsOpener(null);
+  }, []);
   // Main window: the top bar lives in the app title bar. Chat / pop-out windows
   // have no slot, so they keep it as a row above the panes.
   const [titleBarSlot, setTitleBarSlot] = useState<HTMLElement | null>(() =>
@@ -447,14 +477,17 @@ function ChatTabInner({
   const spawnPane = useCallback(async (
     tool: string,
     cwd: string,
-    remote: RemoteSshConfig | null,
+    target: ProfileRemoteConfig | null,
     opts?: SpawnPaneOptions,
   ): Promise<PaneInfo | null> => {
     const extraArgs = resolveToolLaunchExtraArgs(settings.toolLaunchArgs, tool);
-    const shell = resolveEmbeddedPtyShell(
-      settings.preferredShell,
-      settings.externalTerminal,
-      tool,
+    const remote = target?.kind === "ssh" ? target : null;
+    // A WSL profile overrides the global shell; its panes are otherwise local ones.
+    const { shell, wslDistro } = resolveProfileShell(
+      target,
+      resolveEmbeddedPtyShell(settings.preferredShell, settings.externalTerminal, tool),
+      settings.wslDistro,
+      installPlatform(),
     );
     // A remote pane's cwd (`host:dir`) is meaningless locally, and vice versa.
     const localCwd = remote || isRemotePaneCwd(cwd) ? "" : cwd;
@@ -472,7 +505,7 @@ function ChatTabInner({
       ? { remote, ...initialInput }
       : shell === "wsl" || agentSession || opts?.initialInput
         ? {
-            ...(shell === "wsl" ? { wslDistro: settings.wslDistro } : {}),
+            ...(shell === "wsl" ? { wslDistro } : {}),
             ...(agentSession ? { agentSession } : {}),
             ...initialInput,
           }
@@ -515,7 +548,7 @@ function ChatTabInner({
     async (
       tool: string,
       cwd: string,
-      remote: RemoteSshConfig | null,
+      remote: ProfileRemoteConfig | null,
       opts?: SpawnPaneOptions,
     ): Promise<PaneInfo | null> => {
       // Fallbacks stay on the same target: a remote profile retries over ssh, never locally.
@@ -613,7 +646,7 @@ function ChatTabInner({
   );
 
   /** Read at call time so add / restart always target the active profile's machine. */
-  const activeRemoteRef = useRef<RemoteSshConfig | null>(null);
+  const activeRemoteRef = useRef<ProfileRemoteConfig | null>(null);
   activeRemoteRef.current = activeProfile?.remote ?? null;
 
   /** Layout drawn in this window: popped-out panes are left out. */
@@ -1178,6 +1211,10 @@ function ChatTabInner({
       unminimizePanes,
     ],
   );
+
+  /** The current `addPane`, for callers that outlive the render they started in. */
+  const addPaneRef = useRef(addPane);
+  addPaneRef.current = addPane;
 
   const respawnPaneWithCwd = useCallback(
     async (paneId: string, cwdOverride?: string): Promise<boolean> => {
@@ -2198,6 +2235,236 @@ function ChatTabInner({
     setFocusedPaneId(focusAfterPopOut(layoutRef.current, hidden, focusedPaneId, focusedPaneId));
   }, [focusedPaneId, poppedOutPaneIds, minimizedPaneIds]);
 
+  // Tell main which terminals are open here, so a paired phone can list and attach to them.
+  const lastRemoteSyncRef = useRef("");
+  /** What was last declared, without previews; the preview feed re-sends it. */
+  const remoteTerminalsRef = useRef<RemoteTerminalInfo[] | null>(null);
+  useEffect(() => {
+    // Mid-restore or mid-switch the layout is briefly empty; declaring that would
+    // tell an attached phone its terminal had closed.
+    if (restoring || profileBusy) return;
+    const profiles: RemoteTerminalProfile[] = [];
+    // The workspace (profile group) each profile sits in, for the phone's switcher.
+    const workspaces = sidebarForest?.groups ?? [];
+    if (layout) {
+      const activeKey = activeProfile ? profileKeyOf(activeProfile) : "";
+      profiles.push({
+        profileKey: activeKey,
+        profileName: activeProfile?.name ?? "",
+        ...remoteWorkspaceOf(workspaces, activeKey),
+        accentColor: activeProfile?.accentColor ?? null,
+        panes: collectPanes(layout),
+        labels: paneLabels,
+        agentStates: paneAgentStates,
+      });
+    }
+    const background = new Map<string, RemoteTerminalProfile & { panes: PaneInfo[] }>();
+    for (const entry of backgroundProfilePanes) {
+      const key = `${entry.workspaceId}:${entry.profileId}`;
+      let group = background.get(key);
+      if (!group) {
+        const profile = profileByKey(key);
+        group = {
+          profileKey: key,
+          profileName: profile?.name ?? "",
+          ...remoteWorkspaceOf(workspaces, key),
+          accentColor: profile?.accentColor ?? null,
+          panes: [],
+        };
+        background.set(key, group);
+      }
+      group.panes.push(entry.pane);
+    }
+    profiles.push(...background.values());
+    const terminals = buildRemoteTerminals(profiles, paneDisplayLabels);
+    const serialized = JSON.stringify(terminals);
+    if (serialized === lastRemoteSyncRef.current) return;
+    lastRemoteSyncRef.current = serialized;
+    remoteTerminalsRef.current = terminals;
+    window.api.remoteTerminalsSync(
+      withRemotePreviews(terminals, (sessionId) => remotePreviewFeed.get(sessionId)),
+    );
+  }, [
+    activeProfile,
+    layout,
+    paneLabels,
+    paneAgentStates,
+    backgroundProfilePanes,
+    profileByKey,
+    sidebarForest,
+    restoring,
+    profileBusy,
+  ]);
+
+  // Screen text for the phone's terminal list (it shows the last line of each): read from the xterms mounted here,
+  // only while a paired device is connected, and sent outside React so typing in
+  // a terminal never re-runs the effect above.
+  useEffect(() => {
+    const offFeed = remotePreviewFeed.subscribe(() => {
+      const terminals = remoteTerminalsRef.current;
+      if (!terminals) return;
+      window.api.remoteTerminalsSync(
+        withRemotePreviews(terminals, (sessionId) => remotePreviewFeed.get(sessionId)),
+      );
+    });
+    let pushed = false;
+    const apply = (state: RemoteAccessState) => {
+      remotePreviewFeed.setEnabled(state.enabled && state.connectedCount > 0);
+    };
+    const offState = window.api.onRemoteAccessState((state) => {
+      pushed = true;
+      apply(state);
+    });
+    void window.api
+      .remoteAccessGetState()
+      .then((state) => {
+        if (!pushed) apply(state);
+      })
+      .catch(() => {});
+    return () => {
+      // Off first, so the feed's last word (no previews) still reaches main.
+      offState();
+      pushed = true;
+      remotePreviewFeed.setEnabled(false);
+      offFeed();
+    };
+  }, []);
+
+  // What a paired phone may start from here: every sidebar profile, each with the
+  // plain shell and the installed CLIs. Main hands the phone ids of its own for
+  // these and sends back only this window's own profile key and tool id.
+  const remoteLaunchTools = useMemo(
+    () =>
+      profileToolChoices(availableTools).map((tool) => ({ tool, label: profileToolLabel(tool) })),
+    [availableTools],
+  );
+  const lastRemoteLaunchSyncRef = useRef("");
+  useEffect(() => {
+    if (!sidebarForest) return;
+    const options = buildRemoteLaunchOptions(sidebarForest.groups, remoteLaunchTools, (p) =>
+      resolveInstalledLaunchTool(p.defaultTool, data),
+    );
+    const serialized = JSON.stringify(options);
+    if (serialized === lastRemoteLaunchSyncRef.current) return;
+    lastRemoteLaunchSyncRef.current = serialized;
+    window.api.remoteLaunchOptionsSync(options);
+  }, [sidebarForest, remoteLaunchTools, data]);
+
+  /**
+   * A paired phone chose a profile and a tool from the list above. Same path as
+   * the sidebar's "new terminal": show the profile, then add a pane to it.
+   */
+  const remoteCreateInFlightRef = useRef(false);
+  async function remoteCreateTerminal(
+    request: RemoteCreateTerminalRequest,
+  ): Promise<RemoteCreateTerminalReply> {
+    const { requestId } = request;
+    const refuse = (reason: RemoteCreateTerminalRefusal): RemoteCreateTerminalReply => ({
+      requestId,
+      ok: false,
+      reason,
+    });
+    if (remoteCreateInFlightRef.current || addingTerminal || profileBusy || isRestoring()) {
+      return refuse("busy");
+    }
+    // Looked up again here: only a profile and a tool this window offers now.
+    const hit = resolveRemoteCreateRequest(request, allProfiles, remoteLaunchTools);
+    if (!hit) return refuse("unknown");
+    const { profile, tool } = hit;
+    remoteCreateInFlightRef.current = true;
+    setAddingTerminal(true);
+    try {
+      const key = profileKeyOf(profile);
+      if (activeProfileKeyRef.current !== key) {
+        await handleActivateProfileRef.current(profile);
+        // `addPane` closes over the profile on screen: wait for the render that has this one.
+        const deadline = performance.now() + 5000;
+        do {
+          if (performance.now() > deadline) return refuse("failed");
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        } while (activeProfileKeyRef.current !== key || isRestoring());
+      }
+      if (getProfilePanes(profile.id).length >= maxPanes) return refuse("full");
+      // Switching profiles can take a while: do not start a terminal nobody is waiting for.
+      if (!(await window.api.remoteCreateTerminalConfirm(requestId))) return refuse("failed");
+      const created = await addPaneRef.current(tool, profile.defaultCwd?.trim() || undefined);
+      return created ? { requestId, ok: true, sessionId: created.sessionId } : refuse("failed");
+    } catch {
+      return refuse("failed");
+    } finally {
+      remoteCreateInFlightRef.current = false;
+      setAddingTerminal(false);
+    }
+  }
+  const remoteCreateTerminalRef = useRef(remoteCreateTerminal);
+  remoteCreateTerminalRef.current = remoteCreateTerminal;
+  useEffect(
+    () =>
+      window.api.onRemoteCreateTerminal((request) => {
+        void remoteCreateTerminalRef
+          .current(request)
+          .then((reply) => window.api.remoteCreateTerminalResult(reply));
+      }),
+    [],
+  );
+
+  /**
+   * A paired phone asked to close one of the terminals declared above. Same
+   * path as the pane's own close control once its "still busy?" question has
+   * been answered (the phone asks that itself): the pane is remembered for
+   * "reopen closed pane", then closed. Works for the profile on screen and for
+   * stashed ones, without switching profile.
+   */
+  const backgroundProfilePanesRef = useRef(backgroundProfilePanes);
+  backgroundProfilePanesRef.current = backgroundProfilePanes;
+  async function remoteCloseTerminal(
+    request: RemoteCloseTerminalRequest,
+  ): Promise<RemoteCloseTerminalReply> {
+    const { requestId } = request;
+    const refuse = (reason: RemoteCloseTerminalRefusal): RemoteCloseTerminalReply => ({
+      requestId,
+      ok: false,
+      reason,
+    });
+    if (profileBusy || isRestoring()) return refuse("busy");
+    const locate = () =>
+      locateRemoteTerminal(
+        typeof request.sessionId === "string" ? request.sessionId : "",
+        layoutRef.current ? collectPanes(layoutRef.current) : [],
+        backgroundProfilePanesRef.current,
+      );
+    if (!locate()) return refuse("unknown");
+    try {
+      // Not after the phone was told it failed, and not for a connection that is gone.
+      if (!(await window.api.remoteCloseTerminalConfirm(requestId))) return refuse("failed");
+      // Looked up again: the await let the layout move on.
+      const hit = locate();
+      if (!hit) return refuse("unknown");
+      if (isRestoring()) return refuse("busy");
+      if (hit.where === "active") {
+        closePaneAndRemember(hit.pane.id);
+      } else {
+        const entry = closedPaneEntry(hit.pane, getProfileLayoutByKey(hit.profileKey), null);
+        setClosedPanes((prev) => pushClosedPane(prev, hit.profileKey, entry));
+        closeProfilePane(hit.profileKey, hit.pane.id);
+      }
+      return { requestId, ok: true };
+    } catch {
+      return refuse("failed");
+    }
+  }
+  const remoteCloseTerminalRef = useRef(remoteCloseTerminal);
+  remoteCloseTerminalRef.current = remoteCloseTerminal;
+  useEffect(
+    () =>
+      window.api.onRemoteCloseTerminal((request) => {
+        void remoteCloseTerminalRef
+          .current(request)
+          .then((reply) => window.api.remoteCloseTerminalResult(reply));
+      }),
+    [],
+  );
+
   // Declare every view to main, which opens / updates / closes the windows to match.
   const lastViewSyncRef = useRef("");
   useEffect(() => {
@@ -2407,7 +2674,7 @@ function ChatTabInner({
    */
   async function spawnClosedPane(
     entry: ClosedPaneEntry,
-    remote: RemoteSshConfig | null,
+    remote: ProfileRemoteConfig | null,
     cwd: string,
   ): Promise<PaneInfo | null> {
     const spawned = await spawnPaneResilient(
@@ -2757,9 +3024,15 @@ function ChatTabInner({
           const profile = currentGroup?.profiles.find((p) => p.id === profileId);
           if (profile) void handleActivateProfile(profile);
         }}
-        onProfileReorder={(dragProfileId, dropProfileId) => {
+        onProfileReorder={(dragProfileId, dropProfileId, zone) => {
           if (!currentGroup) return;
-          const reordered = reorderById(currentGroup.profiles, dragProfileId, dropProfileId, (p) => p.id);
+          const reordered = moveBesideId(
+            currentGroup.profiles,
+            dragProfileId,
+            dropProfileId,
+            zone,
+            (p) => p.id,
+          );
           if (!reordered) return;
           const orderedIds = reordered.map((p) => p.id);
           const prevForest = sidebarForest;

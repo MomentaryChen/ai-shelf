@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import type { ProfileForest, ProfileInfo, RemoteSshConfig, TaskRunStart } from "../types";
+import type { ProfileForest, ProfileInfo, ProfileRemoteConfig, TaskRunStart } from "../types";
 import {
   collectPanes,
   findPane,
@@ -98,14 +98,14 @@ function applyLayout(
 type SpawnPaneFn = (
   tool: string,
   cwd: string,
-  remote: RemoteSshConfig | null,
+  remote: ProfileRemoteConfig | null,
   opts?: SpawnPaneOptions,
 ) => Promise<PaneInfo | null>;
 
 async function reconcileLayoutPtys(
   node: LayoutNode,
   spawnPane: SpawnPaneFn,
-  remote: RemoteSshConfig | null,
+  remote: ProfileRemoteConfig | null,
 ): Promise<LayoutNode> {
   let next = node;
   for (const pane of collectPanes(node)) {

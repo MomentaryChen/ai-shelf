@@ -1,14 +1,11 @@
 import { test, expect } from "@playwright/test";
 import type { ElectronApplication, Page } from "@playwright/test";
-import { join, dirname } from "path";
-import { mkdirSync, copyFileSync } from "fs";
-import { fileURLToPath } from "url";
+import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { prepareDocsSession } from "./helpers/docs-demo-workspace.js";
 import { launchDocsElectron } from "./helpers/launch-docs-electron.js";
 import { waitForTerminalPane } from "./helpers/docs-locale.js";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const OUT = "/opt/cursor/artifacts";
 
 test.setTimeout(300_000);
 
@@ -19,7 +16,11 @@ async function waitForAppReady(page: Page) {
   await expect(inventoryTab).toBeEnabled({ timeout: 120_000 });
 }
 
-const PROFILE_CWDS = ["/tmp/optim-cloud-backend", "/tmp/optim-feature", "/tmp/openapi-docs"];
+const PROFILE_SPECS = [
+  { name: "Optim Cloud Backend", accent: "#7ec8e8", dir: "optim-cloud-backend" },
+  { name: "Optim Feature", accent: "#9dd89d", dir: "optim-feature" },
+  { name: "Open API Document", accent: "#a8b4f0", dir: "openapi-docs" },
+].map(({ dir, ...spec }) => ({ ...spec, cwd: join(tmpdir(), "ai-shelf-e2e", dir) }));
 
 async function isToolInstalled(page: Page, tool: string): Promise<boolean> {
   return page.evaluate(async (id) => {
@@ -29,20 +30,14 @@ async function isToolInstalled(page: Page, tool: string): Promise<boolean> {
 }
 
 async function seedCompactProfiles(page: Page) {
-  for (const cwd of PROFILE_CWDS) mkdirSync(cwd, { recursive: true });
-  const result = await page.evaluate(async () => {
+  for (const { cwd } of PROFILE_SPECS) mkdirSync(cwd, { recursive: true });
+  const result = await page.evaluate(async (specs) => {
     const forest = await window.api.profileGroupGetForest();
     if (!forest.success || !forest.forest) {
       return { ok: false as const, error: forest.error ?? "no forest" };
     }
     const group = forest.forest.groups[0];
     if (!group) return { ok: false as const, error: "no group" };
-
-    const specs = [
-      { name: "Optim Cloud Backend", accent: "#7ec8e8", cwd: "/tmp/optim-cloud-backend" },
-      { name: "Optim Feature", accent: "#9dd89d", cwd: "/tmp/optim-feature" },
-      { name: "Open API Document", accent: "#a8b4f0", cwd: "/tmp/openapi-docs" },
-    ] as const;
 
     const created: string[] = [];
     for (const spec of specs) {
@@ -59,12 +54,11 @@ async function seedCompactProfiles(page: Page) {
     }
     window.dispatchEvent(new Event("ai-shelf-profiles-changed"));
     return { ok: true as const, created };
-  });
+  }, PROFILE_SPECS);
   expect(result.ok, JSON.stringify(result)).toBeTruthy();
 }
 
 test("sidebar compact profile list visuals", async () => {
-  mkdirSync(OUT, { recursive: true });
   let app: ElectronApplication | undefined;
   let page: Page | undefined;
 
@@ -102,11 +96,11 @@ test("sidebar compact profile list visuals", async () => {
 
     // Live terminal row should appear under the expanded profile with cwd subtitle.
     await expect(page.locator(".group\\/term").first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText("/tmp/optim-cloud-backend").first()).toBeVisible({
+    await expect(page.getByText(/[\\/]optim-cloud-backend$/).first()).toBeVisible({
       timeout: 30_000,
     });
 
-    const shotPath = join(OUT, "sidebar-compact-list.png");
+    const shotPath = test.info().outputPath("sidebar-compact-list.png");
     await page.screenshot({ path: shotPath, animations: "disabled" });
 
     await backendRow.hover();
@@ -114,12 +108,8 @@ test("sidebar compact profile list visuals", async () => {
     const menuAdd = page.getByRole("menuitem", { name: /Add terminal|新增 terminal/i }).first();
     await expect(menuAdd).toBeVisible({ timeout: 10_000 });
     if (!claudeInstalled) await expect(menuAdd).not.toContainText(/Claude/i);
-    const menuShot = join(OUT, "sidebar-compact-menu.png");
+    const menuShot = test.info().outputPath("sidebar-compact-menu.png");
     await page.screenshot({ path: menuShot, animations: "disabled" });
-
-    // Keep a second copy for PR embedding convenience.
-    copyFileSync(shotPath, join(OUT, "sidebar-profile-compact.png"));
-    copyFileSync(menuShot, join(OUT, "sidebar-profile-compact-menu.png"));
 
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /^\+ (Pane|窗格)$/ }).click();

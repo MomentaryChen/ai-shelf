@@ -13,6 +13,8 @@ import {
   registerCommandHistorySource,
 } from "../terminal/command-history";
 import { registerOutputJump } from "../terminal/output-search-jump";
+import { buildTerminalPreview, previewPalette } from "../terminal/remote-preview";
+import { remotePreviewFeed } from "../terminal/remote-preview-feed";
 import {
   attachTerminalSearch,
   buildSearchSnapshot,
@@ -864,6 +866,23 @@ function EmbeddedTerminalInner({
     const offScrollbackWrite = term.onWriteParsed(syncScrollbackFlag);
     const offScrollbackBuffer = term.buffer.onBufferChange(syncScrollbackFlag);
 
+    // Thumbnail for the phone's terminal list; read only while a phone is connected.
+    const unregisterPreview = remotePreviewFeed.register(sessionId, () =>
+      buildTerminalPreview(
+        term.buffer.active,
+        term.rows,
+        term.cols,
+        previewPalette(term.options.theme),
+      ),
+    );
+    const markPreviewDirty = () => remotePreviewFeed.markDirty(sessionId);
+    const previewListeners = [
+      term.onWriteParsed(markPreviewDirty),
+      term.onScroll(markPreviewDirty),
+      term.onResize(markPreviewDirty),
+      term.buffer.onBufferChange(markPreviewDirty),
+    ];
+
     /** Ensure mouse wheel scrolls history in Electron (xterm viewport may not receive the event). */
     const onWheel = (ev: WheelEvent) => {
       if (ev.ctrlKey || ev.metaKey) return;
@@ -1041,6 +1060,8 @@ function EmbeddedTerminalInner({
       offScrollbackScroll.dispose();
       offScrollbackWrite.dispose();
       offScrollbackBuffer.dispose();
+      unregisterPreview();
+      for (const d of previewListeners) d.dispose();
       offData();
       offExit();
       el.removeEventListener("wheel", onWheel, { capture: true });
@@ -1078,6 +1099,7 @@ function EmbeddedTerminalInner({
     const applyTheme = () => {
       const background = bg ?? getAppBg();
       term.options.theme = getXtermTheme(background);
+      remotePreviewFeed.markDirty(sessionId);
     };
     applyTheme();
     window.addEventListener("app-theme-change", applyTheme);

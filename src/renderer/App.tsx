@@ -21,6 +21,8 @@ import {
   Zap,
 } from "lucide-react";
 import { Spinner } from "./components/Spinner";
+import { RemoteConnectedIndicator } from "./components/RemoteConnectedIndicator";
+import { openSettings } from "./open-settings";
 import { WarmTypingDots } from "./components/WarmTypingDots";
 import {
   AppModeSwitch,
@@ -424,6 +426,12 @@ export function App() {
   const handleModeChange = useCallback((mode: AppMode) => {
     startTransition(() => setAppMode(mode));
   }, []);
+
+  const openRemoteSettings = useCallback(() => {
+    // The settings panel lives in the terminal view.
+    handleModeChange("terminal");
+    openSettings("remote");
+  }, [handleModeChange]);
 
   const fillTaskPrompt = useCallback((taskId: string | null, prompt: string) => {
     taskFillNonce.current += 1;
@@ -855,8 +863,9 @@ export function App() {
           <AppModeSwitch mode={appMode} onChange={handleModeChange} />
         </div>
 
+        {/* Wide windows only: at the default 1200px it pushes "+ Pane" under the buttons on the right. */}
         {appMode === "terminal" && (scanning || enriching) && (
-          <span className="shrink-0 px-3 text-[11px] text-text-secondary">
+          <span className="shrink-0 px-3 text-[11px] text-text-secondary max-2xl:hidden">
             {scanning && t("app.detectingShort")}
             {scanning && enriching && " · "}
             {enriching && t("app.loadingModels")}
@@ -871,6 +880,7 @@ export function App() {
         />
 
         <div className="app-no-drag ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+          <RemoteConnectedIndicator onOpenSettings={openRemoteSettings} />
           <button
             type="button"
             onClick={openPalette}

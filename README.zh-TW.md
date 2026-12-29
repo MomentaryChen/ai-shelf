@@ -8,7 +8,7 @@
 
 [English](README.md) · [Changelog](CHANGELOG.md)
 
-**v5.6.1** — pnpm monorepo，包含 Electron 桌面應用、輕量清單 CLI（`ai`）與終端機 Profile 管理 CLI（`ai-shelf`）。**Profile** 為桌面與 CLI 共用的主資料模型 — 見 [docs/data-model.md](docs/data-model.md)。
+**v6.0.0** — pnpm monorepo，包含 Electron 桌面應用、輕量清單 CLI（`ai`）與終端機 Profile 管理 CLI（`ai-shelf`）。**Profile** 為桌面與 CLI 共用的主資料模型 — 見 [docs/data-model.md](docs/data-model.md)。
 
 ---
 
@@ -55,6 +55,7 @@
 - **Tasks（任務）** — 存好的 prompt：選一個 Profile、點一下卡片，就會開新 pane 啟動代理 CLI 並送出 prompt；每個任務只有一個終端機，再點一次會切換過去。prompt 可用 `{{name}}` 佔位符，每次執行會留下輸出（附內建範本）
 - **Profile 側欄** — 建立 / 重新命名 / 刪除 Profile；每個 Profile 的分割版面存入 SQLite
 - **外部啟動** — Windows 上為 Windows Terminal / PowerShell / CMD；macOS／Linux 依 `$SHELL`（bash / zsh / fish / sh）
+- **遠端存取** — 已配對的手機瀏覽器可以查看開啟中的終端機並輸入內容；預設關閉、端對端加密，透過 Tailscale 或其他 HTTPS 位址連線 → [docs/remote-access.zh-TW.md](docs/remote-access.zh-TW.md) · [English](docs/remote-access.md)
 - **雲端備份** — 可選 Google 登入備份 Profile（手動同步；見 App 內帳戶設定）
 - **獨立視窗** — 可彈出 Chat 與設定視窗
 - **主題** — 淺色 / 深色 / 跟隨系統（React + Tailwind CSS v4）
@@ -296,6 +297,8 @@ ai-shelf/                 # 根 workspace（Electron + 清單 CLI）
 │       └── tui/                  # neo-blessed 終端機 UI
 ├── docs/pages.md                 # 桌面 UI 圖文說明（英文）
 ├── docs/pages.zh-TW.md           # 桌面 UI 圖文說明（繁中）
+├── docs/remote-access.md         # 遠端存取說明（英文）
+├── docs/remote-access.zh-TW.md   # 遠端存取說明（繁中）
 ├── tests/e2e/                    # Playwright 測試
 └── scripts/                      # gen-icon、rebuild-native
 ```

@@ -224,7 +224,12 @@ test("documentation screenshots", async () => {
             await waitForScreenshotSettled(page!, shot.tabIndex);
           }
         }
-        await page!.screenshot({ path: join(OUT, shot.filename), fullPage: true });
+        // Hidden windows never advance entrance animations, which left panels blank.
+        await page!.screenshot({
+          path: join(OUT, shot.filename),
+          fullPage: true,
+          animations: "disabled",
+        });
       });
     }
   } finally {

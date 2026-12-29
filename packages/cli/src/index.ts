@@ -45,6 +45,11 @@ export {
   type RemoteSshConfig,
   type SshHop,
 } from "./runtime/ssh-remote.js";
+export {
+  normalizeProfileRemote,
+  type ProfileRemoteConfig,
+  type WslTargetConfig,
+} from "./runtime/profile-remote.js";
 export { parseRemoteJson, serializeRemoteJson } from "./database/repositories/group-layout-repository.js";
 export type { WorkspaceModel } from "./models/workspace.js";
 export type { GroupModel } from "./models/group.js";

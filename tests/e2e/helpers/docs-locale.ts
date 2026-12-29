@@ -23,6 +23,18 @@ export async function forceDocsLocale(page: Page): Promise<void> {
   await page.reload({ waitUntil: "domcontentloaded" });
 }
 
+/**
+ * Draw terminals with the DOM renderer so `.xterm` text can be asserted; WebGL paints
+ * to a canvas. Call before `prepareDocsSession`, whose reload applies the setting.
+ */
+export async function disableTerminalWebgl(page: Page): Promise<void> {
+  await page.waitForLoadState("domcontentloaded");
+  await page.evaluate((settingsKey) => {
+    const stored = JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as Record<string, unknown>;
+    localStorage.setItem(settingsKey, JSON.stringify({ ...stored, terminalWebglEnabled: false }));
+  }, SETTINGS_KEY);
+}
+
 /** Terminal sidebar ready — targets the uppercase section label, not group names. */
 export async function waitForTerminalPane(page: Page, timeout = 120_000): Promise<void> {
   const heading = page

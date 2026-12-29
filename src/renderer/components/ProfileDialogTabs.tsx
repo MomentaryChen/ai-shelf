@@ -5,7 +5,7 @@ export type ProfileDialogTab = "general" | "remote";
 interface Props {
   value: ProfileDialogTab;
   onChange: (tab: ProfileDialogTab) => void;
-  /** Show a dot on the Remote tab when SSH is enabled, so it is visible from General. */
+  /** Show a dot on the Connection tab when WSL or SSH is enabled, so it is visible from General. */
   remoteEnabled: boolean;
   /** Highlight the Remote tab when its fields are invalid. */
   remoteInvalid?: boolean;
@@ -16,7 +16,7 @@ const TABS: { id: ProfileDialogTab; labelKey: "profile.tab.general" | "profile.t
   { id: "remote", labelKey: "profile.tab.remote" },
 ];
 
-/** General / Remote (SSH) switcher shared by the create and settings dialogs. */
+/** General / Connection switcher shared by the create and settings dialogs. */
 export function ProfileDialogTabs({ value, onChange, remoteEnabled, remoteInvalid = false }: Props) {
   const { t } = useLocale();
   return (

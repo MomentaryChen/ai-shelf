@@ -6,8 +6,9 @@
  * Independent steps then run in parallel:
  *   - tsc (main process + inventory CLI → dist/)
  *   - vite build (renderer → dist/renderer; transpile only)
+ *   - vite build (remote access phone page → dist/remote; transpile only)
  *   - write-firebase-config (dist/electron/firebase-config.json, read at runtime)
- * Renderer typechecking lives in `pnpm typecheck` (CI runs it), not here.
+ * Renderer and phone page typechecking lives in `pnpm typecheck` (CI runs it), not here.
  */
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +22,12 @@ await runParallel([
     name: "vite build (renderer)",
     script: resolveBin("vite", "vite", ROOT),
     args: ["build"],
+    cwd: ROOT,
+  },
+  {
+    name: "vite build (remote)",
+    script: resolveBin("vite", "vite", ROOT),
+    args: ["build", "--config", "vite.remote.config.ts"],
     cwd: ROOT,
   },
   {

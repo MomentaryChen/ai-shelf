@@ -6,20 +6,20 @@ import {
   type GroupLayoutSnapshot,
 } from "../../models/group-layout.js";
 import { DatabaseError } from "../../core/errors/app-error.js";
-import { normalizeRemoteSshConfig, type RemoteSshConfig } from "../../runtime/ssh-remote.js";
+import { normalizeProfileRemote, type ProfileRemoteConfig } from "../../runtime/profile-remote.js";
 
 /** Parse a stored `remote_json` column; corrupt or invalid → local (null). */
-export function parseRemoteJson(raw: string | null | undefined): RemoteSshConfig | null {
+export function parseRemoteJson(raw: string | null | undefined): ProfileRemoteConfig | null {
   if (!raw) return null;
   try {
-    return normalizeRemoteSshConfig(JSON.parse(raw));
+    return normalizeProfileRemote(JSON.parse(raw));
   } catch {
     return null;
   }
 }
 
-export function serializeRemoteJson(remote: RemoteSshConfig | null | undefined): string | null {
-  const safe = remote ? normalizeRemoteSshConfig(remote) : null;
+export function serializeRemoteJson(remote: ProfileRemoteConfig | null | undefined): string | null {
+  const safe = remote ? normalizeProfileRemote(remote) : null;
   return safe ? JSON.stringify(safe) : null;
 }
 

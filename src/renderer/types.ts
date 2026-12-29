@@ -13,6 +13,17 @@ import type {
   ChangeReviewRequest,
 } from "../shared/git-change-review.js";
 import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
+import type {
+  RemoteAccessState,
+  RemoteCloseTerminalReply,
+  RemoteCloseTerminalRequest,
+  RemoteCreateTerminalReply,
+  RemoteCreateTerminalRequest,
+  RemoteLaunchProfileInfo,
+  RemotePairingConfirmResult,
+  RemotePairingOffer,
+  RemoteTerminalInfo,
+} from "../shared/remote-protocol.js";
 import type { PtySessionSearchResult } from "../shared/pty-output-search.js";
 import type { CloudSyncStateDoc, SyncBundle, SyncMeta, SyncStatus } from "../shared/sync-types.js";
 
@@ -516,6 +527,15 @@ export interface RemoteSshConfig extends SshHop {
   cwd?: string;
 }
 
+/** WSL profile (mirrors WslTargetConfig in packages/cli runtime/profile-remote). */
+export interface WslTargetConfig {
+  kind: "wsl";
+  /** Distro name; omitted = WSL default distro. */
+  distro?: string;
+}
+
+export type ProfileRemoteConfig = RemoteSshConfig | WslTargetConfig;
+
 export interface ProfileTerminal {
   tool: string;
   cwd: string;
@@ -530,8 +550,8 @@ export interface ProfileInfo {
   defaultTool: string;
   broadcastInput: boolean;
   accentColor: string | null;
-  /** SSH remote every pane connects to; null = local. */
-  remote: RemoteSshConfig | null;
+  /** WSL distro or SSH remote every pane opens in; null = this computer. */
+  remote: ProfileRemoteConfig | null;
   paneCount: number;
   terminals: ProfileTerminal[];
   savedCommands: SavedCommandSnippet[];
@@ -570,7 +590,7 @@ export interface ProfileCreateInput {
   defaultTool?: string;
   accentColor?: string | null;
   broadcastInput?: boolean;
-  remote?: RemoteSshConfig | null;
+  remote?: ProfileRemoteConfig | null;
   copyFromProfileId?: string;
 }
 
@@ -1128,7 +1148,7 @@ export interface ElectronAPI {
       accentColor?: string | null;
       savedCommands?: SavedCommandSnippet[];
       /** null clears (local); omitted keeps the stored remote. */
-      remote?: RemoteSshConfig | null;
+      remote?: ProfileRemoteConfig | null;
       groupId?: string;
     },
   ) => Promise<{ success: boolean; profile?: ProfileInfo; error?: string }>;
@@ -1403,6 +1423,40 @@ export interface ElectronAPI {
   gitShipPr: (
     req: ChangeReviewRequest & { message?: string; base?: string },
   ) => Promise<ShipPrResult>;
+  remoteAccessGetState: () => Promise<RemoteAccessState>;
+  remoteAccessSetEnabled: (enabled: boolean) => Promise<RemoteAccessState>;
+  /** Null goes back to the address detected from Tailscale. */
+  remoteAccessSetBaseUrl: (baseUrl: string | null) => Promise<RemoteAccessState>;
+  remoteAccessSetLanEnabled: (enabled: boolean) => Promise<RemoteAccessState>;
+  /** Replaces any pairing code already on screen. */
+  /** `via`: one of the state's `lanUrls`, to pair over the local network instead of the HTTPS address. */
+  remoteAccessCreatePairing: (via?: string) => Promise<RemotePairingOffer | { error: string }>;
+  /** Also rejects a device that is waiting for its code to be typed. */
+  remoteAccessCancelPairing: () => Promise<void>;
+  /** The six digits the phone shows, typed by the user. */
+  remoteAccessConfirmPairing: (code: string) => Promise<RemotePairingConfirmResult>;
+  remoteAccessRevokeDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  /** Ends the device's connections and refuses new ones; it stays paired. */
+  remoteAccessDisconnectDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  /** Lifts `remoteAccessDisconnectDevice`. */
+  remoteAccessAllowDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  /** New desktop key; every paired device has to pair again. */
+  remoteAccessResetIdentity: () => Promise<RemoteAccessState>;
+  onRemoteAccessState: (cb: (state: RemoteAccessState) => void) => () => void;
+  /** Declare every terminal this window has open, so paired devices can list them. */
+  remoteTerminalsSync: (terminals: RemoteTerminalInfo[]) => void;
+  /** Declare which profiles this window can open a terminal in, and with what, for paired devices. */
+  remoteLaunchOptionsSync: (profiles: RemoteLaunchProfileInfo[]) => void;
+  /** A paired device chose one of the declared options; main has checked the choice. */
+  onRemoteCreateTerminal: (cb: (request: RemoteCreateTerminalRequest) => void) => () => void;
+  /** Asked just before the terminal starts: false once the request timed out or its device left. */
+  remoteCreateTerminalConfirm: (requestId: number) => Promise<boolean>;
+  remoteCreateTerminalResult: (reply: RemoteCreateTerminalReply) => void;
+  /** A paired device asked to close a terminal this window declared. */
+  onRemoteCloseTerminal: (cb: (request: RemoteCloseTerminalRequest) => void) => () => void;
+  /** Asked just before the pane closes: false once the request timed out or its connection closed. */
+  remoteCloseTerminalConfirm: (requestId: number) => Promise<boolean>;
+  remoteCloseTerminalResult: (reply: RemoteCloseTerminalReply) => void;
 }
 
 export type WslDistroRow = {

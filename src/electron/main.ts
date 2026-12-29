@@ -196,11 +196,13 @@ import { registerSettingsHandlers } from "./settings-handlers.js";
 import { registerClaudeSettingsHandlers } from "./claude-settings-handlers.js";
 import { registerSyncHandlers } from "./sync-handlers.js";
 import { getRendererPageUrl, startRendererServer, stopRendererServer } from "./renderer-server.js";
+import { initRemoteAccess, type RemoteAccessTap } from "./remote/remote-access.js";
 import { RENDERER_SESSION_PARTITION } from "./session-partition.js";
 import { registerUsageHandlers } from "./usage-handlers.js";
 import { registerPortsHandlers } from "./ports-handlers.js";
 import { registerOpenInEditorHandlers } from "./open-in-editor.js";
 import { registerWslHandlers } from "./wsl-handlers.js";
+import { convertWslPath } from "../shared/wsl-paths.js";
 import { registerGitHandlers } from "./git-handlers.js";
 import { registerConversationHistoryHandlers } from "./conversation-history-handlers.js";
 import { registerWeekSheetHandlers } from "./week-sheet-handlers.js";
@@ -268,6 +270,7 @@ import {
   startTaskRun,
 } from "./task-run-store.js";
 import type { TaskInput } from "../shared/task-types.js";
+import { isHeadless } from "./headless.js";
 import { InitialInputGate, bracketedPaste } from "../shared/pty-initial-input.js";
 import { previewMcpSync } from "../utils/mcp-sync-preview.js";
 
@@ -312,6 +315,8 @@ function getTrayDeps(): TrayDeps {
 }
 
 const RENDERER_DIR = join(import.meta.dirname, "..", "renderer");
+/** Phone bundle for remote access (vite.remote.config.ts). */
+const REMOTE_WEB_DIR = join(import.meta.dirname, "..", "remote");
 /** Windows prefers .ico; macOS/Linux use PNG (also used by electron-builder). */
 const APP_ICON = join(
   import.meta.dirname,
@@ -609,6 +614,7 @@ function createWindow() {
   );
   mainWindow = new BrowserWindow({
     ...bounds,
+    show: !isHeadless(),
     minWidth: TERMINAL_WINDOW_MIN.width,
     minHeight: TERMINAL_WINDOW_MIN.height,
     title: formatWindowTitle("AI Shelf"),
@@ -619,7 +625,8 @@ function createWindow() {
     ...mainTitleBarOptions(),
   });
 
-  if (isMaximized) mainWindow.maximize();
+  // maximize() would show a hidden window.
+  if (isMaximized && !isHeadless()) mainWindow.maximize();
   trackWindowState(mainWindow, "main");
 
   mainWindow.loadURL(getRendererPageUrl());
@@ -644,6 +651,7 @@ function createChatWindow(opener?: BrowserWindow | null) {
   );
   chatWindow = new BrowserWindow({
     ...bounds,
+    show: !isHeadless(),
     minWidth: TERMINAL_WINDOW_MIN.width,
     minHeight: TERMINAL_WINDOW_MIN.height,
     title: formatWindowTitle("AI Terminal"),
@@ -652,7 +660,8 @@ function createChatWindow(opener?: BrowserWindow | null) {
     autoHideMenuBar: true,
     backgroundColor: "#0f172a",
   });
-  if (isMaximized) chatWindow.maximize();
+  // maximize() would show a hidden window.
+  if (isMaximized && !isHeadless()) chatWindow.maximize();
   trackWindowState(chatWindow, "chat");
   chatWindow.loadURL(getRendererPageUrl("chat"));
   attachWindow(chatWindow, "AI Terminal");
@@ -1500,6 +1509,9 @@ type PtySessionMeta = {
 };
 const PTY_META = new Map<string, PtySessionMeta>();
 
+/** Paired phones watching PTY output; null until the app is ready. */
+let remoteAccess: RemoteAccessTap | null = null;
+
 const DEFAULT_PTY_BUFFER_MAX_CHARS = 4 * 1024 * 1024;
 const MIN_PTY_BUFFER_MAX_CHARS = 256 * 1024;
 const MAX_PTY_BUFFER_MAX_CHARS = 64 * 1024 * 1024;
@@ -1802,9 +1814,12 @@ function clearPtyBuffer(sessionId: string) {
 function broadcastPtyData(sessionId: string, data: string) {
   appendPtyBuffer(sessionId, data);
   queuePtyDataPending(PTY_DATA_STATE, sessionId, data, PTY_DATA_COALESCE_MS, flushPtyDataBroadcast);
+  // Remote sockets do their own pacing, so they take the chunk as it arrives.
+  remoteAccess?.data(sessionId, data, ptyDataEndSeq(PTY_DATA_STATE, sessionId));
 }
 
 function broadcastPtyExit(sessionId: string, exitCode: number) {
+  remoteAccess?.exit(sessionId, exitCode);
   // Finish the output slices before the exit event so the banner stays at the tail.
   flushPtyDataBroadcast(sessionId, () => {
     for (const win of ptyBroadcastTargets()) {
@@ -1842,6 +1857,7 @@ function wakePtySessions(): void {
 }
 
 function broadcastPtyMeta(sessionId: string) {
+  remoteAccess?.meta(sessionId);
   const payload = ptyMetaPayload(sessionId);
   if (!payload) return;
   for (const win of ptyBroadcastTargets()) {
@@ -1977,10 +1993,20 @@ ipcMain.handle(
       }
     }
 
+    const rawDistro =
+      typeof spawnOptions?.wslDistro === "string" ? spawnOptions.wslDistro.trim() : "";
+    const wslDistro = rawDistro && isValidWslDistroName(rawDistro) ? rawDistro : "";
+    // A WSL pane may be given a Linux folder; the rest of the app needs its Windows form.
+    let localCwd = cwd;
+    if (shell === "wsl" && process.platform === "win32" && cwd?.trim().startsWith("/")) {
+      const converted = convertWslPath(cwd, { direction: "to-windows", distro: wslDistro });
+      if (converted.ok) localCwd = converted.result;
+    }
+
     // The pane cwd of a remote profile is a remote path (remote.cwd); the local ssh process starts in home.
     const workDirResult = remote
       ? { ok: true as const, dir: jumpConfig?.dir ?? homedir() }
-      : resolvePtyWorkDir(cwd);
+      : resolvePtyWorkDir(localCwd);
     if (!workDirResult.ok) {
       return { success: false, error: workDirResult.error };
     }
@@ -2000,9 +2026,6 @@ ipcMain.handle(
     // A task run is recorded only when its prompt will be typed in (never a shell fallback).
     const taskRun = initialInput ? parseTaskRunStart(spawnOptions?.taskRun) : null;
     const claudeConfigDir = claudeConfigDirForEnv(process.env);
-    const rawDistro =
-      typeof spawnOptions?.wslDistro === "string" ? spawnOptions.wslDistro.trim() : "";
-    const wslDistro = rawDistro && isValidWslDistroName(rawDistro) ? rawDistro : "";
     // Task runs also get a conversation id when resume is off, so their usage can be read;
     // it is then kept for the run record only and not returned to the pane.
     const wantsSession = !!spawnOptions?.agentSession || !!taskRun;
@@ -2532,6 +2555,54 @@ ipcMain.handle("pty-resize", (e, sessionId: string, cols: number, rows: number) 
   }
 });
 
+/**
+ * Input from a paired phone. It skips `canControlPty`: that gate is keyed by
+ * window, and the remote server has already checked the device and that the
+ * session is one a desktop window declared.
+ */
+function remotePtyWrite(sessionId: string, data: string): boolean {
+  const proc = PTY_SESSIONS.get(sessionId);
+  if (!proc) return false;
+  try {
+    proc.write(data);
+    return true;
+  } catch {
+    markPtySessionDead(sessionId, -1);
+    return false;
+  }
+}
+
+function remotePtyResize(sessionId: string, cols: number, rows: number): boolean {
+  const proc = PTY_SESSIONS.get(sessionId);
+  if (!proc) return false;
+  try {
+    proc.resize(cols, rows);
+    resizeTaskRun(sessionId, cols, rows);
+    const meta = PTY_META.get(sessionId);
+    if (meta) {
+      meta.cols = cols;
+      meta.rows = rows;
+      broadcastPtyMeta(sessionId);
+    }
+    return true;
+  } catch {
+    markPtySessionDead(sessionId, -1);
+    return false;
+  }
+}
+
+function remotePtyMeta(sessionId: string) {
+  const meta = PTY_META.get(sessionId);
+  if (!meta) return null;
+  return {
+    cols: meta.cols,
+    rows: meta.rows,
+    alive: PTY_SESSIONS.has(sessionId),
+    exitCode: meta.exitCode,
+    commandRunning: meta.osc133.running,
+  };
+}
+
 /** OSC 133 command state for live sessions (seeds a fresh renderer-side tracker). */
 ipcMain.handle("pty-command-states", (_event, sessionIds: unknown) => {
   const out: Record<string, boolean | null> = {};
@@ -2895,7 +2966,7 @@ ipcMain.handle(
       defaultCwd?: string;
       defaultTool?: string;
       accentColor?: string | null;
-      remote?: import("ai-shelf").RemoteSshConfig | null;
+      remote?: import("ai-shelf").ProfileRemoteConfig | null;
       broadcastInput?: boolean;
       copyFromProfileId?: string;
     },
@@ -2919,7 +2990,7 @@ ipcMain.handle("profile-update", (
       defaultTool?: string;
       broadcastInput?: boolean;
       accentColor?: string | null;
-      remote?: import("ai-shelf").RemoteSshConfig | null;
+      remote?: import("ai-shelf").ProfileRemoteConfig | null;
       savedCommands?: { id: string; name: string; command: string; broadcast?: boolean }[];
       groupId?: string;
     },
@@ -3226,6 +3297,26 @@ app.whenReady().then(async () => {
   setMinimizeToTrayEnabled(trayEnabled);
 
   setupAppMenu();
+  // Before the first window: its settings and terminal list talk to these handlers.
+  remoteAccess = initRemoteAccess({
+    staticRoot: REMOTE_WEB_DIR,
+    isAppPage: (url) => url.startsWith(getRendererPageUrl()),
+    pty: {
+      meta: remotePtyMeta,
+      snapshot: (sessionId) => {
+        const meta = remotePtyMeta(sessionId);
+        if (!meta) return null;
+        // Same tick for both reads, and the pending tail stays for desktop windows.
+        return {
+          ...meta,
+          buffer: readPtyOutput(sessionId),
+          endSeq: ptyDataEndSeq(PTY_DATA_STATE, sessionId),
+        };
+      },
+      write: remotePtyWrite,
+      resize: remotePtyResize,
+    },
+  });
   createWindow();
   initDisplayWatcher();
   initSystemResume({ wakePtys: wakePtySessions });
@@ -3247,6 +3338,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("will-quit", () => {
+  void remoteAccess?.stop();
   stopRendererServer();
 });
 

@@ -417,4 +417,43 @@ contextBridge.exposeInMainWorld("api", {
   gitShipCommit: (req) => ipcRenderer.invoke("git-ship-commit", req),
   gitShipPush: (req) => ipcRenderer.invoke("git-ship-push", req),
   gitShipPr: (req) => ipcRenderer.invoke("git-ship-pr", req),
+  // Channel names mirror REMOTE_IPC in src/shared/remote-protocol.ts.
+  remoteAccessGetState: () => ipcRenderer.invoke("remote-access-get-state"),
+  remoteAccessSetEnabled: (enabled) => ipcRenderer.invoke("remote-access-set-enabled", enabled),
+  remoteAccessSetBaseUrl: (baseUrl) => ipcRenderer.invoke("remote-access-set-base-url", baseUrl),
+  remoteAccessSetLanEnabled: (enabled) =>
+    ipcRenderer.invoke("remote-access-set-lan-enabled", enabled),
+  remoteAccessCreatePairing: (via) => ipcRenderer.invoke("remote-access-create-pairing", via),
+  remoteAccessCancelPairing: () => ipcRenderer.invoke("remote-access-cancel-pairing"),
+  remoteAccessConfirmPairing: (code) => ipcRenderer.invoke("remote-access-confirm-pairing", code),
+  remoteAccessRevokeDevice: (deviceId) =>
+    ipcRenderer.invoke("remote-access-revoke-device", deviceId),
+  remoteAccessDisconnectDevice: (deviceId) =>
+    ipcRenderer.invoke("remote-access-disconnect-device", deviceId),
+  remoteAccessAllowDevice: (deviceId) =>
+    ipcRenderer.invoke("remote-access-allow-device", deviceId),
+  remoteAccessResetIdentity: () => ipcRenderer.invoke("remote-access-reset-identity"),
+  onRemoteAccessState: (cb) => {
+    const handler = (_e, state) => cb(state);
+    ipcRenderer.on("remote-access-state", handler);
+    return () => ipcRenderer.off("remote-access-state", handler);
+  },
+  remoteTerminalsSync: (terminals) => ipcRenderer.send("remote-terminals-sync", terminals),
+  remoteLaunchOptionsSync: (profiles) => ipcRenderer.send("remote-launch-options-sync", profiles),
+  onRemoteCreateTerminal: (cb) => {
+    const handler = (_e, request) => cb(request);
+    ipcRenderer.on("remote-create-terminal", handler);
+    return () => ipcRenderer.off("remote-create-terminal", handler);
+  },
+  remoteCreateTerminalConfirm: (requestId) =>
+    ipcRenderer.invoke("remote-create-terminal-confirm", requestId),
+  remoteCreateTerminalResult: (reply) => ipcRenderer.send("remote-create-terminal-result", reply),
+  onRemoteCloseTerminal: (cb) => {
+    const handler = (_event, request) => cb(request);
+    ipcRenderer.on("remote-close-terminal", handler);
+    return () => ipcRenderer.off("remote-close-terminal", handler);
+  },
+  remoteCloseTerminalConfirm: (requestId) =>
+    ipcRenderer.invoke("remote-close-terminal-confirm", requestId),
+  remoteCloseTerminalResult: (reply) => ipcRenderer.send("remote-close-terminal-result", reply),
 });
