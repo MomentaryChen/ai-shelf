@@ -46,7 +46,11 @@ export const REMOTE_PAIRING_TTL_MS = 2 * 60_000;
 export const REMOTE_PAIRING_RESULT_GRACE_MS = 30_000;
 /** A paired device that stays away this long has to pair again. */
 export const REMOTE_SESSION_IDLE_MS = 30 * 24 * 60 * 60_000;
-/** Longest `deviceName` a pairing request may carry, in JS string units. */
+/**
+ * Longest `deviceName` a pairing request may carry, in JS string units. This
+ * bounds the request; the desktop then keeps at most
+ * `REMOTE_DEVICE_NAME_MAX_CHARS` code points of it (remote-pairing.ts).
+ */
 export const REMOTE_PAIR_DEVICE_NAME_MAX_CHARS = 80;
 
 /**

@@ -1424,7 +1424,8 @@ export interface ElectronAPI {
   remoteAccessSetBaseUrl: (baseUrl: string | null) => Promise<RemoteAccessState>;
   remoteAccessSetLanEnabled: (enabled: boolean) => Promise<RemoteAccessState>;
   /** Replaces any pairing code already on screen. */
-  remoteAccessCreatePairing: () => Promise<RemotePairingOffer | { error: string }>;
+  /** `via`: one of the state's `lanUrls`, to pair over the local network instead of the HTTPS address. */
+  remoteAccessCreatePairing: (via?: string) => Promise<RemotePairingOffer | { error: string }>;
   /** Also rejects a device that is waiting for its code to be typed. */
   remoteAccessCancelPairing: () => Promise<void>;
   /** The six digits the phone shows, typed by the user. */

@@ -162,10 +162,11 @@ function git(args) {
   if (result.status !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
   }
+  // Not trimmed: `git status --porcelain` lines begin with a status that can be a space.
   return result.stdout
     .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+    .map((line) => line.replace(/\r$/, ""))
+    .filter((line) => line.trim() !== "");
 }
 
 /** Committed changes since the branch left `base`, plus anything not committed yet. */

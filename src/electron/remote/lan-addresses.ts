@@ -18,6 +18,19 @@ export function isPrivateIpv4(address: string): boolean {
 }
 
 /**
+ * The address a pairing code should point at. The settings page may ask for a
+ * local network address when an HTTPS one also exists; anything that is not one
+ * of the addresses on offer right now falls back to the default.
+ */
+export function pairingBaseFor(
+  requested: unknown,
+  lanUrls: readonly string[],
+  fallback: string | null,
+): string | null {
+  return typeof requested === "string" && lanUrls.includes(requested) ? requested : fallback;
+}
+
+/**
  * This machine's addresses on the local network. Public and VPN-assigned
  * addresses are left out: plain HTTP is only offered where the traffic stays on
  * a network the user is physically on.
