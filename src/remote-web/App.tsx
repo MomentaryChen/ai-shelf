@@ -4,6 +4,7 @@ import {
   OutdatedScreen,
   PairCodeScreen,
   ProblemScreen,
+  ReplacePairingScreen,
   SplashScreen,
   UnpairedScreen,
   UnreachableScreen,
@@ -12,9 +13,10 @@ import {
 } from "./components/Screens.js";
 import { Session } from "./components/Session.js";
 import type { StopReason } from "./connection.js";
+import { planBoot } from "./lib/boot-plan.js";
 import { deviceNameFromUserAgent } from "./lib/device-name.js";
 import type { PickedE2eeProvider } from "./lib/e2ee-provider.js";
-import type { PairFragment } from "./lib/hash.js";
+import type { PairFragment, PairOffer } from "./lib/hash.js";
 import type { Messages } from "./lib/i18n.js";
 import type { DeviceIdentity, DeviceKeyStore } from "./lib/keystore.js";
 import { pairDeviceName, runPairing, type PairTransport } from "./pairing.js";
@@ -22,6 +24,8 @@ import { pairDeviceName, runPairing, type PairTransport } from "./pairing.js";
 type Phase =
   | { kind: "boot" }
   | { kind: "pairing"; code: string | null }
+  /** An offer was scanned on a phone that is already paired; nothing is sent until the user says so. */
+  | { kind: "replace"; offer: PairOffer }
   | { kind: "unpaired"; notice: UnpairedNotice | null }
   | { kind: "problem"; problem: PairingProblem }
   | { kind: "unreachable" }
@@ -77,28 +81,15 @@ export function App(props: AppProps) {
     [keyStore],
   );
 
-  const boot = useCallback(async () => {
-    if (booting.current) return;
-    booting.current = true;
-    try {
-      const fragment = pending.current;
-      pending.current = { present: false, offer: null, rest: "" };
-      if (!fragment.present) {
-        await resume(null);
-        return;
-      }
-      if (!fragment.offer) {
-        await resume("invalid_link");
-        return;
-      }
-
+  const pair = useCallback(
+    async (offer: PairOffer) => {
       const signal = { aborted: false };
       pairing.current = signal;
       setPhase({ kind: "pairing", code: null });
       const outcome = await runPairing({
         crypto: props.provider.crypto,
         kind: props.provider.kind,
-        offer: fragment.offer,
+        offer,
         deviceName: deviceName.current,
         transport: props.pairTransport,
         keyStore,
@@ -116,10 +107,34 @@ export function App(props: AppProps) {
         // An earlier pairing that still works is worth more than an error about this one.
         await resume(outcome.reason === "cancelled" ? null : outcome.reason);
       }
+    },
+    [keyStore, props.provider, props.pairTransport, resume],
+  );
+
+  /** One of these at a time: each ends by deciding what is on screen. */
+  const exclusively = useCallback(async (task: () => Promise<void>) => {
+    if (booting.current) return;
+    booting.current = true;
+    try {
+      await task();
     } finally {
       booting.current = false;
     }
-  }, [keyStore, props.provider, props.pairTransport, resume]);
+  }, []);
+
+  const boot = useCallback(
+    () =>
+      exclusively(async () => {
+        const fragment = pending.current;
+        pending.current = { present: false, offer: null, rest: "" };
+        const plan = await planBoot(fragment, keyStore);
+        if (plan.kind === "resume") await resume(plan.notice);
+        // A link must not replace a working pairing by itself: ask first.
+        else if (plan.kind === "confirm_replace") setPhase({ kind: "replace", offer: plan.offer });
+        else await pair(plan.offer);
+      }),
+    [exclusively, keyStore, pair, resume],
+  );
 
   useEffect(() => {
     void boot();
@@ -187,6 +202,20 @@ export function App(props: AppProps) {
           }}
         />
       );
+    case "replace": {
+      const { offer } = phase;
+      return (
+        <ReplacePairingScreen
+          messages={messages}
+          onKeep={() => {
+            // The offer is dropped with this phase; the stored pairing connects as usual.
+            setPhase({ kind: "boot" });
+            void boot();
+          }}
+          onReplace={() => void exclusively(() => pair(offer))}
+        />
+      );
+    }
     case "unpaired":
       return <UnpairedScreen messages={messages} notice={phase.notice} />;
     case "problem":

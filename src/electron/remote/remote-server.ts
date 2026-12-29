@@ -1,7 +1,10 @@
 /**
- * HTTP + WebSocket server for remote access. It listens on 127.0.0.1 only and
- * is published by `tailscale serve`, so every request arrives as plain HTTP
- * from loopback with the public hostname in `Host`. The protocol logic lives
+ * HTTP + WebSocket server for remote access. It listens on 127.0.0.1 and is
+ * published by `tailscale serve` or a tunnel, so those requests arrive as
+ * plain HTTP from loopback with the public hostname in `Host`. With local
+ * network access on it also listens on every interface; a request from any
+ * other address came over the network without TLS, whatever its headers say.
+ * The protocol logic lives
  * in remote-hub.ts and the encryption in remote-channel.ts; this file is
  * transport, gating, pairing endpoints and static files.
  *
@@ -19,11 +22,13 @@ import WebSocket, { WebSocketServer } from "ws";
 import {
   E2EE_BEAT_INTERVAL_MS,
   E2EE_HANDSHAKE_TIMEOUT_MS,
+  E2EE_HS1_TIMEOUT_MS,
   E2EE_MAX_PENDING_SOCKETS_PER_DEVICE,
   E2EE_MAX_PENDING_SOCKETS_TOTAL,
   E2EE_PUBLIC_KEY_BYTES,
   base64UrlDecodeExact,
   base64UrlEncode,
+  monotonicNow,
   type E2eeCrypto,
   type E2eeKeyPair,
 } from "../../shared/remote-e2ee.js";
@@ -95,6 +100,8 @@ export interface RemoteServerAuth {
 export interface RemoteServerTuning extends RemoteHubLimits {
   /** From the upgrade until the phone's first frame has decrypted. */
   handshakeTimeoutMs: number;
+  /** From the upgrade until `hs1` has arrived: a cookie alone holds a place no longer. */
+  hs1TimeoutMs: number;
   /** How often every established socket is sent a `beat`. */
   beatIntervalMs: number;
   /** How often stalled sockets are checked for having drained. */
@@ -102,7 +109,10 @@ export interface RemoteServerTuning extends RemoteHubLimits {
   /** Established sockets; a device past its own cap loses its oldest. */
   maxSocketsPerDevice: number;
   maxSockets: number;
-  /** Sockets that have not finished the handshake; past these an upgrade is refused. */
+  /**
+   * Sockets that have not finished the handshake. A device past its own cap
+   * loses its oldest pending socket; past the total an upgrade is refused.
+   */
   maxPendingSocketsPerDevice: number;
   maxPendingSockets: number;
 }
@@ -127,8 +137,13 @@ export interface RemoteServerOptions {
   /** Fired when a device's established socket opens or closes. */
   onConnectionsChanged?: () => void;
   crypto?: E2eeCrypto;
-  /** Clock for frame freshness and beats (tests). */
+  /**
+   * Clock for frame freshness and beats. It must be monotonic (the default
+   * is); dates come from the auth object's own wall clock.
+   */
   now?: () => number;
+  /** Where a request came from; the socket's remote address by default (tests). */
+  peerAddress?: (req: IncomingMessage) => string | undefined;
   tuning?: Partial<RemoteServerTuning>;
 }
 
@@ -202,6 +217,20 @@ export function hostnameOfOrigin(value: string | undefined): string | null {
   }
 }
 
+/**
+ * True for the addresses a loopback connection can come from: 127.0.0.0/8,
+ * `::1`, and the IPv4 ones as a dual-stack socket reports them.
+ */
+export function isLoopbackAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  const lower = address.toLowerCase();
+  if (lower === "::1") return true;
+  const v4 = lower.startsWith("::ffff:") ? lower.slice("::ffff:".length) : lower;
+  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(v4);
+  if (!octets || octets[1] !== "127") return false;
+  return octets.slice(2).every((part) => Number(part) <= 255);
+}
+
 function normalizeHostname(hostname: string): string | null {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   return host || null;
@@ -242,9 +271,10 @@ interface LiveSocket {
 export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
   const { bridge, auth } = options;
   const crypto = options.crypto ?? nodeE2eeCrypto;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? monotonicNow;
   const tuning = {
     handshakeTimeoutMs: E2EE_HANDSHAKE_TIMEOUT_MS,
+    hs1TimeoutMs: E2EE_HS1_TIMEOUT_MS,
     beatIntervalMs: E2EE_BEAT_INTERVAL_MS,
     drainPollMs: 250,
     maxSocketsPerDevice: 4,
@@ -269,21 +299,43 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
 
   // ── Request gating ────────────────────────────────────────────────────────
 
-  /** Reached without TLS: loopback always, this machine's LAN addresses when allowed. */
-  function isPlainHttpHost(hostname: string): boolean {
-    if (LOCAL_HOSTS.has(hostname)) return true;
+  /**
+   * The request did not come from this machine, so it crossed the local
+   * network in the clear. Decided from the socket: `Host` and `Origin` are
+   * the client's to choose, and must not be able to claim the HTTPS name.
+   */
+  function isDirect(req: IncomingMessage): boolean {
+    const address = options.peerAddress ? options.peerAddress(req) : req.socket.remoteAddress;
+    return !isLoopbackAddress(address);
+  }
+
+  function isLanHost(hostname: string): boolean {
     return options.lanHosts?.().includes(hostname) ?? false;
   }
 
-  function isAllowedHostname(hostname: string | null): hostname is string {
+  /** A name that is reached without TLS: loopback always, this machine's LAN addresses when allowed. */
+  function isPlainHttpHost(hostname: string): boolean {
+    return LOCAL_HOSTS.has(hostname) || isLanHost(hostname);
+  }
+
+  /**
+   * On a loopback socket (the tunnel, `tailscale serve`, or a local visit):
+   * the public names and the plain-HTTP ones. On any other socket only this
+   * machine's LAN addresses; the public name is never served there.
+   */
+  function isAllowedHostname(hostname: string | null, direct: boolean): hostname is string {
     if (!hostname) return false;
+    if (direct) return isLanHost(hostname);
     if (isPlainHttpHost(hostname)) return true;
     return options.allowedHosts().some((h) => normalizeHostname(h.trim()) === hostname);
   }
 
-  function hostOf(req: IncomingMessage): string | null {
+  /** How an acceptable request reached us; null when its `Host` is not one of ours. */
+  function routeOf(req: IncomingMessage): { plainHttp: boolean } | null {
+    const direct = isDirect(req);
     const host = hostnameOfHostHeader(req.headers.host);
-    return isAllowedHostname(host) ? host : null;
+    if (!isAllowedHostname(host, direct)) return null;
+    return { plainHttp: direct || isPlainHttpHost(host) };
   }
 
   /**
@@ -306,10 +358,11 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       return false;
     }
     const hostname = normalizeHostname(from.hostname);
-    if (!isAllowedHostname(hostname)) return false;
-    if (from.protocol !== "https:" && !(from.protocol === "http:" && isPlainHttpHost(hostname))) {
-      return false;
-    }
+    const direct = isDirect(req);
+    if (!isAllowedHostname(hostname, direct)) return false;
+    const plainOk = from.protocol === "http:" && isPlainHttpHost(hostname);
+    // A page that claims HTTPS cannot be what is talking on a socket without TLS.
+    if (direct ? !plainOk : from.protocol !== "https:" && !plainOk) return false;
     return hostname === normalizeHostname(to.hostname) && from.port === to.port;
   }
 
@@ -322,9 +375,9 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     return token ? auth.authenticate(token) : null;
   }
 
-  function cookie(value: string, maxAgeSeconds: number, host: string): string {
-    // tailscale serve terminates TLS, so only a direct loopback visit is plain HTTP.
-    const secure = isPlainHttpHost(host) ? "" : "; Secure";
+  function cookie(value: string, maxAgeSeconds: number, plainHttp: boolean): string {
+    // The tunnel or `tailscale serve` terminates TLS; everything else is plain HTTP.
+    const secure = plainHttp ? "" : "; Secure";
     return `${REMOTE_COOKIE_NAME}=${encodeURIComponent(value)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${String(maxAgeSeconds)}${secure}`;
   }
 
@@ -367,11 +420,12 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
   // ── HTTP ──────────────────────────────────────────────────────────────────
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const host = hostOf(req);
-    if (!host) {
+    const route = routeOf(req);
+    if (!route) {
       text(res, 421, "Misdirected request");
       return;
     }
+    const { plainHttp } = route;
 
     let pathname: string;
     try {
@@ -382,13 +436,13 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     }
 
     if (pathname === REMOTE_PAIR_START_PATH) {
-      await handlePairStart(req, res, host);
+      await handlePairStart(req, res, plainHttp);
     } else if (pathname === REMOTE_PAIR_REVEAL_PATH) {
-      await handlePairReveal(req, res, host);
+      await handlePairReveal(req, res, plainHttp);
     } else if (pathname === REMOTE_PAIR_POLL_PATH) {
-      await handlePairPoll(req, res, host);
+      await handlePairPoll(req, res, plainHttp);
     } else if (pathname === REMOTE_SESSION_PATH) {
-      handleSession(req, res, host);
+      handleSession(req, res, plainHttp);
     } else if (pathname === REMOTE_WS_PATH) {
       text(res, 426, "Upgrade required", { Upgrade: "websocket" });
     } else if (pathname.startsWith("/api/")) {
@@ -443,7 +497,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
   async function handlePairStart(
     req: IncomingMessage,
     res: ServerResponse,
-    host: string,
+    plainHttp: boolean,
   ): Promise<void> {
     const body = await readPairBody(req, res);
     if (!body) return;
@@ -455,7 +509,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     const result = await auth.pairStart(parsed.request, {
       userAgent: (req.headers["user-agent"] ?? "").slice(0, 400),
       // Decided here, from where the request came in (R1), never by the phone.
-      insecureContext: isPlainHttpHost(host),
+      insecureContext: plainHttp,
     });
     if (!result.ok) {
       pairError(res, result.error);
@@ -468,7 +522,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
   async function handlePairReveal(
     req: IncomingMessage,
     res: ServerResponse,
-    host: string,
+    plainHttp: boolean,
   ): Promise<void> {
     const body = await readPairBody(req, res);
     if (!body) return;
@@ -477,7 +531,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       pairError(res, "bad_request");
       return;
     }
-    const result = await auth.pairReveal(request, { insecureContext: isPlainHttpHost(host) });
+    const result = await auth.pairReveal(request, { insecureContext: plainHttp });
     if (!result.ok) {
       pairError(res, result.error);
       return;
@@ -489,7 +543,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
   async function handlePairPoll(
     req: IncomingMessage,
     res: ServerResponse,
-    host: string,
+    plainHttp: boolean,
   ): Promise<void> {
     const body = await readPairBody(req, res);
     if (!body) return;
@@ -515,12 +569,12 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       tag2: base64UrlEncode(result.tag2),
     };
     json(res, 200, paired, {
-      "Set-Cookie": cookie(result.token, sessionMaxAge(result), host),
+      "Set-Cookie": cookie(result.token, sessionMaxAge(result), plainHttp),
     });
   }
 
   /** Says whether the cookie is known and nothing else; it changes nothing but the cookie's own age. */
-  function handleSession(req: IncomingMessage, res: ServerResponse, host: string): void {
+  function handleSession(req: IncomingMessage, res: ServerResponse, plainHttp: boolean): void {
     if (req.method !== "GET" && req.method !== "HEAD") {
       // Signing out is an encrypted WebSocket message (R6): a cookie cannot unpair.
       text(res, 405, "Method not allowed", { Allow: "GET, HEAD" });
@@ -536,7 +590,9 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     const body: RemoteSessionResponse = { ok: true, v: REMOTE_PROTOCOL_VERSION };
     // Sliding expiry: every visit pushes the cookie's lifetime out again. The
     // device's own idle clock only moves when it proves it holds its key.
-    json(res, 200, body, { "Set-Cookie": cookie(token, sessionMaxAge(device), host) });
+    json(res, 200, body, {
+      "Set-Cookie": cookie(token, sessionMaxAge(device), plainHttp),
+    });
   }
 
   async function handleStatic(
@@ -604,7 +660,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       socket.destroy();
       return;
     }
-    if (!hostOf(req)) {
+    if (!routeOf(req)) {
       refuseUpgrade(socket, 421, "Misdirected Request");
       return;
     }
@@ -630,15 +686,18 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       return;
     }
 
-    // Sockets that have not proved anything are capped apart and refused when
-    // full. They never push out an established socket: a stolen cookie must
-    // not be able to cut the real phone off.
-    let minePending = 0;
-    for (const entry of pending) if (entry.device.id === device.id) minePending += 1;
-    if (
-      pending.size >= tuning.maxPendingSockets ||
-      minePending >= tuning.maxPendingSocketsPerDevice
-    ) {
+    // Sockets that have not proved anything are capped apart. They never push
+    // out an established socket: a stolen cookie must not be able to cut the
+    // real phone off. Nor may it keep the real phone out by sitting on every
+    // place, so a device past its own cap loses its oldest pending socket
+    // (the set keeps them in arrival order).
+    const minePending = [...pending].filter((entry) => entry.device.id === device.id);
+    const surplus = minePending.length - tuning.maxPendingSocketsPerDevice + 1;
+    for (const oldest of minePending.slice(0, Math.max(0, surplus))) {
+      forget(oldest);
+      oldest.ws.terminate();
+    }
+    if (pending.size >= tuning.maxPendingSockets) {
       refuseUpgrade(socket, 503, "Service Unavailable");
       return;
     }
@@ -684,6 +743,14 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       if (pending.has(entry)) channel.close(REMOTE_CLOSE_HANDSHAKE, "handshake timeout");
     }, tuning.handshakeTimeoutMs);
     handshakeTimer.unref();
+    // The real page sends `hs1` the moment the socket opens. One that shows a
+    // cookie and then says nothing is only holding a place.
+    const hs1Timer = setTimeout(() => {
+      if (pending.has(entry) && channel.awaitingHs1) {
+        channel.close(REMOTE_CLOSE_HANDSHAKE, "handshake timeout");
+      }
+    }, tuning.hs1TimeoutMs);
+    hs1Timer.unref();
 
     ws.on("message", (data, isBinary) => {
       channel.handleMessage(rawDataToBytes(data), isBinary);
@@ -692,6 +759,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     ws.on("error", () => {});
     ws.on("close", () => {
       clearTimeout(handshakeTimer);
+      clearTimeout(hs1Timer);
       forget(entry);
     });
   }

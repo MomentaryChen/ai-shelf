@@ -19,6 +19,7 @@ import {
   type E2eeKeyPair,
 } from "../shared/remote-e2ee.js";
 import {
+  REMOTE_PAIRING_RESULT_GRACE_MS,
   REMOTE_PAIRING_TTL_MS,
   REMOTE_PAIR_POLL_PATH,
   REMOTE_PAIR_REVEAL_PATH,
@@ -388,9 +389,34 @@ describe("runPairing", () => {
     const run = await setup();
     const outcome = await runPairing(run.options);
     assert.deepEqual(outcome, { ok: false, reason: "expired" });
-    // Every poll was answered `pending`; the phone stopped at the two minutes.
-    assert.equal(run.desktop.count("poll"), REMOTE_PAIRING_TTL_MS / 1000);
+    // Every poll was answered `pending`; the phone stopped once the offer's
+    // two minutes and the time a late result waits on the desktop were over.
+    assert.equal(
+      run.desktop.count("poll"),
+      (REMOTE_PAIRING_TTL_MS + REMOTE_PAIRING_RESULT_GRACE_MS) / 1000,
+    );
     await assertNothingStored(run);
+  });
+
+  it("still collects a pairing made in the offer's last second", async () => {
+    const run = await setup();
+    let shown = "";
+    const { onProgress } = run.options;
+    run.options.onProgress = (p) => {
+      onProgress(p);
+      if (p.step === "code") shown = p.code;
+    };
+    // The code is typed as the offer runs out: the desktop has made the device
+    // by the time of the first poll after the two minutes.
+    const firstLatePoll = REMOTE_PAIRING_TTL_MS / 1000 + 1;
+    run.desktop.intercept = async (step, nth) => {
+      if (step === "poll" && nth === firstLatePoll) await run.desktop.confirm(shown);
+      return undefined;
+    };
+    const outcome = await runPairing(run.options);
+    assert.ok(outcome.ok, "the phone must not drop a key the desktop has accepted");
+    assert.equal(run.desktop.count("poll"), firstLatePoll);
+    assert.equal((await run.keys.load()).status, "ok");
   });
 
   it("says rejected when the user cancels or mistypes on the desktop", async () => {

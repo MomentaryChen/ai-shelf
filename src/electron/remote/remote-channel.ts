@@ -45,6 +45,7 @@ export interface RemoteChannelOptions {
   device: { id: string; devicePub: Uint8Array };
   /** The desktop identity key `D`, read when `hs1` arrives. */
   identity: () => E2eeKeyPair;
+  /** A monotonic clock for frame freshness (R5). */
   now: () => number;
   transport: RemoteChannelTransport;
   /**
@@ -87,6 +88,11 @@ export class RemoteChannel {
   /** The phone's first frame decrypted and the socket was accepted. */
   get confirmed(): boolean {
     return this.phase === "open";
+  }
+
+  /** Nothing has arrived yet: the socket has shown a cookie and no more. */
+  get awaitingHs1(): boolean {
+    return this.phase === "hs1";
   }
 
   get isDead(): boolean {

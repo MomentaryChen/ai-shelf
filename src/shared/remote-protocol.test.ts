@@ -25,7 +25,7 @@ describe("parseRemoteClientMessage", () => {
     const messages = [
       { t: "hello", v: 2 },
       { t: "attach", sessionId: "s1", ack: 0 },
-      { t: "detach", sessionId: "s1" },
+      { t: "detach", sessionId: "s1", ack: 7 },
       { t: "input", sessionId: "s1", data: "ls\r", ack: 12 },
       { t: "resize", sessionId: "s1", cols: 80, rows: 24, ack: 3 },
       { t: "beat", n: 4 },
@@ -40,6 +40,7 @@ describe("parseRemoteClientMessage", () => {
   it("requires ack on every message that changes something", () => {
     const acked = [
       { t: "attach", sessionId: "s1" },
+      { t: "detach", sessionId: "s1" },
       { t: "input", sessionId: "s1", data: "x" },
       { t: "resize", sessionId: "s1", cols: 80, rows: 24 },
       { t: "signout" },

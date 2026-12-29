@@ -13,7 +13,7 @@ import {
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import QRCode from "qrcode";
-import type { E2eeKeyPair } from "../../shared/remote-e2ee.js";
+import { monotonicNow, type E2eeKeyPair } from "../../shared/remote-e2ee.js";
 import {
   REMOTE_IPC,
   type RemoteAccessState,
@@ -34,6 +34,7 @@ import {
   type RemoteKeyProtector,
 } from "./remote-access-store.js";
 import { lanAddresses } from "./lan-addresses.js";
+import { appPageWindows } from "./remote-app-windows.js";
 import { RemoteAuth } from "./remote-pairing.js";
 import { createRemoteServer, type RemoteServer } from "./remote-server.js";
 import { RemoteTerminalRegistry, sanitizeRemoteTerminals } from "./remote-terminal-registry.js";
@@ -131,7 +132,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
   let port: number | null = null;
   let error: string | null = null;
   let detectedBaseUrl: string | null = null;
-  let detectedAt = 0;
+  let detectedAt = Number.NEGATIVE_INFINITY;
   let detecting: Promise<void> | null = null;
   /** Start and stop never overlap. */
   let serverQueue: Promise<void> = Promise.resolve();
@@ -229,14 +230,15 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     },
   };
 
-  let lanCache: { at: number; hosts: string[] } = { at: 0, hosts: [] };
+  // `at` and `detectedAt` are monotonic times: they only measure how old a result is.
+  let lanCache: { at: number; hosts: string[] } = { at: Number.NEGATIVE_INFINITY, hosts: [] };
 
   /** This machine's local network addresses; empty unless the user allowed plain HTTP. */
   function lanHosts(): string[] {
     if (!prefs.lan) return [];
     // Asked on every request, and the list only changes when a network does.
-    if (Date.now() - lanCache.at > 5_000) {
-      lanCache = { at: Date.now(), hosts: lanAddresses(networkInterfaces()) };
+    if (monotonicNow() - lanCache.at > 5_000) {
+      lanCache = { at: monotonicNow(), hosts: lanAddresses(networkInterfaces()) };
     }
     return lanCache.hosts;
   }
@@ -282,8 +284,8 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     setImmediate(() => {
       broadcastQueued = false;
       const payload = state();
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (win.isDestroyed() || win.webContents.isDestroyed()) continue;
+      // Sign-in popups share the preload; the device list is for the app's own pages only.
+      for (const win of appPageWindows(BrowserWindow.getAllWindows(), deps.isAppPage)) {
         win.webContents.send(REMOTE_IPC.stateChanged, payload);
       }
     });
@@ -291,7 +293,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
 
   function refreshTailscale(force = false): Promise<void> {
     if (detecting) return detecting;
-    if (!force && Date.now() - detectedAt < TAILSCALE_RECHECK_MS) return Promise.resolve();
+    if (!force && monotonicNow() - detectedAt < TAILSCALE_RECHECK_MS) return Promise.resolve();
     detecting = detectTailscaleBaseUrl()
       .then((url) => {
         if (url !== detectedBaseUrl) {
@@ -301,7 +303,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       })
       .catch(() => {})
       .finally(() => {
-        detectedAt = Date.now();
+        detectedAt = monotonicNow();
         detecting = null;
       });
     return detecting;
@@ -375,7 +377,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     const next = enabled === true;
     if (next !== prefs.lan) {
       prefs.lan = next;
-      lanCache = { at: 0, hosts: [] };
+      lanCache = { at: Number.NEGATIVE_INFINITY, hosts: [] };
       savePrefs();
       if (prefs.enabled) {
         // The listening address changes, so the server has to come up again.

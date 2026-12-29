@@ -113,7 +113,8 @@ class FakeSocket {
   count = 0;
   private readonly freshness: E2eeFreshness;
 
-  constructor(now: () => number = Date.now) {
+  /** With no clock given it runs on the default one, like the real channel's owner. */
+  constructor(now?: () => number) {
     this.freshness = new E2eeFreshness({ now });
   }
 
@@ -135,7 +136,7 @@ class FakeSocket {
 }
 
 /** Messages that change something and so carry `ack` (R5). */
-const ACKED = new Set(["attach", "input", "resize", "signout"]);
+const ACKED = new Set(["attach", "detach", "input", "resize", "signout"]);
 
 function setup(limits: Partial<RemoteHubLimits> = {}, hooks: RemoteHubConnectionHooks = {}) {
   const bridge = new FakeBridge();
@@ -572,10 +573,12 @@ describe("RemoteHubConnection freshness of input", () => {
 
     say({ t: "resize", sessionId: "s1", cols: 100, rows: 30, ack: seen });
     say({ t: "attach", sessionId: "s2", ack: seen });
+    say({ t: "detach", sessionId: "s1", ack: seen });
     say({ t: "signout", ack: seen });
     assert.deepEqual(socket.take(), [
       { t: "error", code: "stale", sessionId: "s1" },
       { t: "error", code: "stale", sessionId: "s2" },
+      { t: "error", code: "stale", sessionId: "s1" },
       { t: "error", code: "stale" },
     ]);
     assert.deepEqual(bridge.resizes, []);
@@ -597,13 +600,81 @@ describe("RemoteHubConnection freshness of input", () => {
     assert.deepEqual(bridge.writes, []);
   });
 
-  it("leaves detach and ping alone", () => {
-    const { socket, say, conn, clock } = attached();
+  it("leaves ping alone", () => {
+    const { socket, say, clock } = attached();
     clock.now += 60_000;
     say({ t: "ping", id: 3 });
-    say({ t: "detach", sessionId: "s1" });
     assert.deepEqual(socket.take(), [{ t: "pong", id: 3 }]);
+  });
+
+  it("refuses a held-back detach and acts on a fresh one", () => {
+    const { bridge, socket, say, conn, clock } = attached();
+    say({ t: "resize", sessionId: "s1", cols: 40, rows: 20 });
+    const seen = socket.count;
+    bridge.output("s1", "newer");
+    socket.take();
+    clock.now += E2EE_STALE_ACK_MS + 1;
+
+    // Replayed late, it would stop the output and put the desktop's size back
+    // under a phone that has since moved on.
+    say({ t: "detach", sessionId: "s1", ack: seen });
+    assert.deepEqual(socket.take(), [{ t: "error", code: "stale", sessionId: "s1" }]);
+    assert.deepEqual(conn.attachedSessionIds(), ["s1"]);
+    assert.deepEqual(bridge.resizes, [["s1", 40, 20]]);
+
+    say({ t: "detach", sessionId: "s1" });
+    assert.deepEqual(socket.take(), []);
     assert.deepEqual(conn.attachedSessionIds(), []);
+  });
+
+  it("counts a detach without ack as an invalid frame", () => {
+    const { socket, conn } = attached();
+    conn.handleFrame(JSON.stringify({ t: "detach", sessionId: "s1" }));
+    assert.deepEqual(socket.take(), [{ t: "error", code: "bad_message" }]);
+    assert.deepEqual(conn.attachedSessionIds(), ["s1"]);
+  });
+});
+
+describe("the default clock", () => {
+  it("refuses held-back input and times out beats after the wall clock steps back", (t) => {
+    // Nothing here is given a clock: this is what production runs with.
+    let wall = 100_000;
+    let monotonic = 7_000;
+    t.mock.method(Date, "now", () => wall);
+    t.mock.method(performance, "now", () => monotonic);
+
+    const bridge = new FakeBridge();
+    bridge.add("s1");
+    const hub = new RemoteHub(bridge);
+    const socket = new FakeSocket(undefined);
+    const conn = hub.open({ id: "d1", name: "Phone" }, socket);
+    conn.handleFrame(JSON.stringify({ t: "hello", v: REMOTE_PROTOCOL_VERSION }));
+    conn.handleFrame(JSON.stringify({ t: "attach", sessionId: "s1", ack: socket.count }));
+    const seen = socket.count;
+
+    // NTP or the user sets the clock back a minute. The phone types; someone
+    // on the path holds the frame, and no beat is answered meanwhile.
+    wall -= 60_000;
+    for (let i = 0; i < 4; i++) {
+      wall += 2_000;
+      monotonic += 2_000;
+      hub.beat();
+    }
+    assert.equal(hub.connections().length, 1, "8 s of silence is within the limit");
+    conn.handleFrame(
+      JSON.stringify({ t: "input", sessionId: "s1", data: "rm -rf ~\r", ack: seen }),
+    );
+    assert.deepEqual(bridge.writes, [], "input that sat on the path for 8 s is refused");
+    assert.deepEqual(socket.sent.at(-1), { t: "error", code: "stale", sessionId: "s1" });
+
+    for (let i = 0; i < 2; i++) {
+      wall += 2_000;
+      monotonic += 2_000;
+      hub.beat();
+    }
+    assert.equal(socket.closed?.code, REMOTE_CLOSE_BEAT, "and 12 s of silence closes the socket");
+    conn.handleFrame(JSON.stringify({ t: "input", sessionId: "s1", data: "x", ack: socket.count }));
+    assert.deepEqual(bridge.writes, []);
   });
 });
 
@@ -767,7 +838,10 @@ describe("RemoteHub", () => {
   });
 
   it("sends preview-only changes at most once per interval per socket", async () => {
-    const { bridge, socket, hello, clock } = setup({ terminalsCoalesceMs: 0, previewCoalesceMs: 60 });
+    const { bridge, socket, hello, clock } = setup({
+      terminalsCoalesceMs: 0,
+      previewCoalesceMs: 60,
+    });
     bridge.add("s1");
     hello();
     // The hub reads the injected clock, so a quiet spell is a clock jump here.

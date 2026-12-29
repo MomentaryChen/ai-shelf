@@ -9,7 +9,11 @@
  * everything here is talking to a device that holds its key.
  */
 import { ptyBytesAfter } from "../../shared/pty-attach-replay.js";
-import { E2EE_BEAT_TIMEOUT_MS, type E2eeAckVerdict } from "../../shared/remote-e2ee.js";
+import {
+  E2EE_BEAT_TIMEOUT_MS,
+  monotonicNow,
+  type E2eeAckVerdict,
+} from "../../shared/remote-e2ee.js";
 import {
   REMOTE_CLOSE_BEAT,
   REMOTE_CLOSE_POLICY,
@@ -187,7 +191,7 @@ export class RemoteHubConnection {
         if (this.isFresh(msg.ack, msg.sessionId)) this.attach(msg.sessionId);
         return;
       case "detach":
-        this.release(msg.sessionId);
+        if (this.isFresh(msg.ack, msg.sessionId)) this.release(msg.sessionId);
         return;
       case "input":
         if (!this.isFresh(msg.ack, msg.sessionId)) return;
@@ -487,7 +491,8 @@ export class RemoteHub {
   constructor(
     private readonly bridge: RemotePtyBridge,
     limits: Partial<RemoteHubLimits> = {},
-    private readonly now: () => number = Date.now,
+    /** Monotonic: beats and coalescing measure elapsed time, never a date. */
+    private readonly now: () => number = monotonicNow,
   ) {
     this.limits = { ...DEFAULT_REMOTE_HUB_LIMITS, ...limits };
   }

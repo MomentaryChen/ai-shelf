@@ -23,6 +23,7 @@ import {
   type E2eeCrypto,
 } from "../../shared/remote-e2ee.js";
 import {
+  REMOTE_PAIRING_RESULT_GRACE_MS,
   REMOTE_PAIRING_TTL_MS,
   REMOTE_SESSION_IDLE_MS,
   type RemotePairFailure,
@@ -173,7 +174,10 @@ interface PairingOffer {
   } | null;
   /** Set by the `reveal` that opens the commit. */
   revealed: { devicePub: Uint8Array; np: Uint8Array; sas: string; wrongEntries: number } | null;
-  /** Kept until `expiresAt` so the phone can ask as often as it needs to. */
+  /**
+   * Kept until `expiresAt` so the phone can ask as often as it needs to; a
+   * `paired` one for `REMOTE_PAIRING_RESULT_GRACE_MS` longer.
+   */
   outcome:
     | { kind: "rejected" }
     | { kind: "paired"; deviceId: string; token: string; tag2: Uint8Array }
@@ -350,14 +354,19 @@ export class RemoteAuth {
     });
   }
 
-  /** Step 5: has the user typed the code yet? Safe to repeat until the offer expires. */
+  /**
+   * Step 5: has the user typed the code yet? Safe to repeat until the offer
+   * expires, and for a finished pairing a little past that: the device exists
+   * from the moment the code is typed, so a phone whose next poll lands after
+   * the expiry must still be able to collect it. The same tag is required.
+   */
   pairPoll(request: RemotePairPollRequest): Promise<RemotePairPollResult> {
     return this.serial(async () => {
       const pairId = base64UrlDecodeExact(request.pairId, E2EE_PAIR_ID_BYTES);
       const tag = base64UrlDecodeExact(request.tag, E2EE_TAG_BYTES);
       if (!pairId || !tag) return { ok: false, error: "bad_request" };
 
-      const offer = this.offerFor(pairId);
+      const offer = this.offerFor(pairId, true);
       const revealed = offer?.revealed;
       // Before the reveal there is no device key to check the tag against.
       if (!offer || !offer.bound || !revealed) return this.failure();
@@ -507,18 +516,26 @@ export class RemoteAuth {
     return result;
   }
 
-  /** The offer on screen, or null once it has expired. */
-  private liveOffer(): PairingOffer | null {
+  /**
+   * The offer on screen, or null once it has expired. With `collecting`, an
+   * expired offer that ended in a pairing is still returned during its grace
+   * period; nothing but `pairPoll` may ask for that.
+   */
+  private liveOffer(collecting = false): PairingOffer | null {
     const offer = this.offer;
     if (!offer) return null;
-    if (this.now() < offer.expiresAt) return offer;
+    const now = this.now();
+    if (now < offer.expiresAt) return offer;
+    if (offer.outcome?.kind === "paired") {
+      if (now < offer.expiresAt + REMOTE_PAIRING_RESULT_GRACE_MS) return collecting ? offer : null;
+    }
     this.offer = null;
     if (offer.revealed && !offer.outcome) this.onPairingChanged?.();
     return null;
   }
 
-  private offerFor(pairId: Uint8Array): PairingOffer | null {
-    const offer = this.liveOffer();
+  private offerFor(pairId: Uint8Array, collecting = false): PairingOffer | null {
+    const offer = this.liveOffer(collecting);
     return offer && constantTimeEqual(offer.pairId, pairId) ? offer : null;
   }
 

@@ -1,8 +1,8 @@
 # Remote access: end-to-end encryption (protocol v2)
 
-Status: design revised after an independent security review. The crypto core and the desktop side (pairing endpoints, session handshake, record layer, settings UI) are implemented; the phone page is not yet. Branch `feat/remote-e2ee` on `develop`.
+Status: implemented on both sides. The crypto core, the desktop (pairing endpoints, session handshake, record layer, settings UI) and the phone page (pairing, key storage, encrypted sessions) are in place; the design was revised after two independent security reviews. Branch `feat/remote-e2ee` on `develop`.
 
-**Read "Revision 2" at the end first: where it differs from the sections above, Revision 2 wins.**
+**Read "Revision 2" and "Revision 3" at the end first: where they differ from the sections above they win, and Revision 3 wins over Revision 2.**
 
 ## Goal
 
@@ -54,12 +54,12 @@ noble `fromHex` does this).
 
 ## Keys
 
-| Key | Holder | Lifetime | Stored |
-|---|---|---|---|
-| Desktop identity `D` (P-256) | desktop | until the user resets remote access | `remote-access.json`, private part wrapped with Electron `safeStorage` when available |
-| Device identity `P` (P-256) | phone browser | until unpaired or site data cleared | IndexedDB |
-| Pairing secret `S` (32 random bytes) | QR code only | 2 minutes, single use | desktop memory only |
-| Ephemeral `e_c`, `e_s` (P-256) | one per WebSocket connection | the connection | memory |
+| Key                                  | Holder                       | Lifetime                            | Stored                                                                                |
+| ------------------------------------ | ---------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
+| Desktop identity `D` (P-256)         | desktop                      | until the user resets remote access | `remote-access.json`, private part wrapped with Electron `safeStorage` when available |
+| Device identity `P` (P-256)          | phone browser                | until unpaired or site data cleared | IndexedDB                                                                             |
+| Pairing secret `S` (32 random bytes) | QR code only                 | 2 minutes, single use               | desktop memory only                                                                   |
+| Ephemeral `e_c`, `e_s` (P-256)       | one per WebSocket connection | the connection                      | memory                                                                                |
 
 ## Pairing
 
@@ -178,6 +178,7 @@ mixed-version window beyond a cached page, which already shows "reload".
 ## Revision 2 (normative; overrides the text above)
 
 ### R1. Goal wording
+
 The channel protects against anyone who can only read or alter **traffic**. It does not
 protect against someone who can alter the page. Devices paired over plain HTTP are
 recorded as `insecureContext: true` (decided by the desktop from the request's host,
@@ -185,12 +186,14 @@ not from anything the phone says), shown with a warning in the device list, and 
 7-day idle expiry instead of 30.
 
 ### R2. QR code carries the desktop key; no identity endpoint
+
 QR fragment: `#pair=<S>&dk=<D_pub compressed, 33 bytes, base64url>`. `GET /api/identity`
 and `fp` do not exist. The phone decompresses with `@noble/curves` and uses the
 65-byte uncompressed form everywhere after that. All public keys on the wire are
 exactly 65 bytes starting with 0x04; anything else is rejected before use.
 
 ### R3. Pairing is commit, reveal, typed code, poll
+
 All byte strings in MACs and hashes are length-prefixed (`u16be length || bytes`), written `LP(x)`.
 
 1. Phone generates `P`, a 32-byte nonce `N_p`, `commit = SHA-256(LP(P_pub) || LP(N_p))`.
@@ -218,9 +221,11 @@ No request is held open. Wrong `tag` values count against the existing failure r
 limit and do not consume the offer.
 
 ### R4. Transcript
+
 `th = SHA-256("aishelf-remote/v2 hs" || u16be(2) || LP(deviceId) || LP(P_pub) || LP(D_pub) || LP(e_c_pub) || LP(e_s_pub))`.
 
 ### R5. Freshness of input
+
 - Liveness moves inside the encrypted channel: the desktop sends an encrypted
   `{ t: "beat", n }` every 2 s; the phone answers `{ t: "beat", n }` at once. No answer
   within 10 s closes the socket. The cleartext WebSocket ping/pong no longer counts.
@@ -232,6 +237,7 @@ limit and do not consume the offer.
   about 5 s later at most.
 
 ### R6. The cookie authorises nothing but an upgrade attempt
+
 - Sign-out is an encrypted WebSocket message; `DELETE /api/session` is removed.
 - Sockets that have not finished the handshake have their own cap (4 per device, 16
   total) and never evict anything; established sockets keep today's caps.
@@ -239,6 +245,7 @@ limit and do not consume the offer.
 - `GET /api/session` answers only whether the cookie is known and the protocol version.
 
 ### R7. Phone-side ordering and key lifetime
+
 - `binaryType = "arraybuffer"`. Counters are assigned synchronously: on send before
   any await, on receipt in the `message` handler; one serial promise queue per direction.
 - The phone deletes its keys only on an encrypted `revoked` message or when the user
@@ -248,12 +255,80 @@ limit and do not consume the offer.
   works but the key is gone, say so and offer to pair again.
 
 ### R8. Desktop key storage
+
 Wrap the private key with `safeStorage` only when `isEncryptionAvailable()` and, on
 Linux, the backend is not `basic_text`; otherwise store it unwrapped in
 `remote-access.json` (already a user-only file) and say nothing misleading. If
 unwrapping fails, generate a new `D` and drop every paired device.
 
 ### R9. Decisions on the review's open questions
+
 Triple-DH stays (it is Noise KK without `ss`; no library fits a non-extractable P-256
 key). Polling, not a held request. The code is typed on the desktop. Plain HTTP keeps
 working with a raw key and the R1 labelling.
+
+## Revision 3 (normative; overrides Revision 2 where they differ)
+
+Changes after the second security review of the implementation.
+
+### R10. Elapsed time comes from a monotonic clock
+
+Frame freshness (R5), the beat deadline, the handshake timeouts and every coalescing
+or cache interval are measured on a monotonic clock (`performance.now()`), on the
+desktop and on the phone. The wall clock can be set back, and a frame sent before the
+step would then look recent for as long as the step. The wall clock is used only where
+a date is stored or shown: `createdAt`, `lastSeenAt`, the idle expiry derived from it,
+and the pairing offer's `expiresAt`. The two are separate arguments wherever both are
+needed; a wall clock is never passed where an interval is measured.
+
+### R11. `insecureContext` is decided from the socket (replaces "from the request's host" in R1)
+
+A request whose socket's remote address is not loopback (`127.0.0.0/8`, `::1`,
+`::ffff:127.x.x.x`) reached the desktop over the local network without TLS, whatever its
+`Host` and `Origin` say. On such a socket:
+
+- the device is recorded as `insecureContext: true` and the cookie is not `Secure`;
+- the only acceptable `Host` is one of this machine's LAN addresses. The public or
+  tunnel hostname, and `localhost`, are answered 421;
+- the `Origin` must be `http://` with that same LAN address; an `https://` origin is
+  refused.
+
+Loopback sockets are the tunnel, `tailscale serve` or a local visit and keep the host
+rules of R1. The WebSocket upgrade applies the same checks as the HTTP endpoints.
+
+### R12. Pending sockets (amends R6)
+
+A socket that has not sent `hs1` within 2 s of the upgrade is closed; the 10 s limit
+for the whole handshake stays. When a device's pending cap (4) is full, a new upgrade
+with that device's cookie closes the device's **oldest** pending socket and is let in,
+instead of being refused. The total cap (16) still refuses. Pending sockets still
+never evict an established one.
+
+### R13. Who is told the desktop state
+
+The remote access state (device list, pairing in progress) is sent only to windows
+whose page passes the same "is one of the app's own pages" check the IPC handlers use.
+Other windows that share the preload, such as sign-in popups, receive nothing.
+
+### R14. `detach` carries `ack` (amends R5)
+
+The messages that carry `ack` and are freshness-checked are `input`, `resize`,
+`attach`, `detach` and sign-out. A `detach` without `ack` is an invalid frame; a stale
+one is dropped with `error: stale` and the session stays attached.
+
+### R15. A pairing link never replaces a pairing by itself (amends R7)
+
+When the phone already holds a usable identity and is opened with a `#pair=` link, it
+shows a confirmation ("This phone is already paired with a computer. Pair with a new
+one?") before any pairing request is sent. Declining discards the offer and connects
+with the stored identity. The stored identity is replaced only when the new pairing
+has completed and its `tag2` has verified.
+
+### R16. A finished pairing outlives its offer by 30 s (amends R3 step 5)
+
+A `paired` outcome stays retrievable through `/api/pair/poll`, with the same poll tag,
+for 30 s after the offer's expiry, so a code typed in the offer's last second is not
+lost between two polls. Nothing else is extended: after the expiry `start`, `reveal`,
+typing a code, and the `pending` and `rejected` outcomes answer as for an unknown
+offer. A new offer still replaces the old one at once. The phone keeps polling for the
+offer's two minutes plus these 30 s.

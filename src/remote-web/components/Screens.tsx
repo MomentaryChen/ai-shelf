@@ -165,6 +165,38 @@ export function PairCodeScreen(props: {
   );
 }
 
+/**
+ * A pairing link was opened on a phone that already has a pairing. Keeping
+ * it is the first, filled button: a link someone else sent must not win by a
+ * careless tap.
+ */
+export function ReplacePairingScreen(props: {
+  messages: Messages;
+  onKeep: () => void;
+  onReplace: () => void;
+}) {
+  const { messages } = props;
+  return (
+    <Notice messages={messages} title={messages.replaceTitle} shelves={1}>
+      <p className="notice-lead" role="alert">
+        {messages.replaceBody}
+      </p>
+      <p className="code-hint">
+        <span>{messages.replaceHint}</span>
+      </p>
+      <div className="notice-actions">
+        <button type="button" className="primary-button" onClick={props.onKeep}>
+          {messages.replaceKeep}
+        </button>
+        <button type="button" className="outline-button" onClick={props.onReplace}>
+          <Icon name="qr" size={18} />
+          {messages.replaceConfirm}
+        </button>
+      </div>
+    </Notice>
+  );
+}
+
 function problemCopy(problem: PairingProblem, messages: Messages): { title: string; body: string } {
   switch (problem) {
     case "key_missing":

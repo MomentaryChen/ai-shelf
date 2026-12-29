@@ -7,7 +7,9 @@ import { after, afterEach, before, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import WebSocket from "ws";
 import {
+  E2EE_HS1_TIMEOUT_MS,
   E2EE_INSECURE_SESSION_IDLE_MS,
+  E2EE_MAX_PENDING_SOCKETS_PER_DEVICE,
   E2EE_PAIR_NONCE_BYTES,
   E2EE_PAIR_SECRET_BYTES,
   E2EE_STALE_ACK_MS,
@@ -33,6 +35,7 @@ import {
   REMOTE_CLOSE_REVOKED,
   REMOTE_COOKIE_NAME,
   REMOTE_MAX_CLIENT_FRAME_BYTES,
+  REMOTE_PAIRING_RESULT_GRACE_MS,
   REMOTE_PAIRING_TTL_MS,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_SESSION_IDLE_MS,
@@ -53,6 +56,7 @@ import {
 import {
   createRemoteServer,
   hostnameOfHostHeader,
+  isLoopbackAddress,
   hostnameOfOrigin,
   parseCookieHeader,
   type RemoteServer,
@@ -183,7 +187,7 @@ interface PairedPhone {
 }
 
 /** Messages that change something and so carry `ack` (R5). */
-const ACKED = new Set(["attach", "input", "resize", "signout"]);
+const ACKED = new Set(["attach", "detach", "input", "resize", "signout"]);
 
 /**
  * The phone end of one WebSocket, on the node crypto provider: it runs the
@@ -370,6 +374,37 @@ describe("header parsing", () => {
     assert.equal(hostnameOfOrigin("null"), null);
     assert.equal(hostnameOfOrigin("file:///x"), null);
     assert.equal(hostnameOfOrigin(undefined), null);
+  });
+
+  it("tells loopback addresses from everything else", () => {
+    for (const address of [
+      "127.0.0.1",
+      "127.0.0.53",
+      "127.255.255.254",
+      "::1",
+      "::ffff:127.0.0.1",
+      "::FFFF:127.0.0.1",
+    ]) {
+      assert.equal(isLoopbackAddress(address), true, address);
+    }
+    for (const address of [
+      undefined,
+      "",
+      "192.168.1.20",
+      "10.0.0.1",
+      "::ffff:192.168.1.20",
+      "fe80::1",
+      "::",
+      "0.0.0.0",
+      "1127.0.0.1",
+      "127.0.0.1.evil",
+      "127.0.0",
+      "127.0.0.256",
+      "::ffff:127.0.0.1x",
+      "localhost",
+    ]) {
+      assert.equal(isLoopbackAddress(address), false, String(address));
+    }
   });
 
   it("parses cookies", () => {
@@ -870,6 +905,112 @@ describe("remote server", () => {
     assert.equal(plainPublic.status, 403);
   });
 
+  describe("requests that did not come from this machine", () => {
+    const lanHost = "192.168.1.20";
+    /** Every request looks like it came from a phone on the local network. */
+    const fromLan = { lanHosts: () => [lanHost], peerAddress: () => "192.168.1.77" };
+    const lan = () => ({ Origin: `http://${lanHost}:${port}` });
+    const claimed = { Origin: PUBLIC_ORIGIN };
+
+    it("cannot pass as HTTPS by naming the public host", async () => {
+      // The reviewer's attack: plain HTTP on the LAN with the tunnel's Host and Origin.
+      await boot(fromLan);
+      const phone = await makePhone(await scan());
+      for (const step of ["start", "reveal", "poll"] as const) {
+        const res = await post(step, phone[step], claimed);
+        assert.equal(res.status, 421, step);
+        assert.equal(res.headers["set-cookie"], undefined);
+      }
+      assert.equal(auth.pendingPairing(), null);
+      assert.equal((await http("GET", "/")).status, 421);
+      assert.equal((await http("GET", "/api/session")).status, 421);
+      // Nor with a mix: the LAN address as Host, HTTPS claimed in Origin.
+      const mixed = await post(
+        "start",
+        phone.start,
+        { Origin: `https://${lanHost}:${port}` },
+        `${lanHost}:${port}`,
+      );
+      assert.equal(mixed.status, 403);
+      assert.equal((await post("start", phone.start, claimed, `${lanHost}:${port}`)).status, 403);
+      // localhost names this machine only from this machine.
+      assert.equal((await http("GET", "/", { host: `localhost:${port}` })).status, 421);
+      assert.equal(auth.listDevices().length, 0);
+    });
+
+    it("pairs as insecure under the LAN address, with a cookie that is not Secure", async () => {
+      await boot(fromLan);
+      const phone = await makePhone(await scan());
+      const sas = await revealOverHttp(phone, lan(), `${lanHost}:${port}`);
+      assert.equal(auth.pendingPairing()?.insecureContext, true);
+      await auth.confirmPairing(sas);
+      const paired = await post("poll", phone.poll, lan(), `${lanHost}:${port}`);
+      assert.equal(paired.status, 200);
+      const cookie = paired.headers["set-cookie"]![0];
+      assert.doesNotMatch(cookie, /Secure/);
+      assert.equal(auth.listDevices()[0].insecureContext, true);
+
+      const session = await http("GET", "/api/session", {
+        host: `${lanHost}:${port}`,
+        headers: { Cookie: cookie.split("; ")[0] },
+      });
+      assert.equal(session.status, 200);
+      assert.doesNotMatch(session.headers["set-cookie"]![0], /Secure/);
+    });
+
+    it("is refused entirely when local network access is off", async () => {
+      await boot({ peerAddress: () => "192.168.1.77" });
+      assert.equal((await http("GET", "/")).status, 421);
+      assert.equal((await http("GET", "/", { host: `${lanHost}:${port}` })).status, 421);
+    });
+
+    it("upgrades only under the LAN address", async () => {
+      await boot(fromLan);
+      const phone = await issue("Phone", true);
+      assert.equal(await refusal(dial({ token: phone.token })), 421);
+      assert.equal(
+        await refusal(dial({ token: phone.token, host: `${lanHost}:${port}` })),
+        403,
+        "the public origin on the LAN host",
+      );
+      assert.equal(
+        await refusal(
+          dial({
+            token: phone.token,
+            host: `${lanHost}:${port}`,
+            origin: `https://${lanHost}:${port}`,
+          }),
+        ),
+        403,
+        "an HTTPS origin on a socket without TLS",
+      );
+      const client = new Client(
+        dial({ token: phone.token, host: `${lanHost}:${port}`, origin: lan().Origin }),
+      );
+      clients.push(client);
+      await client.opened;
+      await client.handshake(phone);
+      await client.hello();
+      assert.deepEqual(server.connectedDeviceIds(), [phone.id]);
+    });
+
+    it("reads the socket's own address, in every loopback form", async () => {
+      // No override here: the test's own connection is loopback, so the public host is served.
+      await boot({ lanHosts: () => [lanHost] });
+      assert.equal((await http("GET", "/")).status, 200);
+      const phone = await makePhone(await scan());
+      await revealOverHttp(phone);
+      assert.equal(auth.pendingPairing()?.insecureContext, false);
+      await server.stop();
+
+      for (const address of ["::1", "::ffff:127.0.0.1", "127.0.0.1"]) {
+        await boot({ lanHosts: () => [lanHost], peerAddress: () => address });
+        assert.equal((await http("GET", "/")).status, 200, address);
+        await server.stop();
+      }
+    });
+  });
+
   it("refuses every pairing step without an allowed Origin", async () => {
     await boot();
     const phone = await makePhone(await scan());
@@ -1013,17 +1154,22 @@ describe("remote server", () => {
       (JSON.parse((await post("poll", phone.poll)).body) as { status: string }).status,
       "paired",
     );
-    clock.now = scanned.expiresAt;
+    // A finished pairing waits a little past the expiry for the phone's next poll.
+    clock.now = scanned.expiresAt + REMOTE_PAIRING_RESULT_GRACE_MS - 1;
+    const late = await post("poll", phone.poll);
+    assert.equal((JSON.parse(late.body) as { status: string }).status, "paired");
+    assert.match(String(late.headers["set-cookie"]), /^aishelf_remote=/);
+    clock.now = scanned.expiresAt + REMOTE_PAIRING_RESULT_GRACE_MS;
     const gone = await post("poll", phone.poll);
     assert.equal(gone.status, 403);
     assert.deepEqual(JSON.parse(gone.body), { ok: false, error: "invalid_code" });
     assert.equal(gone.headers["set-cookie"], undefined);
 
     // An offer nobody confirmed dies the same way.
-    const late = await scan();
-    const latePhone = await makePhone(late);
+    const unconfirmed = await scan();
+    const latePhone = await makePhone(unconfirmed);
     await revealOverHttp(latePhone);
-    clock.now = late.expiresAt;
+    clock.now = unconfirmed.expiresAt;
     assert.equal((await post("poll", latePhone.poll)).status, 403);
     assert.equal((await post("start", latePhone.start)).status, 403);
     assert.equal(auth.listDevices().length, 1);
@@ -1090,11 +1236,13 @@ describe("remote server", () => {
     }
     assert.equal(auth.authenticate(phone.token)?.id, phone.id);
 
-    // Evict: sockets that only showed the cookie fill their own quota and
-    // never push out the phone's socket, whatever they send.
+    // Evict: sockets that only showed the cookie have their own quota and
+    // never push out the phone's socket, whatever they send. One too many
+    // costs the oldest of them its place.
     const squatters: Client[] = [];
+    const extra = await open(phone.token);
     for (let i = 0; i < 3; i++) squatters.push(await open(phone.token));
-    assert.equal(await refusal(dial({ token: phone.token })), 503);
+    assert.equal(await extra.closed, 1006);
     const other = await issue("Other");
     // With hs1 of another device, with a v1 hello, with garbage after a valid hs1.
     await squatters[0].sendHs1(phone, { id: other.id });
@@ -1348,36 +1496,70 @@ describe("remote server", () => {
     assert.deepEqual(await client.sync(), []);
   });
 
-  it("caps sockets that have not finished the handshake, per device", async () => {
+  it("caps sockets that have not finished the handshake, per device, dropping the oldest", async () => {
     await boot({ tuning: { maxPendingSocketsPerDevice: 2, maxSocketsPerDevice: 4 } });
     const phone = await issue();
     const other = await issue("Other");
     const established = [await connect(phone), await connect(phone)];
+    const theirPending = await open(other.token);
 
     const first = await open(phone.token);
     const second = await open(phone.token);
-    assert.equal(await refusal(dial({ token: phone.token })), 503);
-    // Another device has its own quota.
-    const theirs = await connect(other);
+    // A third is let in, at the cost of the oldest pending one of that device.
+    const third = await open(phone.token);
+    assert.equal(await first.closed, 1006);
+    const fourth = await open(phone.token);
+    assert.equal(await second.closed, 1006);
 
-    // Nothing established was pushed out to make room.
+    // Nothing established was pushed out to make room, nor anything of another device.
     for (const client of established) assert.deepEqual(await client.sync(), []);
+    await theirPending.handshake(other);
+    await theirPending.hello();
     assert.deepEqual(server.connectedDeviceIds().sort(), [phone.id, other.id].sort());
 
-    // A pending socket that finishes, or goes away, frees its place.
-    await first.handshake(phone);
-    await first.hello();
-    second.ws.close();
-    await second.closed;
-    await sleep(20);
-    const third = await open(phone.token);
-    const fourth = await open(phone.token);
-    assert.equal(await refusal(dial({ token: phone.token })), 503);
-    for (const client of [...established, first, theirs]) {
+    // The two that are left can still finish.
+    for (const client of [third, fourth]) {
+      await client.handshake(phone);
+      await client.hello();
+    }
+    for (const client of [...established, third, fourth, theirPending]) {
       assert.deepEqual(await client.sync(), []);
     }
-    third.ws.terminate();
-    fourth.ws.terminate();
+  });
+
+  it("a cookie alone cannot keep the real phone from connecting", async () => {
+    // The reviewer's attack: park cookie-only sockets on every pending place.
+    await boot();
+    const phone = await issue();
+    const parked: Client[] = [];
+    for (let i = 0; i < E2EE_MAX_PENDING_SOCKETS_PER_DEVICE + 1; i++) {
+      // Every one of them is let in; none is answered 503.
+      parked.push(await open(phone.token));
+    }
+    assert.equal(await parked[0].closed, 1006, "the oldest gave up its place");
+    const real = await connect(phone);
+    assert.deepEqual(await real.sync(), []);
+    assert.deepEqual(server.connectedDeviceIds(), [phone.id]);
+    for (const client of parked) assert.equal(client.raw.length, 0, "and none was sent anything");
+  });
+
+  it("closes a socket that does not send hs1 at once", async () => {
+    await boot({ tuning: { hs1TimeoutMs: 60, handshakeTimeoutMs: 5_000 } });
+    const phone = await issue();
+    const silent = await open(phone.token);
+    // One that sent hs1 in time has the full handshake timeout left.
+    const half = await open(phone.token);
+    await half.handshake(phone);
+    assert.equal(await silent.closed, REMOTE_CLOSE_HANDSHAKE);
+    assert.equal(silent.raw.length, 0);
+    await sleep(150);
+    assert.equal(half.closeCode, null);
+    await half.hello();
+    assert.deepEqual(await half.sync(), []);
+  });
+
+  it("gives a silent socket two seconds by default", () => {
+    assert.equal(E2EE_HS1_TIMEOUT_MS, 2_000);
   });
 
   it("caps sockets that have not finished the handshake, in total", async () => {

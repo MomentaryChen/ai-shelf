@@ -1,5 +1,6 @@
 import {
   E2EE_BEAT_TIMEOUT_MS,
+  monotonicNow,
   startClientHandshake,
   type E2eeClientHandshake,
   type E2eeCrypto,
@@ -100,7 +101,7 @@ export interface RemoteConnectionOptions {
 
 const SOCKET_OPEN = 1;
 /** Messages that change something on the desktop and so carry `ack` (R5). */
-const ACKED: ReadonlySet<string> = new Set(["attach", "input", "resize", "signout"]);
+const ACKED: ReadonlySet<string> = new Set(["attach", "detach", "input", "resize", "signout"]);
 /** A `stale` error is about input only if some was sent this recently. */
 const RECENT_INPUT_MS = 20_000;
 
@@ -297,7 +298,7 @@ export class RemoteConnection {
     ) as RemoteClientMessage;
     const sealed = session.sealer.sealText(JSON.stringify(message));
     sealed.catch(ignore);
-    if (message.t === "input" || message.t === "signout") this.lastInputAt = Date.now();
+    if (message.t === "input" || message.t === "signout") this.lastInputAt = monotonicNow();
     link.sendTail = link.sendTail.then(async () => {
       try {
         const bytes = await sealed;
@@ -349,7 +350,7 @@ export class RemoteConnection {
       welcomed: false,
       sendTail: Promise.resolve(),
       receiveTail: Promise.resolve(),
-      lastFrameAt: Date.now(),
+      lastFrameAt: monotonicNow(),
     };
     this.link = link;
     this.connectTimer = setTimeout(() => this.drop(link), this.tuning.connectTimeoutMs);
@@ -397,7 +398,7 @@ export class RemoteConnection {
   /** One WebSocket message, in arrival order. Nothing here is awaited. */
   private receive(link: Link, data: unknown): void {
     if (this.link !== link) return;
-    link.lastFrameAt = Date.now();
+    link.lastFrameAt = monotonicNow();
 
     if (link.phase === "hs2") {
       const handshake = link.handshake;
@@ -492,7 +493,7 @@ export class RemoteConnection {
         if (message.code === "stale") {
           // A refused sign-out did not happen; a later `revoked` is not its answer.
           this.signingOut = false;
-          if (Date.now() - this.lastInputAt <= RECENT_INPUT_MS) {
+          if (monotonicNow() - this.lastInputAt <= RECENT_INPUT_MS) {
             this.lastInputAt = Number.NEGATIVE_INFINITY;
             for (const listener of [...this.noticeListeners]) listener("input_not_sent");
           }
@@ -516,7 +517,7 @@ export class RemoteConnection {
     const limit = this.tuning.silenceTimeoutMs;
     this.silenceTimer = setInterval(
       () => {
-        if (Date.now() - link.lastFrameAt > limit) this.drop(link);
+        if (monotonicNow() - link.lastFrameAt > limit) this.drop(link);
       },
       Math.max(50, Math.floor(limit / 4)),
     );

@@ -18,6 +18,7 @@ import {
   type E2eeKeyPair,
 } from "../../shared/remote-e2ee.js";
 import {
+  REMOTE_PAIRING_RESULT_GRACE_MS,
   REMOTE_PAIRING_TTL_MS,
   REMOTE_SESSION_IDLE_MS,
   type RemotePairPollRequest,
@@ -449,15 +450,85 @@ describe("RemoteAuth pairing", () => {
     assert.equal(auth.listDevices().length, 0);
   });
 
-  it("keeps the result until the offer's original expiry, and no longer", async () => {
+  it("keeps a paired result for 30 s past the offer's expiry, and no longer", async () => {
     const { auth, state, pair } = harness();
     const { phone, scanned, polled } = await pair();
     state.now = scanned.expiresAt - 1;
     assert.deepEqual(await auth.pairPoll(phone.poll), polled);
-    state.now = scanned.expiresAt;
+    state.now = scanned.expiresAt + REMOTE_PAIRING_RESULT_GRACE_MS - 1;
+    assert.deepEqual(await auth.pairPoll(phone.poll), polled);
+    state.now = scanned.expiresAt + REMOTE_PAIRING_RESULT_GRACE_MS;
     assert.deepEqual(await auth.pairPoll(phone.poll), { ok: false, error: "invalid_code" });
     // The device itself is paired for good.
     assert.equal(auth.authenticate(polled.token)?.id, polled.deviceId);
+  });
+
+  it("hands over a pairing typed in the offer's last second to a poll that comes after it", async () => {
+    const { auth, state, scan, reveal } = harness();
+    const scanned = await scan();
+    const phone = await makePhone(scanned);
+    const sas = await reveal(phone);
+    state.now = scanned.expiresAt - 1;
+    assert.deepEqual(await auth.pairPoll(phone.poll), { ok: true, status: "pending" });
+    assert.deepEqual(await auth.confirmPairing(sas), { result: "paired" });
+
+    // The phone's next poll is a second later, after the expiry.
+    state.now = scanned.expiresAt + 999;
+    const polled = await auth.pairPoll(phone.poll);
+    assert.ok(polled.ok && polled.status === "paired");
+    assert.equal(auth.authenticate(polled.token)?.id, polled.deviceId);
+    assert.equal(auth.listDevices().length, 1);
+  });
+
+  it("past the expiry gives the result to nothing but the same poll proof", async () => {
+    const { auth, state, pair, scan } = harness();
+    const { phone, scanned } = await pair();
+    state.now = scanned.expiresAt + 1;
+
+    // Not to a poll with another tag, and not to the other steps.
+    const stranger = await makePhone(scanned);
+    assert.deepEqual(await auth.pairPoll(stranger.poll), { ok: false, error: "invalid_code" });
+    assert.deepEqual(await auth.pairStart(phone.start, SECURE), {
+      ok: false,
+      error: "invalid_code",
+    });
+    assert.deepEqual(await auth.pairReveal(phone.reveal, SECURE), {
+      ok: false,
+      error: "invalid_code",
+    });
+    // Nor is there anything left to type a code for.
+    assert.equal(auth.pendingPairing(), null);
+    assert.deepEqual(await auth.confirmPairing("000000"), { result: "none" });
+    const polled = await auth.pairPoll(phone.poll);
+    assert.ok(polled.ok && polled.status === "paired");
+
+    // A new offer ends the wait at once.
+    await scan();
+    assert.deepEqual(await auth.pairPoll(phone.poll), { ok: false, error: "invalid_code" });
+  });
+
+  it("does not keep a pending or rejected offer past its expiry", async () => {
+    const waiting = harness();
+    const scanned = await waiting.scan();
+    const phone = await makePhone(scanned);
+    await waiting.reveal(phone);
+    waiting.state.now = scanned.expiresAt;
+    assert.deepEqual(await waiting.auth.pairPoll(phone.poll), {
+      ok: false,
+      error: "invalid_code",
+    });
+
+    const refused = harness();
+    const scanned2 = await refused.scan();
+    const phone2 = await makePhone(scanned2);
+    await refused.reveal(phone2);
+    await refused.auth.cancelPairing();
+    assert.deepEqual(await refused.auth.pairPoll(phone2.poll), { ok: true, status: "rejected" });
+    refused.state.now = scanned2.expiresAt;
+    assert.deepEqual(await refused.auth.pairPoll(phone2.poll), {
+      ok: false,
+      error: "invalid_code",
+    });
   });
 
   it("a new offer replaces the earlier one", async () => {

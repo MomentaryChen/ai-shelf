@@ -48,6 +48,8 @@ export const E2EE_MAX_DEVICE_ID_CHARS = 64;
 
 /** Both handshake messages must have arrived this long after the upgrade. */
 export const E2EE_HANDSHAKE_TIMEOUT_MS = 10_000;
+/** A socket that has not sent `hs1` this long after the upgrade is closed. */
+export const E2EE_HS1_TIMEOUT_MS = 2_000;
 /** The desktop sends an encrypted `beat` this often. */
 export const E2EE_BEAT_INTERVAL_MS = 2_000;
 /** No `beat` answer for this long closes the socket. */
@@ -1005,8 +1007,18 @@ export type E2eeAckVerdict =
   /** Not a count, or more frames than the desktop ever sent. */
   | "invalid";
 
+/**
+ * Milliseconds on a clock that only moves forward. Freshness, beats and every
+ * other "how long ago" must use it: the wall clock can be set back, and a
+ * frame sent before the step would then look recent for as long as the step.
+ */
+export function monotonicNow(): number {
+  return performance.now();
+}
+
 export interface E2eeFreshnessOptions {
-  now: () => number;
+  /** A monotonic clock, in milliseconds. Defaults to `monotonicNow`; never pass the wall clock. */
+  now?: () => number;
   staleMs?: number;
 }
 
@@ -1030,8 +1042,8 @@ export class E2eeFreshness {
   private staleBelow = 0;
   private clock = Number.NEGATIVE_INFINITY;
 
-  constructor(options: E2eeFreshnessOptions) {
-    this.now = options.now;
+  constructor(options: E2eeFreshnessOptions = {}) {
+    this.now = options.now ?? monotonicNow;
     this.staleMs = options.staleMs ?? E2EE_STALE_ACK_MS;
   }
 

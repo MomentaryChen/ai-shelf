@@ -36,6 +36,12 @@ export interface Messages {
   pairCodeName: (name: string) => string;
   pairCancel: string;
 
+  replaceTitle: string;
+  replaceBody: string;
+  replaceHint: string;
+  replaceKeep: string;
+  replaceConfirm: string;
+
   keyMissingTitle: string;
   keyMissingBody: string;
   cookieRejectedTitle: string;
@@ -140,6 +146,13 @@ const en: Messages = {
   pairCodeName: (name) => `The computer lists this phone as ${name}.`,
   pairCancel: "Cancel",
 
+  replaceTitle: "Already paired",
+  replaceBody: "This phone is already paired with a computer. Pair with a new one?",
+  replaceHint:
+    "Once the new pairing is complete, this phone can no longer connect to the computer it is paired with now. Only continue if you scanned the code on your own computer just now.",
+  replaceKeep: "Keep the current pairing",
+  replaceConfirm: "Pair with a new computer",
+
   keyMissingTitle: "This phone lost its key",
   keyMissingBody:
     "The computer still knows this browser, but the encryption key that was stored here is gone. Clearing site data does that. Pair again to make a new one.",
@@ -243,6 +256,13 @@ const zh: Messages = {
   pairCodeHint: "只能輸入到你自己電腦上的 AI Shelf。QR Code 出現兩分鐘後，這組配對碼就會失效。",
   pairCodeName: (name) => `電腦上會把這支手機顯示為「${name}」。`,
   pairCancel: "取消",
+
+  replaceTitle: "這支手機已經配對過",
+  replaceBody: "這支手機已經與一台電腦配對。要改為與新的電腦配對嗎？",
+  replaceHint:
+    "新的配對完成後，這支手機就無法再連到目前配對的電腦。只有在你剛剛從自己的電腦掃描 QR Code 時才繼續。",
+  replaceKeep: "保留目前的配對",
+  replaceConfirm: "與新的電腦配對",
 
   keyMissingTitle: "這支手機的金鑰不見了",
   keyMissingBody:

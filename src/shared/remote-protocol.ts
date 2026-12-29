@@ -39,6 +39,11 @@ export const REMOTE_COOKIE_NAME = "aishelf_remote";
 
 /** A pairing offer is single use and dies this long after it was shown. */
 export const REMOTE_PAIRING_TTL_MS = 2 * 60_000;
+/**
+ * A finished pairing can still be collected this long after its offer expired,
+ * so a code typed in the offer's last second does not strand the phone.
+ */
+export const REMOTE_PAIRING_RESULT_GRACE_MS = 30_000;
 /** A paired device that stays away this long has to pair again. */
 export const REMOTE_SESSION_IDLE_MS = 30 * 24 * 60 * 60_000;
 /** Longest `deviceName` a pairing request may carry, in JS string units. */
@@ -196,7 +201,7 @@ export type RemoteClientMessage =
   | { t: "hello"; v: number }
   /** Start receiving a session; the server answers with one `snapshot`. */
   | { t: "attach"; sessionId: string; ack: number }
-  | { t: "detach"; sessionId: string }
+  | { t: "detach"; sessionId: string; ack: number }
   /** Keystrokes for an attached session. */
   | { t: "input"; sessionId: string; data: string; ack: number }
   /** Resize the PTY itself. Every viewer, the desktop included, sees the new size. */
@@ -295,7 +300,8 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
       if (!isSessionId(msg.sessionId) || !isAck(msg.ack)) return null;
       return { t: "attach", sessionId: msg.sessionId, ack: msg.ack };
     case "detach":
-      return isSessionId(msg.sessionId) ? { t: "detach", sessionId: msg.sessionId } : null;
+      if (!isSessionId(msg.sessionId) || !isAck(msg.ack)) return null;
+      return { t: "detach", sessionId: msg.sessionId, ack: msg.ack };
     case "input":
       if (!isSessionId(msg.sessionId) || typeof msg.data !== "string") return null;
       if (msg.data.length === 0 || msg.data.length > REMOTE_MAX_INPUT_CHARS) return null;

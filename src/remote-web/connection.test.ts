@@ -394,10 +394,10 @@ describe("RemoteConnection ack (R5)", () => {
       ack: 4,
     });
 
-    // These carry no ack at all, not even on the wire.
+    // Detaching changes what the desktop does with the session, so it is acked too.
     rig.conn.send({ t: "detach", sessionId: "s1" });
-    const detach = await peer.next();
-    assert.deepEqual(rawOf(detach), { t: "detach", sessionId: "s1" });
+    assert.deepEqual(await peer.next(), { t: "detach", sessionId: "s1", ack: 4 });
+    // This carries no ack at all, not even on the wire.
     rig.conn.send({ t: "ping", id: 9 });
     assert.deepEqual(rawOf(await peer.next()), { t: "ping", id: 9 });
 

@@ -14,6 +14,7 @@ import {
   base64UrlEncode,
   derivePairingKeys,
   isE2eeDeviceId,
+  monotonicNow,
   pairCommit,
   pairPollTag,
   pairSas,
@@ -22,6 +23,7 @@ import {
   type E2eeCrypto,
 } from "../shared/remote-e2ee.js";
 import {
+  REMOTE_PAIRING_RESULT_GRACE_MS,
   REMOTE_PAIRING_TTL_MS,
   REMOTE_PAIR_DEVICE_NAME_MAX_CHARS,
   REMOTE_PAIR_POLL_PATH,
@@ -152,7 +154,7 @@ export function pairDeviceName(name: string): string {
  */
 export async function runPairing(options: PairingOptions): Promise<PairingOutcome> {
   const { crypto, offer, transport, keyStore } = options;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? monotonicNow;
   const sleep = options.sleep ?? defaultSleep;
   const pollIntervalMs = options.pollIntervalMs ?? E2EE_PAIR_POLL_INTERVAL_MS;
   const requestAttempts = options.requestAttempts ?? 3;
@@ -212,8 +214,9 @@ export async function runPairing(options: PairingOptions): Promise<PairingOutcom
   if (started.kind === "error") return fail(started.reason);
   const nd = base64UrlDecodeExact(started.body.nd, E2EE_PAIR_NONCE_BYTES);
   if (!nd) return fail("failed");
-  // The offer cannot outlive this, whenever in its two minutes it was scanned.
-  const deadline = now() + REMOTE_PAIRING_TTL_MS;
+  // The offer cannot outlive this, whenever in its two minutes it was scanned;
+  // a result made in its last moments waits on the desktop a little longer.
+  const deadline = now() + REMOTE_PAIRING_TTL_MS + REMOTE_PAIRING_RESULT_GRACE_MS;
 
   // ── 3. Reveal, and work out the code ─────────────────────────────────────
   const revealBody: RemotePairRevealRequest = {
