@@ -19,6 +19,7 @@ import {
   type GridSize,
 } from "../lib/font-fit.js";
 import { isTerminalReply, splitInput } from "../lib/input.js";
+import { nextSgrMouseMode, wheelReport } from "../lib/wheel.js";
 import {
   NO_MODIFIERS,
   applyStickyModifiers,
@@ -124,6 +125,8 @@ export class TerminalSession {
   /** Keep the cursor row in view; off while the user is panning around. */
   private followCursor = true;
   private lineRemainder = 0;
+  /** The program asked for SGR mouse reports (DECSET 1006). */
+  private sgrMouse = false;
   private pasting = false;
   private disposed = false;
 
@@ -176,6 +179,15 @@ export class TerminalSession {
 
     const subscriptions = [
       this.term.onData((data) => this.handleData(data)),
+      // Returning false leaves the sequence to xterm.js; this only listens in.
+      this.term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
+        this.sgrMouse = nextSgrMouseMode(this.sgrMouse, params.flat(), true);
+        return false;
+      }),
+      this.term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (params) => {
+        this.sgrMouse = nextSgrMouseMode(this.sgrMouse, params.flat(), false);
+        return false;
+      }),
       this.term.onWriteParsed(() => this.scheduleFollow()),
       this.term.onScroll(() => this.syncScrolledUp()),
     ];
@@ -402,6 +414,7 @@ export class TerminalSession {
         if (this.gate.attached) this.gate = createPtyReplayGate();
         // In band, not `term.reset()`: that leaves xterm's queued writes alone, and
         // they would then be parsed onto the fresh screen ahead of the snapshot.
+        this.sgrMouse = false;
         this.term.write("\x1bc");
         this.applyPtySize(message.cols, message.rows);
         for (const chunk of completePtyReplay(this.gate, message.buffer, message.endSeq)) {
@@ -520,6 +533,22 @@ export class TerminalSession {
     if (lines === 0) return;
     this.lineRemainder -= lines;
 
+    const mouse = this.term.modes.mouseTrackingMode;
+    if (mouse !== "none" && mouse !== "x10") {
+      // The program scrolls its own view (Claude Code, vim, less with mouse on).
+      // Arrow keys here would walk its input history instead of the transcript.
+      if (!this.canSendInput()) return;
+      const report = wheelReport(
+        lines < 0 ? "up" : "down",
+        Math.ceil(this.term.cols / 2),
+        Math.ceil(this.term.rows / 2),
+        this.sgrMouse,
+      );
+      if (!report) return;
+      const count = Math.min(Math.abs(lines), MAX_ARROWS_PER_STEP);
+      this.connection.send({ t: "input", sessionId: this.sessionId, data: report.repeat(count) });
+      return;
+    }
     if (this.term.buffer.active.type === "alternate") {
       // Full-screen programs have no scrollback; xterm.js sends arrows for the wheel too.
       if (!this.canSendInput()) return;

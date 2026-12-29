@@ -78,13 +78,13 @@ const en: Messages = {
   pairErrorDisabled: "Remote access is turned off on the computer.",
   pairErrorBadRequest: "Pairing failed. Create a new code on the computer and scan it again.",
   pairErrorNetwork:
-    "Could not reach the computer. Check that it is on and that Tailscale is connected on both devices, then scan a new code.",
+    "Could not reach the computer. Check that it is on and that this phone can reach it (same VPN or network), then scan a new code.",
   pairRevoked: "This device was removed on the computer. Pair it again to continue.",
   pairSignedOut: "This device is signed out.",
 
   unreachableTitle: "Can't reach your computer",
   unreachableBody:
-    "Check that the computer is on, AI Shelf is running and Tailscale is connected on both devices.",
+    "Check that the computer is on, AI Shelf is running and this phone can reach it (same VPN or network).",
   retry: "Try again",
 
   outdatedTitle: "Reload needed",
@@ -141,12 +141,12 @@ const zh: Messages = {
   pairErrorDisabled: "電腦上的遠端存取已關閉。",
   pairErrorBadRequest: "配對失敗。請在電腦上重新產生配對碼，再掃描一次。",
   pairErrorNetwork:
-    "無法連上電腦。請確認電腦已開機，且兩台裝置的 Tailscale 都已連線，再掃描新的配對碼。",
+    "無法連上電腦。請確認電腦已開機，且這支手機連得到它（同一個 VPN 或網路），再掃描新的配對碼。",
   pairRevoked: "這台裝置已在電腦上被移除。請重新配對。",
   pairSignedOut: "這台裝置已登出。",
 
   unreachableTitle: "無法連上電腦",
-  unreachableBody: "請確認電腦已開機、AI Shelf 正在執行，且兩台裝置的 Tailscale 都已連線。",
+  unreachableBody: "請確認電腦已開機、AI Shelf 正在執行，且這支手機連得到它（同一個 VPN 或網路）。",
   retry: "再試一次",
 
   outdatedTitle: "需要重新載入",

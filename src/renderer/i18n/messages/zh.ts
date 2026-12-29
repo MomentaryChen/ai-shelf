@@ -404,7 +404,7 @@ export const zh: Record<MessageKey, string> = {
   "settings.remote.addressClear": "移除",
   "settings.remote.addressInvalid": "請輸入以 https:// 開頭的位址，例如 https://pc.tail1234.ts.net。",
   "settings.remote.publishHint":
-    "伺服器只接受這台電腦本機的連線（127.0.0.1:{port}）。要從手機開啟，需透過 HTTPS 發布到你的 tailnet。在終端機執行一次：",
+    "伺服器只接受這台電腦本機的連線（127.0.0.1:{port}）。要從手機開啟，需要在它前面放一個 HTTPS 位址：Tailscale、Cloudflare Tunnel、ngrok 或你自己的反向代理都可以，再把該位址填在上方。使用 Tailscale 時，執行一次下列指令後位址會自動偵測：",
   "settings.remote.copy": "複製",
   "settings.remote.copied": "已複製",
   "settings.remote.devices": "裝置",
