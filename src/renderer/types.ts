@@ -13,6 +13,11 @@ import type {
   ChangeReviewRequest,
 } from "../shared/git-change-review.js";
 import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
+import type {
+  RemoteAccessState,
+  RemotePairingOffer,
+  RemoteTerminalInfo,
+} from "../shared/remote-protocol.js";
 import type { PtySessionSearchResult } from "../shared/pty-output-search.js";
 import type { CloudSyncStateDoc, SyncBundle, SyncMeta, SyncStatus } from "../shared/sync-types.js";
 
@@ -1403,6 +1408,17 @@ export interface ElectronAPI {
   gitShipPr: (
     req: ChangeReviewRequest & { message?: string; base?: string },
   ) => Promise<ShipPrResult>;
+  remoteAccessGetState: () => Promise<RemoteAccessState>;
+  remoteAccessSetEnabled: (enabled: boolean) => Promise<RemoteAccessState>;
+  /** Null goes back to the address detected from Tailscale. */
+  remoteAccessSetBaseUrl: (baseUrl: string | null) => Promise<RemoteAccessState>;
+  /** Replaces any pairing code already on screen. */
+  remoteAccessCreatePairing: () => Promise<RemotePairingOffer | { error: string }>;
+  remoteAccessCancelPairing: () => Promise<void>;
+  remoteAccessRevokeDevice: (deviceId: string) => Promise<RemoteAccessState>;
+  onRemoteAccessState: (cb: (state: RemoteAccessState) => void) => () => void;
+  /** Declare every terminal this window has open, so paired devices can list them. */
+  remoteTerminalsSync: (terminals: RemoteTerminalInfo[]) => void;
 }
 
 export type WslDistroRow = {

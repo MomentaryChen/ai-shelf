@@ -1,0 +1,427 @@
+/**
+ * Protocol and per-socket state for remote access, with no real sockets in it:
+ * a connection only sees `send`, `bufferedAmount` and `close`, so the whole
+ * state machine runs against fakes in tests. remote-server.ts wires it to `ws`.
+ */
+import { ptyBytesAfter } from "../../shared/pty-attach-replay.js";
+import {
+  REMOTE_PROTOCOL_VERSION,
+  parseRemoteClientMessage,
+  type RemoteErrorCode,
+  type RemotePtyBridge,
+  type RemotePtyEvent,
+  type RemoteServerMessage,
+  type RemoteTerminalState,
+} from "../../shared/remote-protocol.js";
+
+/** WebSocket close codes the hub asks for. */
+export const REMOTE_CLOSE_POLICY = 1008;
+export const REMOTE_CLOSE_REVOKED = 4001;
+
+export interface RemoteHubLimits {
+  /** Attached sessions per socket. */
+  maxAttached: number;
+  /** Invalid frames tolerated before the socket is closed. */
+  maxBadFrames: number;
+  /** Above this many buffered bytes a socket stops receiving `data`. */
+  highWaterBytes: number;
+  /** A stalled socket resyncs once its buffer is back under this. */
+  lowWaterBytes: number;
+  /** Minimum gap between two `terminals` broadcasts. */
+  terminalsCoalesceMs: number;
+}
+
+export const DEFAULT_REMOTE_HUB_LIMITS: RemoteHubLimits = {
+  maxAttached: 8,
+  maxBadFrames: 3,
+  highWaterBytes: 4 * 1024 * 1024,
+  lowWaterBytes: 512 * 1024,
+  terminalsCoalesceMs: 100,
+};
+
+/** The socket as the hub sees it. */
+export interface RemoteHubSocket {
+  send(msg: RemoteServerMessage): void;
+  /** Bytes accepted by `send` that have not reached the network yet. */
+  bufferedAmount(): number;
+  close(code: number, reason: string): void;
+}
+
+export interface RemoteHubDevice {
+  id: string;
+  name: string;
+}
+
+interface Attachment {
+  /** `endSeq` of everything this socket was sent for the session. */
+  sentSeq: number;
+  /** Output is being dropped; a snapshot is owed once the socket drains. */
+  stalled: boolean;
+  /** A snapshot went out before, so the next one replaces drawn output. */
+  drawn: boolean;
+  /** PTY size before this connection first resized it. */
+  sizeBefore?: { cols: number; rows: number };
+  /** The size this connection last set. */
+  sizeSet?: { cols: number; rows: number };
+}
+
+export class RemoteHubConnection {
+  private readonly attached = new Map<string, Attachment>();
+  private helloDone = false;
+  private closed = false;
+  private badFrames = 0;
+  private terminalsOwed = false;
+
+  constructor(
+    readonly device: RemoteHubDevice,
+    private readonly socket: RemoteHubSocket,
+    private readonly bridge: RemotePtyBridge,
+    private readonly limits: RemoteHubLimits,
+    private readonly onDispose: (conn: RemoteHubConnection) => void,
+  ) {}
+
+  /** `hello` was accepted. */
+  get ready(): boolean {
+    return this.helloDone && !this.closed;
+  }
+
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  attachedSessionIds(): string[] {
+    return [...this.attached.keys()];
+  }
+
+  /** Some output was dropped and a resync is pending. */
+  get stalled(): boolean {
+    if (this.terminalsOwed) return true;
+    for (const a of this.attached.values()) if (a.stalled) return true;
+    return false;
+  }
+
+  /** One text frame from the client; null stands for a frame that is not text. */
+  handleFrame(raw: string | null): void {
+    if (this.closed) return;
+    const msg = raw === null ? null : parseRemoteClientMessage(raw);
+
+    if (!this.helloDone) {
+      if (!msg || msg.t !== "hello") {
+        this.fail("bad_message", "expected hello");
+        return;
+      }
+      if (msg.v !== REMOTE_PROTOCOL_VERSION) {
+        this.fail("unsupported_version", "unsupported protocol version");
+        return;
+      }
+      this.helloDone = true;
+      this.socket.send({
+        t: "welcome",
+        v: REMOTE_PROTOCOL_VERSION,
+        deviceName: this.device.name,
+        terminals: this.bridge.listTerminals(),
+      });
+      return;
+    }
+
+    if (!msg || msg.t === "hello") {
+      this.badFrame();
+      return;
+    }
+
+    switch (msg.t) {
+      case "attach":
+        this.attach(msg.sessionId);
+        return;
+      case "detach":
+        this.release(msg.sessionId);
+        return;
+      case "input":
+        if (!this.attached.has(msg.sessionId)) {
+          this.error("not_attached", msg.sessionId);
+        } else if (!this.bridge.write(msg.sessionId, msg.data)) {
+          this.error("unknown_session", msg.sessionId);
+        }
+        return;
+      case "resize":
+        if (!this.attached.has(msg.sessionId)) {
+          this.error("not_attached", msg.sessionId);
+        } else {
+          this.resize(msg.sessionId, msg.cols, msg.rows);
+        }
+        return;
+      case "ping":
+        this.socket.send({ t: "pong", id: msg.id });
+        return;
+    }
+  }
+
+  /** A `data`, `exit` or `meta` event from the bridge. */
+  handleEvent(event: Exclude<RemotePtyEvent, { kind: "terminals" }>): void {
+    if (!this.ready) return;
+    const a = this.attached.get(event.sessionId);
+    if (!a) return;
+
+    if (event.kind === "data") {
+      if (a.stalled) return;
+      if (this.socket.bufferedAmount() > this.limits.highWaterBytes) {
+        a.stalled = true;
+        return;
+      }
+      const data = ptyBytesAfter(a.sentSeq, event);
+      if (!data) return;
+      a.sentSeq = event.endSeq;
+      this.socket.send({ t: "data", sessionId: event.sessionId, data, endSeq: event.endSeq });
+      return;
+    }
+
+    // Small and rare, and the client needs them even while output is paused.
+    if (event.kind === "exit") {
+      this.socket.send({ t: "exit", sessionId: event.sessionId, exitCode: event.exitCode });
+    } else {
+      this.socket.send({
+        t: "meta",
+        sessionId: event.sessionId,
+        alive: event.alive,
+        cols: event.cols,
+        rows: event.rows,
+        exitCode: event.exitCode,
+        commandRunning: event.commandRunning,
+      });
+    }
+  }
+
+  sendTerminals(terminals: RemoteTerminalState[]): void {
+    if (!this.ready) return;
+    if (this.socket.bufferedAmount() > this.limits.highWaterBytes) {
+      this.terminalsOwed = true;
+      return;
+    }
+    this.terminalsOwed = false;
+    this.socket.send({ t: "terminals", terminals });
+  }
+
+  /**
+   * Call whenever the socket may have drained. Sends the snapshots owed to
+   * stalled sessions, one at a time so a large buffer cannot pile up again.
+   */
+  poll(): void {
+    if (!this.ready || !this.stalled) return;
+    if (this.socket.bufferedAmount() > this.limits.lowWaterBytes) return;
+
+    if (this.terminalsOwed) {
+      this.terminalsOwed = false;
+      this.socket.send({ t: "terminals", terminals: this.bridge.listTerminals() });
+    }
+    for (const [sessionId, a] of this.attached) {
+      if (!a.stalled) continue;
+      if (this.socket.bufferedAmount() > this.limits.highWaterBytes) return;
+      this.sendSnapshot(sessionId, a);
+    }
+  }
+
+  /** Tell the client its device was revoked and cut it off. */
+  revoke(): void {
+    if (this.closed) return;
+    this.socket.send({ t: "error", code: "revoked" });
+    this.shut(REMOTE_CLOSE_REVOKED, "revoked");
+  }
+
+  /** The socket is gone (or about to be); forget everything about it. */
+  dispose(): void {
+    for (const sessionId of [...this.attached.keys()]) this.release(sessionId);
+    if (this.closed) return;
+    this.closed = true;
+    this.onDispose(this);
+  }
+
+  private sizeOf(sessionId: string): { cols: number; rows: number; alive: boolean } | null {
+    return this.bridge.listTerminals().find((t) => t.sessionId === sessionId) ?? null;
+  }
+
+  private resize(sessionId: string, cols: number, rows: number): void {
+    const a = this.attached.get(sessionId);
+    if (!a) return;
+    const before = a.sizeBefore ? null : this.sizeOf(sessionId);
+    if (!this.bridge.resize(sessionId, cols, rows)) {
+      this.error("unknown_session", sessionId);
+      return;
+    }
+    if (before) a.sizeBefore = { cols: before.cols, rows: before.rows };
+    a.sizeSet = { cols, rows };
+  }
+
+  /**
+   * Stop following a session. A phone that sized the PTY to itself and then
+   * vanished (closed tab, lost network) would leave the desktop pane wrapped at
+   * phone width, and the desktop does not re-send a size it thinks is current.
+   * Put the size back unless someone else has changed it since.
+   */
+  private release(sessionId: string): void {
+    const a = this.attached.get(sessionId);
+    if (!a) return;
+    this.attached.delete(sessionId);
+    const { sizeBefore, sizeSet } = a;
+    if (!sizeBefore || !sizeSet) return;
+    if (sizeBefore.cols === sizeSet.cols && sizeBefore.rows === sizeSet.rows) return;
+    const now = this.sizeOf(sessionId);
+    if (!now?.alive || now.cols !== sizeSet.cols || now.rows !== sizeSet.rows) return;
+    this.bridge.resize(sessionId, sizeBefore.cols, sizeBefore.rows);
+  }
+
+  private attach(sessionId: string): void {
+    let a = this.attached.get(sessionId);
+    if (!a) {
+      if (this.bridge.snapshot(sessionId) === null) {
+        this.error("unknown_session", sessionId);
+        return;
+      }
+      if (this.attached.size >= this.limits.maxAttached) {
+        // The contract has no dedicated code for the cap.
+        this.error("too_many_sessions", sessionId);
+        return;
+      }
+      a = { sentSeq: 0, stalled: false, drawn: false };
+      this.attached.set(sessionId, a);
+    } else {
+      // An explicit re-attach starts over on the client side.
+      a.drawn = false;
+    }
+
+    if (this.socket.bufferedAmount() > this.limits.highWaterBytes) {
+      a.stalled = true;
+      return;
+    }
+    this.sendSnapshot(sessionId, a);
+  }
+
+  private sendSnapshot(sessionId: string, a: Attachment): void {
+    // Read and send in one synchronous step: no bridge event can land between
+    // the read and the moment `sentSeq` starts filtering live data.
+    const snap = this.bridge.snapshot(sessionId);
+    if (!snap) {
+      this.attached.delete(sessionId);
+      this.error("unknown_session", sessionId);
+      return;
+    }
+    const reset = a.drawn;
+    a.sentSeq = snap.endSeq;
+    a.stalled = false;
+    a.drawn = true;
+    this.socket.send({
+      t: "snapshot",
+      sessionId,
+      buffer: snap.buffer,
+      endSeq: snap.endSeq,
+      cols: snap.cols,
+      rows: snap.rows,
+      alive: snap.alive,
+      exitCode: snap.exitCode,
+      reset,
+    });
+  }
+
+  private badFrame(): void {
+    this.badFrames += 1;
+    if (this.badFrames >= this.limits.maxBadFrames) {
+      this.fail("bad_message", "too many invalid frames");
+    } else {
+      this.error("bad_message");
+    }
+  }
+
+  private error(code: RemoteErrorCode, sessionId?: string): void {
+    this.socket.send(
+      sessionId === undefined ? { t: "error", code } : { t: "error", code, sessionId },
+    );
+  }
+
+  private fail(code: RemoteErrorCode, reason: string): void {
+    this.error(code);
+    this.shut(REMOTE_CLOSE_POLICY, reason);
+  }
+
+  private shut(code: number, reason: string): void {
+    this.dispose();
+    this.socket.close(code, reason);
+  }
+}
+
+/** Every live connection plus the single bridge subscription that feeds them. */
+export class RemoteHub {
+  private readonly conns = new Set<RemoteHubConnection>();
+  private readonly limits: RemoteHubLimits;
+  private unsubscribe: (() => void) | null = null;
+  private terminalsTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastTerminalsAt = Number.NEGATIVE_INFINITY;
+
+  constructor(
+    private readonly bridge: RemotePtyBridge,
+    limits: Partial<RemoteHubLimits> = {},
+    private readonly now: () => number = Date.now,
+  ) {
+    this.limits = { ...DEFAULT_REMOTE_HUB_LIMITS, ...limits };
+  }
+
+  start(): void {
+    if (this.unsubscribe) return;
+    this.unsubscribe = this.bridge.subscribe((event) => {
+      this.onEvent(event);
+    });
+  }
+
+  /** Release the bridge subscription and drop every connection (without closing sockets). */
+  stop(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    if (this.terminalsTimer) clearTimeout(this.terminalsTimer);
+    this.terminalsTimer = null;
+    for (const conn of [...this.conns]) conn.dispose();
+  }
+
+  open(device: RemoteHubDevice, socket: RemoteHubSocket): RemoteHubConnection {
+    const conn = new RemoteHubConnection(device, socket, this.bridge, this.limits, (c) => {
+      this.conns.delete(c);
+    });
+    this.conns.add(conn);
+    return conn;
+  }
+
+  connections(): RemoteHubConnection[] {
+    return [...this.conns];
+  }
+
+  /** Resync the sockets that drained. Cheap when nothing is stalled. */
+  poll(): void {
+    for (const conn of this.conns) conn.poll();
+  }
+
+  private onEvent(event: RemotePtyEvent): void {
+    if (event.kind === "terminals") {
+      this.scheduleTerminals();
+      return;
+    }
+    for (const conn of this.conns) conn.handleEvent(event);
+  }
+
+  private scheduleTerminals(): void {
+    if (this.terminalsTimer) return;
+    const wait = this.lastTerminalsAt + this.limits.terminalsCoalesceMs - this.now();
+    if (wait <= 0) {
+      this.broadcastTerminals();
+      return;
+    }
+    this.terminalsTimer = setTimeout(() => {
+      this.terminalsTimer = null;
+      this.broadcastTerminals();
+    }, wait);
+    this.terminalsTimer.unref();
+  }
+
+  private broadcastTerminals(): void {
+    this.lastTerminalsAt = this.now();
+    if (this.conns.size === 0) return;
+    const terminals = this.bridge.listTerminals();
+    for (const conn of this.conns) conn.sendTerminals(terminals);
+  }
+}

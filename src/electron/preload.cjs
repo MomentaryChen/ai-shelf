@@ -417,4 +417,18 @@ contextBridge.exposeInMainWorld("api", {
   gitShipCommit: (req) => ipcRenderer.invoke("git-ship-commit", req),
   gitShipPush: (req) => ipcRenderer.invoke("git-ship-push", req),
   gitShipPr: (req) => ipcRenderer.invoke("git-ship-pr", req),
+  // Channel names mirror REMOTE_IPC in src/shared/remote-protocol.ts.
+  remoteAccessGetState: () => ipcRenderer.invoke("remote-access-get-state"),
+  remoteAccessSetEnabled: (enabled) => ipcRenderer.invoke("remote-access-set-enabled", enabled),
+  remoteAccessSetBaseUrl: (baseUrl) => ipcRenderer.invoke("remote-access-set-base-url", baseUrl),
+  remoteAccessCreatePairing: () => ipcRenderer.invoke("remote-access-create-pairing"),
+  remoteAccessCancelPairing: () => ipcRenderer.invoke("remote-access-cancel-pairing"),
+  remoteAccessRevokeDevice: (deviceId) =>
+    ipcRenderer.invoke("remote-access-revoke-device", deviceId),
+  onRemoteAccessState: (cb) => {
+    const handler = (_e, state) => cb(state);
+    ipcRenderer.on("remote-access-state", handler);
+    return () => ipcRenderer.off("remote-access-state", handler);
+  },
+  remoteTerminalsSync: (terminals) => ipcRenderer.send("remote-terminals-sync", terminals),
 });
