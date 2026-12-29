@@ -70,6 +70,24 @@ export interface TerminalSessionOptions {
 }
 
 const FIT_DEBOUNCE_MS = 250;
+const FIT_PREFERENCE_KEY = "aishelf.remote.fit";
+
+/** Fit is the default; only an explicit "off" is remembered as mirror. */
+function readFitPreference(): boolean {
+  try {
+    return window.localStorage.getItem(FIT_PREFERENCE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function writeFitPreference(fit: boolean): void {
+  try {
+    window.localStorage.setItem(FIT_PREFERENCE_KEY, fit ? "1" : "0");
+  } catch {
+    /* private mode: the choice lasts for this page only */
+  }
+}
 /** Arrow keys sent per drag step in a full-screen program; keeps a fling from flooding it. */
 const MAX_ARROWS_PER_STEP = 5;
 
@@ -127,6 +145,8 @@ export class TerminalSession {
   private lineRemainder = 0;
   /** The program asked for SGR mouse reports (DECSET 1006). */
   private sgrMouse = false;
+  /** Size each terminal to this phone on opening it, until the user says otherwise. */
+  private wantFit = readFitPreference();
   private pasting = false;
   private disposed = false;
 
@@ -279,6 +299,8 @@ export class TerminalSession {
 
   /** Switch between drawing the desktop's size and resizing the PTY to this phone. */
   toggleFit(): void {
+    this.wantFit = this.state.mode === "mirror";
+    writeFitPreference(this.wantFit);
     if (this.state.mode === "mirror") {
       if (!this.canSendInput()) return;
       this.restoreSize = { cols: this.term.cols, rows: this.term.rows };
@@ -411,7 +433,16 @@ export class TerminalSession {
       case "snapshot": {
         if (message.sessionId !== this.sessionId) return;
         // A second snapshot on the same attach replaces what was drawn.
+        const firstOfAttach = !this.gate.attached;
         if (this.gate.attached) this.gate = createPtyReplayGate();
+        if (firstOfAttach) {
+          // A new attach starts from the desktop's size: the server put it back
+          // when the last connection ended, so an earlier fit no longer holds.
+          window.clearTimeout(this.fitTimer);
+          this.restoreSize = null;
+          this.lastRequest = null;
+          if (this.state.mode !== "mirror") this.patch({ mode: "mirror" });
+        }
         // In band, not `term.reset()`: that leaves xterm's queued writes alone, and
         // they would then be parsed onto the fresh screen ahead of the snapshot.
         this.sgrMouse = false;
@@ -429,6 +460,17 @@ export class TerminalSession {
           scrolledUp: false,
         });
         this.scheduleFollow();
+        if (
+          firstOfAttach &&
+          this.wantFit &&
+          message.alive &&
+          isGridSize(message.cols, message.rows)
+        ) {
+          this.restoreSize = { cols: message.cols, rows: message.rows };
+          this.patch({ mode: "fit" });
+          this.layout();
+          this.requestFit();
+        }
         return;
       }
       case "data": {
