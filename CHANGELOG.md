@@ -7,11 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
-## [Unreleased]
+## [6.0.0] - 2026-12-29
+
+Control your open terminals from a paired phone browser, end-to-end encrypted, and open a single profile in WSL.
 
 ### Added
 
+- **Remote access** — A paired phone browser can see the open terminals, read and scroll their output, and type into them. It is off by default and is turned on in **Settings → Remote access**. The desktop app has to be running. The phone reaches it through Tailscale or another HTTPS address. See the [remote access guide](docs/remote-access.md).
+- **Pairing and encryption** — A phone is paired once, with a QR code and a 6-digit code typed on the computer. Terminal output and keystrokes are end-to-end encrypted between the phone and the computer. A paired device can type into every open terminal, the same as sitting at the computer.
+- **Terminals on the phone** — The list shows one workspace at a time, grouped by profile, with terminals waiting for input first. From the phone you can start a new terminal, close one, and swipe sideways to change terminal. The phone page has its own theme choice.
+- **Local network access** — An optional setting, off by default, lets a phone on the same network connect over plain HTTP without a tunnel. Output and keystrokes stay encrypted, but the page itself can be altered by someone who controls the network, so use it only on a network you trust.
+- **Connected devices** — While a paired device is connected, the title bar shows how many. Its menu disconnects a device, which then stays paired but cannot connect until it is allowed again in Settings.
 - **WSL per profile** — On Windows, Profile settings → **Connection (WSL / SSH)** can open every terminal of that profile in a chosen WSL distro. The shell in Settings and other profiles are not changed. The profile folder can be a Linux path such as `/home/you/project`.
+
+### Fixed
+
+- **Sidebar reorder** — Dragging a profile to reorder it works again when there are several workspaces. The whole row can be dragged, and a line shows where it will land.
+- **Title bar overlap** — The scanning text no longer pushes **+ Pane** under the **Commands** button at the default window size.
+
+### Changed
+
+- **Documentation visuals** — Refreshed the page screenshots and README demo GIFs for v6.0.0.
+
+[6.0.0]: https://github.com/MomentaryChen/ai-shelf/releases/tag/v6.0.0
 
 ## [5.6.1] - 2026-12-07
 
