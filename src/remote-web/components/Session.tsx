@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState } from "react";
-import type { RemoteTerminalState } from "../../shared/remote-protocol.js";
+import { useEffect, useReducer, useRef, useState } from "react";
+import type { RemoteLaunchProfile, RemoteTerminalState } from "../../shared/remote-protocol.js";
 import { fetchSession } from "../api.js";
 import { RemoteConnection, type ConnectionStatus, type StopReason } from "../connection.js";
 import type { Messages } from "../lib/i18n.js";
 import type { DeviceIdentity, DeviceKeyStore } from "../lib/keystore.js";
+import {
+  NEW_TERMINAL_CLOSED,
+  createdTerminalToOpen,
+  newTerminalTimeoutMs,
+  reduceNewTerminal,
+} from "../lib/new-terminal.js";
 import { countWaiting } from "../lib/terminals.js";
+import { NewTerminalSheet } from "./NewTerminalSheet.js";
 import { Toast } from "./Screens.js";
 import { TerminalList } from "./TerminalList.js";
 import { TerminalView } from "./TerminalView.js";
@@ -42,6 +49,10 @@ export function Session(props: SessionProps) {
   const [openId, setOpenId] = useState<string | null>(sessionIdFromHistory);
   /** Counts up with every refused input, so a second one restarts the timer. */
   const [inputNotSent, setInputNotSent] = useState(0);
+  /** What the desktop lets this phone start; empty until it says, and when it offers nothing. */
+  const [launchProfiles, setLaunchProfiles] = useState<RemoteLaunchProfile[]>([]);
+  const [newTerminal, dispatchNewTerminal] = useReducer(reduceNewTerminal, NEW_TERMINAL_CLOSED);
+  const createReqId = useRef(0);
 
   const onStopped = useRef(props.onStopped);
   onStopped.current = props.onStopped;
@@ -62,9 +73,17 @@ export function Session(props: SessionProps) {
       } else if (message.t === "terminals") {
         setTerminals(message.terminals);
         setListKnown(true);
+      } else if (message.t === "launch") {
+        setLaunchProfiles(Array.isArray(message.profiles) ? message.profiles : []);
+      } else if (message.t === "created" || message.t === "create_error") {
+        dispatchNewTerminal({ type: "message", message });
       }
     });
-    conn.onStatus(setStatus);
+    conn.onStatus((next) => {
+      setStatus(next);
+      // The answer to a request in flight went with the socket.
+      if (next !== "connected") dispatchNewTerminal({ type: "disconnected" });
+    });
     conn.onNotice(() => setInputNotSent((count) => count + 1));
     setConnection(conn);
     conn.start();
@@ -113,6 +132,41 @@ export function Session(props: SessionProps) {
     setOpenId(sessionId);
   };
 
+  // The terminal this phone just started: open it as soon as the desktop lists it.
+  const createdId = createdTerminalToOpen(newTerminal, terminals);
+  useEffect(() => {
+    if (createdId === null) return;
+    dispatchNewTerminal({ type: "close" });
+    history.pushState({ terminal: createdId }, "");
+    setOpenId(createdId);
+  }, [createdId]);
+
+  const newTerminalTimeout = newTerminalTimeoutMs(newTerminal);
+  useEffect(() => {
+    if (newTerminalTimeout === null) return;
+    const timer = window.setTimeout(
+      () => dispatchNewTerminal({ type: "timeout" }),
+      newTerminalTimeout,
+    );
+    return () => window.clearTimeout(timer);
+    // A new step restarts the wait, even one with the same length.
+  }, [newTerminalTimeout, newTerminal.step]);
+
+  const pickLauncher = (launcherId: string) => {
+    if (newTerminal.step !== "launcher") return;
+    createReqId.current += 1;
+    const reqId = createReqId.current;
+    // Two ids the desktop handed out, and nothing else.
+    const sent =
+      connection?.send({
+        t: "create",
+        reqId,
+        profileId: newTerminal.profileId,
+        launcherId,
+      }) ?? false;
+    dispatchNewTerminal({ type: "pick_launcher", launcherId, reqId, sent });
+  };
+
   const unpair = () => {
     // Connected: the desktop is told, encrypted, and its `revoked` answer is
     // what deletes the keys. Otherwise the user's own request does (R7).
@@ -157,9 +211,22 @@ export function Session(props: SessionProps) {
         deviceName={deviceName}
         insecureContext={props.insecureContext}
         messages={messages}
+        launchProfiles={launchProfiles}
         onOpen={open}
+        onNewTerminal={(profileId) => dispatchNewTerminal({ type: "open", profileId })}
         onUnpair={unpair}
       />
+      {newTerminal.step !== "closed" && (
+        <NewTerminalSheet
+          state={newTerminal}
+          profiles={launchProfiles}
+          messages={messages}
+          onPickProfile={(profileId) => dispatchNewTerminal({ type: "pick_profile", profileId })}
+          onPickLauncher={pickLauncher}
+          onBack={() => dispatchNewTerminal({ type: "back" })}
+          onClose={() => dispatchNewTerminal({ type: "close" })}
+        />
+      )}
       {toast}
     </>
   );

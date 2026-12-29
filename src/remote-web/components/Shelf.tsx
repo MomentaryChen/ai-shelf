@@ -3,7 +3,13 @@ import type { Messages } from "../lib/i18n.js";
 import { BrandIcon } from "./Icons.js";
 
 /** The board the cards stand on; its front edge carries the shelf's name. */
-export function Plank(props: { label?: string; count?: string; accent?: string }) {
+export function Plank(props: {
+  label?: string;
+  count?: string;
+  accent?: string;
+  /** A control at the board's right end. */
+  children?: ReactNode;
+}) {
   return (
     <div className="plank">
       {props.accent && (
@@ -11,6 +17,7 @@ export function Plank(props: { label?: string; count?: string; accent?: string }
       )}
       <span className="plank-label">{props.label}</span>
       {props.count && <span className="plank-count">{props.count}</span>}
+      {props.children}
     </div>
   );
 }

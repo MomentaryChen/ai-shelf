@@ -435,4 +435,11 @@ contextBridge.exposeInMainWorld("api", {
     return () => ipcRenderer.off("remote-access-state", handler);
   },
   remoteTerminalsSync: (terminals) => ipcRenderer.send("remote-terminals-sync", terminals),
+  remoteLaunchOptionsSync: (profiles) => ipcRenderer.send("remote-launch-options-sync", profiles),
+  onRemoteCreateTerminal: (cb) => {
+    const handler = (_e, request) => cb(request);
+    ipcRenderer.on("remote-create-terminal", handler);
+    return () => ipcRenderer.off("remote-create-terminal", handler);
+  },
+  remoteCreateTerminalResult: (reply) => ipcRenderer.send("remote-create-terminal-result", reply),
 });

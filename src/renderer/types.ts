@@ -15,6 +15,9 @@ import type {
 import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
 import type {
   RemoteAccessState,
+  RemoteCreateTerminalReply,
+  RemoteCreateTerminalRequest,
+  RemoteLaunchProfileInfo,
   RemotePairingConfirmResult,
   RemotePairingOffer,
   RemoteTerminalInfo,
@@ -1435,6 +1438,11 @@ export interface ElectronAPI {
   onRemoteAccessState: (cb: (state: RemoteAccessState) => void) => () => void;
   /** Declare every terminal this window has open, so paired devices can list them. */
   remoteTerminalsSync: (terminals: RemoteTerminalInfo[]) => void;
+  /** Declare which profiles this window can open a terminal in, and with what, for paired devices. */
+  remoteLaunchOptionsSync: (profiles: RemoteLaunchProfileInfo[]) => void;
+  /** A paired device chose one of the declared options; main has checked the choice. */
+  onRemoteCreateTerminal: (cb: (request: RemoteCreateTerminalRequest) => void) => () => void;
+  remoteCreateTerminalResult: (reply: RemoteCreateTerminalReply) => void;
 }
 
 export type WslDistroRow = {

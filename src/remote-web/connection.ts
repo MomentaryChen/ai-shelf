@@ -101,7 +101,14 @@ export interface RemoteConnectionOptions {
 
 const SOCKET_OPEN = 1;
 /** Messages that change something on the desktop and so carry `ack` (R5). */
-const ACKED: ReadonlySet<string> = new Set(["attach", "detach", "input", "resize", "signout"]);
+const ACKED: ReadonlySet<string> = new Set([
+  "attach",
+  "detach",
+  "input",
+  "resize",
+  "signout",
+  "create",
+]);
 /** A `stale` error is about input only if some was sent this recently. */
 const RECENT_INPUT_MS = 20_000;
 

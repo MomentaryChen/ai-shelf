@@ -4,6 +4,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { E2EE_STALE_ACK_MS, E2eeFreshness, type E2eeAckVerdict } from "../../shared/remote-e2ee.js";
 import {
   REMOTE_PROTOCOL_VERSION,
+  type RemoteCreateResult,
+  type RemoteLaunchProfile,
   type RemotePtyBridge,
   type RemotePtyEvent,
   type RemoteServerMessage,
@@ -136,10 +138,13 @@ class FakeSocket {
 }
 
 /** Messages that change something and so carry `ack` (R5). */
-const ACKED = new Set(["attach", "detach", "input", "resize", "signout"]);
+const ACKED = new Set(["attach", "detach", "input", "resize", "signout", "create"]);
 
-function setup(limits: Partial<RemoteHubLimits> = {}, hooks: RemoteHubConnectionHooks = {}) {
-  const bridge = new FakeBridge();
+function setup<B extends FakeBridge = FakeBridge>(
+  limits: Partial<RemoteHubLimits> = {},
+  hooks: RemoteHubConnectionHooks = {},
+  bridge: B = new FakeBridge() as B,
+) {
   const clock = { now: 1_000_000 };
   const hub = new RemoteHub(bridge, limits, () => clock.now);
   hub.start();
@@ -924,5 +929,254 @@ describe("RemoteHub", () => {
     assert.equal(hub.connections().length, 0);
     bridge.emit({ kind: "terminals" });
     assert.deepEqual(socket.take(), []);
+  });
+});
+
+/** A desktop that offers one profile with two launchers and answers creates on demand. */
+class LaunchBridge extends FakeBridge {
+  offered: RemoteLaunchProfile[] = [
+    {
+      id: "P1",
+      profileKey: "w:p",
+      name: "P",
+      group: "Work",
+      accentColor: null,
+      launchers: [
+        { id: "T1", tool: "shell", label: "Shell", isDefault: false },
+        { id: "T2", tool: "claude", label: "Claude Code", isDefault: true },
+      ],
+    },
+  ];
+  /** What reached the desktop's lookup. */
+  readonly asked: Array<[string, string]> = [];
+  /** Settles the create in flight; null when none is. */
+  settle: ((result: RemoteCreateResult) => void) | null = null;
+  private started = 0;
+
+  launchOptions(): RemoteLaunchProfile[] {
+    return this.offered;
+  }
+  createTerminal(profileId: string, launcherId: string): Promise<RemoteCreateResult> {
+    this.asked.push([profileId, launcherId]);
+    const profile = this.offered.find((p) => p.id === profileId);
+    if (!profile?.launchers.some((l) => l.id === launcherId)) {
+      return Promise.resolve({ ok: false, code: "unknown_choice" });
+    }
+    return new Promise((resolve) => {
+      this.settle = (result) => {
+        this.settle = null;
+        resolve(result);
+      };
+    });
+  }
+  /** The window opened the terminal and declared it. */
+  succeed(): string {
+    this.started += 1;
+    const sessionId = `new${String(this.started)}`;
+    this.add(sessionId);
+    this.settle?.({ ok: true, sessionId });
+    return sessionId;
+  }
+}
+
+describe("RemoteHub create (Revision 4)", () => {
+  const CREATE = { t: "create", profileId: "P1", launcherId: "T2" };
+  /** Let the promise chain behind a settled create run. */
+  const settled = () => sleep(0);
+
+  function launching(limits: Partial<RemoteHubLimits> = {}) {
+    const ctx = setup(limits, {}, new LaunchBridge());
+    ctx.say({ t: "hello", v: REMOTE_PROTOCOL_VERSION });
+    return ctx;
+  }
+
+  it("offers the desktop's choices right after welcome and when they change", () => {
+    const { socket, bridge } = launching();
+    assert.deepEqual(
+      socket.take().map((m) => m.t),
+      ["welcome", "launch"],
+    );
+    bridge.offered = [];
+    bridge.emit({ kind: "launch" });
+    assert.deepEqual(socket.take(), [{ t: "launch", profiles: [] }]);
+  });
+
+  it("says nothing about launching when the desktop cannot start anything", () => {
+    const { socket, say } = setup();
+    say({ t: "hello", v: REMOTE_PROTOCOL_VERSION });
+    assert.deepEqual(
+      socket.take().map((m) => m.t),
+      ["welcome"],
+    );
+    say({ ...CREATE, reqId: 1 });
+    assert.deepEqual(socket.take(), [{ t: "create_error", reqId: 1, code: "desktop_unavailable" }]);
+  });
+
+  it("starts the chosen terminal and answers with its session id", async () => {
+    const { socket, bridge, say } = launching();
+    socket.take();
+    say({ ...CREATE, reqId: 5 });
+    assert.deepEqual(bridge.asked, [["P1", "T2"]]);
+    assert.deepEqual(socket.take(), []);
+    const sessionId = bridge.succeed();
+    await settled();
+    assert.deepEqual(socket.take(), [{ t: "created", reqId: 5, sessionId }]);
+  });
+
+  it("refuses ids the desktop did not offer", async () => {
+    const { socket, bridge, say } = launching();
+    socket.take();
+    say({ t: "create", reqId: 1, profileId: "P9", launcherId: "T2" });
+    await settled();
+    say({ t: "create", reqId: 2, profileId: "P1", launcherId: "claude" });
+    await settled();
+    assert.deepEqual(socket.take(), [
+      { t: "create_error", reqId: 1, code: "unknown_choice" },
+      { t: "create_error", reqId: 2, code: "unknown_choice" },
+    ]);
+    assert.equal(bridge.settle, null);
+    assert.deepEqual(bridge.listTerminals(), []);
+  });
+
+  it("refuses a create that was held back on the way, before any lookup", () => {
+    const { socket, bridge, say, clock } = launching();
+    socket.take();
+    const ack = socket.count;
+    // The desktop's list changed after the phone last heard from it...
+    bridge.emit({ kind: "launch" });
+    socket.take();
+    // ...and the request arrives after someone sat on it.
+    clock.now += E2EE_STALE_ACK_MS + 1;
+    say({ ...CREATE, reqId: 3, ack });
+    assert.deepEqual(socket.take(), [{ t: "create_error", reqId: 3, code: "stale" }]);
+    assert.deepEqual(bridge.asked, []);
+    // It did not count against the rate limit either: a fresh one goes through.
+    say({ ...CREATE, reqId: 4 });
+    assert.deepEqual(bridge.asked, [["P1", "T2"]]);
+  });
+
+  it("counts a create that acks frames never sent, or has no ack, as an invalid frame", () => {
+    const { socket, bridge, conn, say } = launching();
+    socket.take();
+    say({ ...CREATE, reqId: 1, ack: socket.count + 1 });
+    conn.handleFrame(JSON.stringify({ ...CREATE, reqId: 2 }));
+    conn.handleFrame(
+      JSON.stringify({ ...CREATE, reqId: 3, command: "calc.exe", profileId: "a b" }),
+    );
+    assert.deepEqual(bridge.asked, []);
+    assert.deepEqual(socket.take().at(-1), { t: "error", code: "bad_message" });
+    assert.deepEqual(socket.closed, {
+      code: REMOTE_CLOSE_POLICY,
+      reason: "too many invalid frames",
+    });
+  });
+
+  it("allows one create in flight per device, across its sockets", async () => {
+    const { socket, bridge, hub, say, clock } = launching();
+    socket.take();
+    say({ ...CREATE, reqId: 1 });
+    say({ ...CREATE, reqId: 2 });
+    assert.deepEqual(socket.take(), [{ t: "create_error", reqId: 2, code: "busy" }]);
+
+    // Reconnecting does not get the same device a second slot.
+    const second = new FakeSocket(() => clock.now);
+    const conn2 = hub.open({ id: "d1", name: "Phone" }, second);
+    conn2.handleFrame(JSON.stringify({ t: "hello", v: REMOTE_PROTOCOL_VERSION }));
+    second.take();
+    conn2.handleFrame(JSON.stringify({ ...CREATE, reqId: 9, ack: second.count }));
+    assert.deepEqual(second.take(), [{ t: "create_error", reqId: 9, code: "busy" }]);
+    assert.equal(bridge.asked.length, 1);
+
+    // Another device is not held up by it.
+    const other = new FakeSocket(() => clock.now);
+    const conn3 = hub.open({ id: "d2", name: "Tablet" }, other);
+    conn3.handleFrame(JSON.stringify({ t: "hello", v: REMOTE_PROTOCOL_VERSION }));
+    other.take();
+    bridge.succeed();
+    await settled();
+    conn3.handleFrame(JSON.stringify({ ...CREATE, reqId: 1, ack: other.count }));
+    assert.equal(bridge.asked.length, 2);
+  });
+
+  it("limits how many creates a device may ask for per minute", async () => {
+    const { socket, bridge, say, clock } = launching({
+      createPerWindow: 3,
+      createWindowMs: 60_000,
+    });
+    socket.take();
+    // Wrong ids count as much as right ones: guessing is limited too.
+    say({ t: "create", reqId: 1, profileId: "guess", launcherId: "T2" });
+    await settled();
+    for (const reqId of [2, 3]) {
+      say({ ...CREATE, reqId });
+      bridge.succeed();
+      await settled();
+    }
+    socket.take();
+    say({ ...CREATE, reqId: 4 });
+    assert.deepEqual(socket.take(), [{ t: "create_error", reqId: 4, code: "rate_limited" }]);
+    assert.equal(bridge.asked.length, 3);
+
+    clock.now += 59_000;
+    say({ ...CREATE, reqId: 5 });
+    assert.deepEqual(socket.take(), [{ t: "create_error", reqId: 5, code: "rate_limited" }]);
+    clock.now += 1_001;
+    say({ ...CREATE, reqId: 6 });
+    assert.equal(bridge.asked.length, 4);
+  });
+
+  it("caps the terminals a device has open, and frees a slot when one closes", async () => {
+    const { socket, bridge, say, clock } = launching({
+      maxCreatedTerminals: 2,
+      createPerWindow: 100,
+      createdGraceMs: 30_000,
+    });
+    const opened: string[] = [];
+    for (const reqId of [1, 2]) {
+      say({ ...CREATE, reqId });
+      opened.push(bridge.succeed());
+      await settled();
+    }
+    // Terminals the desktop user opened do not count against the phone.
+    bridge.add("desktop-own");
+    socket.take();
+    say({ ...CREATE, reqId: 3 });
+    assert.deepEqual(socket.take(), [{ t: "create_error", reqId: 3, code: "too_many" }]);
+    assert.equal(bridge.asked.length, 2);
+
+    // Closed on the desktop: gone from the list, and old enough not to be "not listed yet".
+    bridge.buffers.delete(opened[0] ?? "");
+    say({ ...CREATE, reqId: 4 });
+    assert.deepEqual(socket.take(), [{ t: "create_error", reqId: 4, code: "too_many" }]);
+    clock.now += 30_000;
+    say({ ...CREATE, reqId: 5 });
+    assert.equal(bridge.asked.length, 3);
+  });
+
+  it("passes the desktop's refusal on and frees the device for another try", async () => {
+    const { socket, bridge, say } = launching();
+    socket.take();
+    say({ ...CREATE, reqId: 1 });
+    bridge.settle?.({ ok: false, code: "desktop_unavailable" });
+    await settled();
+    assert.deepEqual(socket.take(), [{ t: "create_error", reqId: 1, code: "desktop_unavailable" }]);
+    say({ ...CREATE, reqId: 2 });
+    assert.equal(bridge.asked.length, 2);
+  });
+
+  it("drops the answer for a socket that has gone, and still frees the device", async () => {
+    const { socket, bridge, conn, hub, say, clock } = launching();
+    socket.take();
+    say({ ...CREATE, reqId: 1 });
+    conn.dispose();
+    bridge.succeed();
+    await settled();
+    assert.deepEqual(socket.take(), []);
+
+    const next = new FakeSocket(() => clock.now);
+    const conn2 = hub.open({ id: "d1", name: "Phone" }, next);
+    conn2.handleFrame(JSON.stringify({ t: "hello", v: REMOTE_PROTOCOL_VERSION }));
+    conn2.handleFrame(JSON.stringify({ ...CREATE, reqId: 2, ack: next.count }));
+    assert.equal(bridge.asked.length, 2);
   });
 });
