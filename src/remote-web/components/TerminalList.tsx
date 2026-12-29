@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectionStatus } from "../connection.js";
 import type { RemoteLaunchProfile, RemoteTerminalState } from "../../shared/remote-protocol.js";
 import {
@@ -13,11 +13,10 @@ import {
 import type { Messages } from "../lib/i18n.js";
 import { launchProfileForShelf } from "../lib/new-terminal.js";
 import type { TerminalStatusKind } from "../lib/terminals.js";
-import { ConfirmButton } from "./ConfirmButton.js";
 import { Icon, StateGlyph } from "./Icons.js";
 import { BrandRow } from "./Shelf.js";
 import { StatusBadge } from "./StatusBadge.js";
-import { ThemePicker } from "./ThemePicker.js";
+import { SettingsSheet } from "./SettingsSheet.js";
 
 export function statusLabel(kind: TerminalStatusKind, messages: Messages): string {
   switch (kind) {
@@ -223,6 +222,7 @@ export interface TerminalListProps {
 export function TerminalList(props: TerminalListProps) {
   const { terminals, messages, launchProfiles, workspaces, selection } = props;
   const connected = props.status === "connected";
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const sections = useMemo(
     () => buildHomeSections(terminals, selection, launchProfiles),
     [terminals, selection, launchProfiles],
@@ -239,6 +239,15 @@ export function TerminalList(props: TerminalListProps) {
         <header className="home-head">
           <BrandRow messages={messages} sub={location.hostname}>
             <StatusBadge status={props.status} messages={messages} />
+            <button
+              type="button"
+              className="head-button"
+              aria-label={messages.settings}
+              aria-haspopup="dialog"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Icon name="sliders" size={20} />
+            </button>
           </BrandRow>
           {props.insecureContext && (
             <p className="context-note">
@@ -317,17 +326,15 @@ export function TerminalList(props: TerminalListProps) {
             </button>
           </div>
         )}
-
-        <footer className="home-foot">
-          <ThemePicker messages={messages} />
-          {props.deviceName && <p>{messages.pairedAs(props.deviceName)}</p>}
-          <ConfirmButton
-            label={messages.unpair}
-            confirmLabel={messages.unpairConfirm}
-            onConfirm={props.onUnpair}
-          />
-        </footer>
       </main>
+      {settingsOpen && (
+        <SettingsSheet
+          messages={messages}
+          deviceName={props.deviceName || null}
+          onUnpair={props.onUnpair}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
     </div>
   );
 }

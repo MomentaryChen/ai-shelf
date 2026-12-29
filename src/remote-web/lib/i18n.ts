@@ -88,6 +88,8 @@ export interface Messages {
   exitCodeShort: (code: number) => string;
   pairedAs: (name: string) => string;
   themeLabel: string;
+  settings: string;
+  settingsPairing: string;
   themeWarm: string;
   themeClassicDark: string;
   themeClassicLight: string;
@@ -261,6 +263,8 @@ const en: Messages = {
   exitCodeShort: (code) => `code ${code}`,
   pairedAs: (name) => `Paired as ${name}`,
   themeLabel: "Theme",
+  settings: "Settings",
+  settingsPairing: "This phone",
   themeWarm: "Warm dark",
   themeClassicDark: "Classic dark",
   themeClassicLight: "Classic light",
@@ -436,6 +440,8 @@ const zh: Messages = {
   exitCodeShort: (code) => `代碼 ${code}`,
   pairedAs: (name) => `已配對：${name}`,
   themeLabel: "主題",
+  settings: "設定",
+  settingsPairing: "這支手機",
   themeWarm: "暖色深色",
   themeClassicDark: "經典深色",
   themeClassicLight: "經典淺色",

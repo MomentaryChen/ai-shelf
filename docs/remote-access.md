@@ -198,7 +198,7 @@ When AI Shelf has more than one workspace, a row of workspace names appears unde
 | **Idle**        | Nothing is running                                |
 | **Exited**      | The process has ended; the exit code is shown     |
 
-The bottom of the list shows **Theme**, **Paired as …** and **Unpair this phone**.
+The settings button at the top right opens **Settings**, with **Theme**, **Paired as …** and **Unpair this phone**.
 
 **Theme** changes the colours of the phone page, terminals included: **Warm dark** (the default), **Classic dark**, **Classic light**, or **Match system**, which uses Classic light or Classic dark with the phone's own light/dark setting and follows it when it changes. The choice is remembered in the phone browser and affects only that phone. In **Classic light**, colours a program picked for a dark terminal are darkened where needed so that they stay readable on white.
 
