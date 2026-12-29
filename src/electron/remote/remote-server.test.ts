@@ -572,6 +572,18 @@ describe("remote server", () => {
     };
   }
 
+  /**
+   * The server drops a connection from its list on its own close event, which
+   * can land a moment after the phone has seen the close.
+   */
+  async function noneConnected(): Promise<void> {
+    const deadline = Date.now() + 2_000;
+    while (server.connectedDeviceIds().length > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.deepEqual(server.connectedDeviceIds(), []);
+  }
+
   function cookieFor(token: string): string {
     return `${REMOTE_COOKIE_NAME}=${encodeURIComponent(token)}`;
   }
@@ -1287,7 +1299,7 @@ describe("remote server", () => {
     assert.equal(await refusal(dial({ token, origin: "http://localhost:5173" })), 403);
     assert.equal(await refusal(dial({ token, host: "evil.example" })), 421);
     assert.equal(await refusal(dial({ token, path: "/other" })), 404);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
     assert.equal(changes, 0);
   });
 
@@ -1325,7 +1337,7 @@ describe("remote server", () => {
     client.ws.close();
     await client.closed;
     await sleep(20);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
     assert.equal(changes, 2);
     assert.equal(bridge.listeners.size, 1, "one subscription however many sockets come and go");
   });
@@ -1351,7 +1363,7 @@ describe("remote server", () => {
       "es",
       "t",
     ]);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
 
     await client.hello();
     assert.deepEqual(server.connectedDeviceIds(), [phone.id]);
@@ -1376,7 +1388,7 @@ describe("remote server", () => {
     future.ws.send(JSON.stringify({ ...(JSON.parse(hs1.hs1) as object), v: 1 }));
     assert.equal(await future.closed, REMOTE_CLOSE_HANDSHAKE);
     assert.equal(future.raw.length, 0);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
   });
 
   it("refuses malformed first frames", async () => {
@@ -1417,7 +1429,7 @@ describe("remote server", () => {
     await client.sendHs1(b);
     assert.equal(await client.closed, REMOTE_CLOSE_HANDSHAKE);
     assert.equal(client.raw.length, 0, "not even hs2");
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
   });
 
   it("closes a socket whose phone does not hold the device key", async () => {
@@ -1436,7 +1448,7 @@ describe("remote server", () => {
     assert.equal(await client.closed, REMOTE_CLOSE_DECRYPT);
     assert.equal(client.raw.length, 1, "nothing after hs2");
     assert.deepEqual(bridge.writes, []);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
     assert.equal(changes, 0);
     assert.equal(lastSeen(phone.id), seenAt);
   });
@@ -1448,7 +1460,7 @@ describe("remote server", () => {
     await client.handshake(phone, { desktopPub: nodeGenerateKeyPair().publicKey });
     client.say({ t: "hello", v: REMOTE_PROTOCOL_VERSION });
     assert.equal(await client.closed, REMOTE_CLOSE_DECRYPT);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
   });
 
   it("gets nothing out of a replayed hs1", async () => {
@@ -1488,7 +1500,7 @@ describe("remote server", () => {
     assert.equal(await half.closed, REMOTE_CLOSE_HANDSHAKE);
     assert.equal(silent.raw.length, 0);
     assert.equal(half.raw.length, 1);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
 
     // One that finishes in time is not affected by the timer afterwards.
     const client = await connect(phone);
@@ -1596,7 +1608,7 @@ describe("remote server", () => {
     client.ws.send(frame, { binary: true });
     assert.equal(await client.closed, REMOTE_CLOSE_DECRYPT);
     assert.deepEqual(bridge.writes, []);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
   });
 
   it("closes on a truncated or extended frame", async () => {
@@ -1693,7 +1705,7 @@ describe("remote server", () => {
     client.ws.send(Buffer.alloc(REMOTE_MAX_CLIENT_FRAME_BYTES + 1), { binary: true });
     assert.equal(await client.closed, 1009);
     await sleep(20);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
 
     // Before the handshake as well.
     const early = await open(phone.token);
@@ -2025,7 +2037,7 @@ describe("remote server", () => {
     await client.closed;
     await pending.closed;
     assert.equal(bridge.listeners.size, 0);
-    assert.deepEqual(server.connectedDeviceIds(), []);
+    await noneConnected();
     await assert.rejects(fetch(`http://127.0.0.1:${port}/`));
     await server.stop();
   });
