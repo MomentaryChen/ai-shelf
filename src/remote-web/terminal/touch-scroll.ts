@@ -1,9 +1,11 @@
 /** Finger travel before a touch counts as a drag rather than a tap. */
 const DRAG_SLOP_PX = 8;
 /** Per-frame velocity decay of the fling (at 60 Hz). */
-const FLING_FRICTION = 0.95;
+const FLING_FRICTION = 0.965;
 const FLING_MIN_SPEED = 0.03; // px per ms
-const FLING_START_SPEED = 0.25; // px per ms
+const FLING_START_SPEED = 0.15; // px per ms
+/** How much further a drag must go one way than the other to count as that way. */
+const AXIS_LOCK_RATIO = 1.2;
 
 export interface TouchScrollHandlers {
   /** Content offset to add, in CSS pixels (positive = further right / down). */
@@ -14,6 +16,8 @@ export interface TouchScrollHandlers {
  * One-finger drag and fling for the terminal. xterm.js ships its own touch
  * handling, but it only moves the scrollback; here a drag also has to pan a
  * grid that is wider or taller than the screen, so this takes over entirely.
+ * A drag keeps to the direction it started in, so reading up a transcript does
+ * not also slide the grid sideways.
  * The element needs `touch-action: none` (or `pinch-zoom`) in CSS.
  */
 export function installTouchScroll(
@@ -25,6 +29,7 @@ export function installTouchScroll(
   let lastY = 0;
   let lastTime = 0;
   let dragging = false;
+  let axis: "x" | "y" = "y";
   let velocityX = 0;
   let velocityY = 0;
   let flingFrame = 0;
@@ -48,12 +53,21 @@ export function installTouchScroll(
 
   const onPointerMove = (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return;
-    const dx = event.clientX - lastX;
-    const dy = event.clientY - lastY;
+    let dx = event.clientX - lastX;
+    let dy = event.clientY - lastY;
     if (!dragging) {
       if (Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
       dragging = true;
+      axis = Math.abs(dx) > Math.abs(dy) * AXIS_LOCK_RATIO ? "x" : "y";
+      // Keeps the drag alive when the finger slides onto the key strip or header.
+      try {
+        element.setPointerCapture(event.pointerId);
+      } catch {
+        // The pointer is already gone; the drag ends with the next event.
+      }
     }
+    if (axis === "x") dy = 0;
+    else dx = 0;
     const elapsed = Math.max(1, event.timeStamp - lastTime);
     // Blend so one jittery sample does not decide the fling.
     velocityX = 0.6 * (-dx / elapsed) + 0.4 * velocityX;
