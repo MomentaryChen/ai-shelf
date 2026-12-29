@@ -1,6 +1,7 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Messages } from "../lib/i18n.js";
 import type { BarKey, ModifierKey, ModifierState } from "../lib/keys.js";
+import { Icon } from "./Icons.js";
 
 type KeyId = BarKey | ModifierKey;
 
@@ -13,32 +14,62 @@ interface KeyDef {
   repeat?: boolean;
 }
 
-const ROW_ONE: readonly KeyDef[] = [
-  { id: "esc", label: "Esc" },
-  { id: "tab", label: "Tab" },
-  { id: "shift-tab", label: "S-Tab", name: "Shift Tab" },
-  { id: "ctrl", label: "Ctrl" },
-  { id: "alt", label: "Alt" },
-  { id: "ctrl-c", label: "^C", name: "Control C" },
-  { id: "left", label: "←", name: "Left", repeat: true },
-  { id: "down", label: "↓", name: "Down", repeat: true },
-  { id: "up", label: "↑", name: "Up", repeat: true },
-  { id: "right", label: "→", name: "Right", repeat: true },
-];
+const KEYS: Record<KeyId, KeyDef> = {
+  enter: { id: "enter", label: "Enter", name: "Enter" },
+  esc: { id: "esc", label: "Esc" },
+  tab: { id: "tab", label: "Tab" },
+  "shift-tab": { id: "shift-tab", label: "S-Tab", name: "Shift Tab" },
+  ctrl: { id: "ctrl", label: "Ctrl" },
+  alt: { id: "alt", label: "Alt" },
+  "ctrl-c": { id: "ctrl-c", label: "^C", name: "Control C" },
+  left: { id: "left", label: "←", name: "Left", repeat: true },
+  down: { id: "down", label: "↓", name: "Down", repeat: true },
+  up: { id: "up", label: "↑", name: "Up", repeat: true },
+  right: { id: "right", label: "→", name: "Right", repeat: true },
+  home: { id: "home", label: "Home" },
+  end: { id: "end", label: "End" },
+  pgup: { id: "pgup", label: "PgUp", name: "Page Up", repeat: true },
+  pgdn: { id: "pgdn", label: "PgDn", name: "Page Down", repeat: true },
+  "/": { id: "/", label: "/" },
+  "-": { id: "-", label: "-" },
+  "|": { id: "|", label: "|" },
+  "~": { id: "~", label: "~" },
+};
 
-const ROW_TWO: readonly KeyDef[] = [
-  { id: "home", label: "Home" },
-  { id: "end", label: "End" },
-  { id: "pgup", label: "PgUp", name: "Page Up", repeat: true },
-  { id: "pgdn", label: "PgDn", name: "Page Down", repeat: true },
-  { id: "/", label: "/" },
-  { id: "-", label: "-" },
-  { id: "|", label: "|" },
-  { id: "~", label: "~" },
-];
+function pick(ids: readonly KeyId[]): KeyDef[] {
+  return ids.map((id) => KEYS[id]);
+}
+
+/** One row, scrolled sideways: the keys used to answer an agent come first. */
+const ROW_ALL = pick([
+  "enter",
+  "esc",
+  "tab",
+  "shift-tab",
+  "ctrl",
+  "alt",
+  "ctrl-c",
+  "left",
+  "down",
+  "up",
+  "right",
+  "home",
+  "end",
+  "pgup",
+  "pgdn",
+  "/",
+  "-",
+  "|",
+  "~",
+]);
+/** Two rows: Enter and the arrows sit on the lower one, nearest the thumb. */
+const ROW_UPPER = pick(["esc", "tab", "shift-tab", "ctrl", "alt", "ctrl-c", "/", "-", "|", "~"]);
+const ROW_LOWER = pick(["enter", "left", "down", "up", "right", "home", "end", "pgup", "pgdn"]);
 
 const REPEAT_DELAY_MS = 400;
 const REPEAT_INTERVAL_MS = 70;
+/** A finger that travels further than this is scrolling the row, not pressing a key. */
+const TAP_SLOP_PX = 10;
 
 function isModifier(id: KeyId): id is ModifierKey {
   return id === "ctrl" || id === "alt";
@@ -50,6 +81,15 @@ function isModifier(id: KeyId): id is ModifierKey {
  */
 function keepFocus(event: { preventDefault(): void }): void {
   event.preventDefault();
+}
+
+interface Press {
+  pointerId: number;
+  x: number;
+  y: number;
+  id: KeyId;
+  /** Holding the key has already sent it at least once. */
+  repeated: boolean;
 }
 
 export interface KeyBarProps {
@@ -64,7 +104,9 @@ export interface KeyBarProps {
 
 export function KeyBar(props: KeyBarProps) {
   const { messages, mods, disabled } = props;
+  const [expanded, setExpanded] = useState(false);
   const repeatTimer = useRef<number | undefined>(undefined);
+  const pressed = useRef<Press | null>(null);
   // The repeat timer outlives the render that started it.
   const latest = useRef(props);
   latest.current = props;
@@ -74,28 +116,57 @@ export function KeyBar(props: KeyBarProps) {
     window.clearInterval(repeatTimer.current);
     repeatTimer.current = undefined;
   };
-  useEffect(() => stopRepeat, []);
+  const cancelPress = () => {
+    stopRepeat();
+    pressed.current = null;
+  };
+  useEffect(() => cancelPress, []);
   useEffect(() => {
-    if (disabled) stopRepeat();
+    if (disabled) cancelPress();
   }, [disabled]);
 
-  const press = (def: KeyDef, event: ReactPointerEvent) => {
+  const fire = (id: KeyId) => {
+    const now = latest.current;
+    if (now.disabled) return;
+    if (isModifier(id)) now.onModifier(id);
+    else now.onKey(id);
+  };
+
+  // The rows scroll sideways, so a key is sent when the finger lifts without
+  // having moved, not when it lands. A held arrow still repeats.
+  const onDown = (def: KeyDef, event: ReactPointerEvent) => {
     keepFocus(event);
     if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
-    if (isModifier(def.id)) {
-      props.onModifier(def.id);
-      return;
-    }
-    const key = def.id;
-    props.onKey(key);
+    cancelPress();
+    const press: Press = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      id: def.id,
+      repeated: false,
+    };
+    pressed.current = press;
     if (!def.repeat) return;
-    stopRepeat();
     repeatTimer.current = window.setTimeout(() => {
+      if (pressed.current !== press) return;
+      press.repeated = true;
+      fire(press.id);
       repeatTimer.current = window.setInterval(() => {
-        if (latest.current.disabled) stopRepeat();
-        else latest.current.onKey(key);
+        if (latest.current.disabled || pressed.current !== press) stopRepeat();
+        else fire(press.id);
       }, REPEAT_INTERVAL_MS);
     }, REPEAT_DELAY_MS);
+  };
+  const onMove = (event: ReactPointerEvent) => {
+    const press = pressed.current;
+    if (!press || press.pointerId !== event.pointerId || press.repeated) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > TAP_SLOP_PX) cancelPress();
+  };
+  const onUp = (def: KeyDef, event: ReactPointerEvent) => {
+    const press = pressed.current;
+    cancelPress();
+    if (!press || press.pointerId !== event.pointerId || press.id !== def.id) return;
+    if (!press.repeated) fire(def.id);
   };
 
   const renderKey = (def: KeyDef) => {
@@ -109,14 +180,16 @@ export function KeyBar(props: KeyBarProps) {
         aria-label={def.name}
         aria-pressed={isModifier(def.id) ? armed : undefined}
         disabled={disabled}
-        onPointerDown={(event) => press(def, event)}
-        onPointerUp={stopRepeat}
-        onPointerCancel={stopRepeat}
-        onPointerLeave={stopRepeat}
+        onPointerDown={(event) => onDown(def, event)}
+        onPointerMove={onMove}
+        onPointerUp={(event) => onUp(def, event)}
+        onPointerCancel={cancelPress}
+        onPointerLeave={cancelPress}
         onMouseDown={keepFocus}
         onContextMenu={keepFocus}
       >
-        {def.label}
+        {def.id === "enter" ? <Icon name="enter" size={17} /> : def.label}
+        {isModifier(def.id) && <span className="key-lamp" aria-hidden="true" />}
       </button>
     );
   };
@@ -134,52 +207,64 @@ export function KeyBar(props: KeyBarProps) {
   };
 
   return (
-    <div className="keybar" role="toolbar" aria-label={messages.keyBar}>
-      <div className="keybar-row">{ROW_ONE.map(renderKey)}</div>
-      <div className="keybar-row">
-        {ROW_TWO.map(renderKey)}
+    <div
+      className={`keybar${expanded ? " keybar-expanded" : ""}`}
+      role="toolbar"
+      aria-label={messages.keyBar}
+    >
+      <div className="keybar-side">
+        <button
+          type="button"
+          tabIndex={-1}
+          className="side-key side-key-quiet"
+          aria-expanded={expanded}
+          aria-label={expanded ? messages.keysCollapse : messages.keysExpand}
+          onPointerDown={keepFocus}
+          onMouseDown={keepFocus}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          <Icon name={expanded ? "chevDown" : "chevUp"} />
+        </button>
+      </div>
+
+      <div className="keybar-rows">
+        {expanded ? (
+          <>
+            <div className="keybar-row">{ROW_UPPER.map(renderKey)}</div>
+            <div className="keybar-row">{ROW_LOWER.map(renderKey)}</div>
+          </>
+        ) : (
+          <div className="keybar-row">{ROW_ALL.map(renderKey)}</div>
+        )}
+      </div>
+
+      <div className="keybar-side keybar-tools">
         {canPaste && (
           <button
             type="button"
             tabIndex={-1}
-            className="key key-wide"
+            className="side-key"
+            aria-label={messages.paste}
             disabled={disabled}
             onPointerDown={keepFocus}
             onMouseDown={keepFocus}
             // Clipboard access needs a completed tap, so this one acts on click.
             onClick={paste}
           >
-            {messages.paste}
+            <Icon name="paste" />
           </button>
         )}
         <button
           type="button"
           tabIndex={-1}
-          className="key"
+          className="side-key"
           aria-label={messages.keyboard}
           onPointerDown={keepFocus}
           onMouseDown={keepFocus}
           // Android only raises the keyboard for a focus made inside a completed tap.
           onClick={props.onToggleKeyboard}
         >
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <rect
-              x="2.5"
-              y="6"
-              width="19"
-              height="12"
-              rx="2"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-            />
-            <path
-              d="M6 10h1.5M10 10h1.5M14 10h1.5M6 14h12M18 10h.5"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            />
-          </svg>
+          <Icon name="keyboard" size={21} />
         </button>
       </div>
     </div>

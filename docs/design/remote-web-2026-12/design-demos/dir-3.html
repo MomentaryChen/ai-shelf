@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Shelf 遠端 — 方向三：架上</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #0f0c0a; }
+  body { font-family: "Noto Sans TC", system-ui, sans-serif; color: #efe6dc; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button:focus-visible { outline: 2px solid #e2a184; outline-offset: 2px; }
+  .noscroll { scrollbar-width: none; }
+  .noscroll::-webkit-scrollbar { display: none; }
+  .kkey:active { transform: translateY(1px); background: #4a3a2e !important; }
+  .tap:active { opacity: .7; }
+  .card { transition: transform .15s ease, border-color .15s ease; }
+  .card:hover { transform: translateY(-2px); }
+  @keyframes pulse { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(2.4); opacity: 0; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+  @keyframes zoomIn { from { transform: scale(.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes slideUp { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useLayoutEffect } = React;
+
+/* ---------- 色票 ---------- */
+const T = {
+  board: '#0f0c0a', bg: '#171310', surface: '#211b17', raised: '#2a221c', line: '#3d3128',
+  term: '#0d0a08', fg: '#efe6dc', muted: '#a8998a', clay: '#c97b5a', clayHi: '#e2a184', ink: '#1a110c',
+  green: '#8fbf7f', amber: '#e0b04e', idle: '#9a8d80', rose: '#ec6f86',
+  mono: '"JetBrains Mono", "Cascadia Mono", Consolas, monospace',
+  sans: '"Noto Sans TC", system-ui, sans-serif',
+  serif: '"Noto Serif TC", "Songti TC", serif',
+};
+const ANSI = { w: '#f3ebe1', d: '#8f8275', g: '#8fbf7f', r: '#ec6f86', y: '#e0b04e', b: '#7fa9d8', c: '#6fc2c0', k: '#e2a184' };
+const ANSI_BG = { g: 'rgba(143,191,127,.16)', r: 'rgba(236,111,134,.16)', sel: 'rgba(201,123,90,.22)' };
+
+/* ---------- AI Shelf 真實圖示（src/assets/icon.svg） ---------- */
+const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none"><rect width="512" height="512" rx="96" fill="#0d0d14"/><rect width="512" height="512" rx="96" fill="url(#bgGrad)" opacity="0.6"/><rect x="60" y="60" width="392" height="392" rx="48" fill="none" stroke="#1e1e30" stroke-width="6"/><rect x="172" y="44" width="32" height="20" rx="5" fill="#1e2240"/><rect x="230" y="44" width="52" height="20" rx="5" fill="#1e2240"/><rect x="308" y="44" width="32" height="20" rx="5" fill="#1e2240"/><rect x="172" y="448" width="32" height="20" rx="5" fill="#1e2240"/><rect x="230" y="448" width="52" height="20" rx="5" fill="#1e2240"/><rect x="308" y="448" width="32" height="20" rx="5" fill="#1e2240"/><rect x="44" y="172" width="20" height="32" rx="5" fill="#1e2240"/><rect x="44" y="230" width="20" height="52" rx="5" fill="#1e2240"/><rect x="44" y="308" width="20" height="32" rx="5" fill="#1e2240"/><rect x="448" y="172" width="20" height="32" rx="5" fill="#1e2240"/><rect x="448" y="230" width="20" height="52" rx="5" fill="#1e2240"/><rect x="448" y="308" width="20" height="32" rx="5" fill="#1e2240"/><rect x="88" y="88" width="336" height="336" rx="32" fill="#12121f"/><rect x="88" y="88" width="336" height="52" rx="32" fill="#1a1a2e"/><rect x="88" y="112" width="336" height="28" fill="#1a1a2e"/><circle cx="124" cy="114" r="9" fill="#d97757" opacity="0.9"/><circle cx="152" cy="114" r="9" fill="#e2b55a" opacity="0.9"/><circle cx="180" cy="114" r="9" fill="#57d985" opacity="0.9"/><path d="M116 174 L136 194 L116 214" stroke="#a78bfa" stroke-width="14" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="148" y="178" width="116" height="12" rx="6" fill="#4f46e5" opacity="0.9"/><rect x="272" y="178" width="60" height="12" rx="6" fill="#6366f1" opacity="0.5"/><path d="M116 234 L136 254 L116 274" stroke="#60a5fa" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/><rect x="148" y="238" width="144" height="12" rx="6" fill="#3b82f6" opacity="0.7"/><rect x="300" y="238" width="80" height="12" rx="6" fill="#93c5fd" opacity="0.4"/><path d="M116 294 L136 314 L116 334" stroke="#818cf8" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/><rect x="148" y="298" width="96" height="12" rx="6" fill="#6366f1" opacity="0.5"/><rect x="252" y="298" width="112" height="12" rx="6" fill="#818cf8" opacity="0.3"/><rect x="148" y="354" width="18" height="20" rx="3" fill="#a78bfa" opacity="0.9"/><circle cx="323" cy="364" r="12" fill="#d97757"/><circle cx="355" cy="364" r="12" fill="#6e40c9"/><circle cx="387" cy="364" r="12" fill="#e5e5e5" opacity="0.85"/><defs><linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#1a1a3e"/><stop offset="100%" stop-color="#0a0a14"/></linearGradient></defs></svg>`;
+const ICON_SRC = 'data:image/svg+xml;utf8,' + encodeURIComponent(ICON_SVG);
+function BrandIcon({ size = 28 }) {
+  return <img src={ICON_SRC} width={size} height={size} alt="AI Shelf" style={{ display: 'block', borderRadius: size * 0.2 }} />;
+}
+
+/* ---------- 線條圖示（lucide 風格） ---------- */
+const ICON_PATHS = {
+  back: <path d="M19 12H5M12 19l-7-7 7-7" />,
+  chevL: <path d="M15 18l-6-6 6-6" />,
+  chevR: <path d="M9 18l6-6-6-6" />,
+  chevUp: <path d="M18 15l-6-6-6 6" />,
+  chevDown: <path d="M6 9l6 6 6-6" />,
+  arrowDown: <path d="M12 5v14M19 12l-7 7-7-7" />,
+  paste: <g><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /></g>,
+  keyboard: <g><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12.5h.01M18 12.5h.01M10 12.5h4M8 16h8" /></g>,
+  phone: <g><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M11 18h2" /></g>,
+  monitor: <g><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></g>,
+  sliders: <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />,
+  qr: <g><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3zM21 14v.01M21 21v-3M17 21h-3" /></g>,
+  logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
+  alert: <path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />,
+  enter: <path d="M9 10l-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4" />,
+  del: <path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1zM17 9l-5 6M12 9l5 6" />,
+};
+function Icon({ name, size = 20, color = 'currentColor', sw = 1.8 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block', flex: 'none' }}>
+      {ICON_PATHS[name]}
+    </svg>
+  );
+}
+
+/* ---------- 五種狀態 ---------- */
+const STATES = {
+  waiting: { label: '等待輸入', color: T.clayHi },
+  running: { label: '執行中', color: T.green },
+  stalled: { label: '停滯', color: T.amber },
+  idle: { label: '閒置', color: T.idle },
+  exited: { label: '已結束', color: T.rose },
+};
+function StateGlyph({ state, size = 14 }) {
+  const c = STATES[state].color;
+  const box = { width: size, height: size, position: 'relative', flex: 'none', display: 'inline-block' };
+  if (state === 'waiting') return (
+    <span style={box}>
+      <span style={{ position: 'absolute', inset: 2, borderRadius: '50%', background: T.clay, animation: 'pulse 1.6s ease-out infinite' }} />
+      <span style={{ position: 'absolute', inset: 2, borderRadius: '50%', background: T.clayHi }} />
+    </span>
+  );
+  if (state === 'running') return (
+    <svg style={{ ...box, animation: 'spin 1.1s linear infinite' }} viewBox="0 0 14 14" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round"><path d="M7 1.5a5.5 5.5 0 1 1-5.5 5.5" /></svg>
+  );
+  if (state === 'stalled') return (
+    <svg style={box} viewBox="0 0 14 14" fill={c}><rect x="2.5" y="2" width="3.2" height="10" rx="1" /><rect x="8.3" y="2" width="3.2" height="10" rx="1" /></svg>
+  );
+  if (state === 'idle') return (
+    <svg style={box} viewBox="0 0 14 14" fill="none" stroke={c} strokeWidth="1.6"><circle cx="7" cy="7" r="4.2" /></svg>
+  );
+  return (
+    <svg style={box} viewBox="0 0 14 14" fill="none" stroke={c} strokeWidth="1.6" strokeLinecap="round"><rect x="1.8" y="1.8" width="10.4" height="10.4" rx="2" /><path d="M5 5l4 4M9 5l-4 4" /></svg>
+  );
+}
+
+/* ---------- 終端機資料 ---------- */
+const TERMS = [
+  { id: 'claude-ai', name: 'claude', project: 'ai-shelf', branch: 'feat/remote-access', rows: 10 },
+  { id: 'vite', name: 'pnpm dev:renderer', project: 'ai-shelf', rows: 10 },
+  { id: 'test', name: 'pnpm test', project: 'ai-shelf', rows: 13 },
+  { id: 'codex', name: 'codex', project: 'optim-agentcore', branch: 'main', rows: 14 },
+  { id: 'claude-iot', name: 'claude', project: 'iot_cloud_backend', branch: 'fix/chat-feedback', rows: 9 },
+  { id: 'pwsh', name: 'pwsh', project: 'D:\\projects', rows: 5 },
+];
+const termById = (id) => TERMS.find((t) => t.id === id);
+const shelfOf = (id) => TERMS.filter((t) => t.project === termById(id).project);
+
+function stateOf(id, dyn) {
+  if (id === 'claude-ai') return dyn.answered === 1 || dyn.answered === 2 ? 'running' : 'waiting';
+  return { vite: 'running', test: 'exited', codex: 'running', 'claude-iot': 'stalled', pwsh: 'idle' }[id];
+}
+function stateExtra(id, dyn) {
+  return {
+    'claude-ai': stateOf(id, dyn) === 'waiting' ? '2 分鐘前' : '剛剛',
+    codex: '已跑 6 分鐘', 'claude-iot': '14 分鐘', test: '代碼 1',
+  }[id] || '';
+}
+const stateText = (id, dyn) => (STATES[stateOf(id, dyn)].label + ' ' + stateExtra(id, dyn)).trim();
+
+const CURSOR = ['\u2588', 'cursor'];
+const boxRow = (text, color, bg) => [['│ ', 'd'], [text.padEnd(37), color, bg], [' │', 'd']];
+const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+/* 內容照手機寬度（14px 等寬字，41 欄）寫：符合手機時，程式本來就會照這個寬度重排 */
+function claudeLines(dyn) {
+  const hist = [
+    [['> ', 'd'], ['clamp resize requests from the phone', 'w']],
+    '',
+    [['● ', 'w'], ['Let me see how the hub handles resize.']],
+    '',
+    [['● ', 'g'], ['Read', 'w'], ['(electron/remote/remote-hub.ts)', 'd']],
+    [['  ⎿ ', 'd'], ['Read 214 lines', 'd']],
+    '',
+    [['● ', 'g'], ['Search', 'w'], ['(pattern: "pty.resize")', 'd']],
+    [['  ⎿ ', 'd'], ['Found 3 files', 'd']],
+    ['     electron/remote/remote-hub.ts', 'd'],
+    ['     electron/terminal/pty-host.ts', 'd'],
+    ['     remote-web/lib/fit.ts', 'd'],
+    '',
+    [['● ', 'g'], ['Read', 'w'], ['(remote-web/lib/fit.ts)', 'd']],
+    [['  ⎿ ', 'd'], ['Read 58 lines', 'd']],
+    '',
+    [['● ', 'w'], ['The phone sends cols and rows straight']],
+    '  to the pty. A 500-column request would',
+    '  pass through and break the desktop.',
+    '',
+    [['● ', 'w'], ["I'll clamp next to the socket and send"]],
+    '  an ack, so the phone knows its size.',
+    '',
+    [['● ', 'g'], ['Bash', 'w'], ['(pnpm exec tsc --noEmit)', 'd']],
+    [['  ⎿ ', 'd'], ['No errors', 'd']],
+    '',
+  ];
+  if (dyn.answered === 1 || dyn.answered === 2) {
+    return hist.concat([
+      [['● ', 'g'], ['Update', 'w'], ['(electron/remote/remote-hub.ts)', 'd']],
+      [['  ⎿ ', 'd'], ['Updated: 3 additions, 1 removal', 'd']],
+      '',
+      [['● ', 'g'], ['Bash', 'w'], ['(pnpm test)', 'd']],
+      [['  ⎿ ', 'd'], ['Running…', 'd']],
+      '',
+      [[SPIN[dyn.tick % 10] + ' ', 'k'], ['Running tests… ', 'k'], ['(esc to interrupt)', 'd']],
+    ]);
+  }
+  const head = [
+    [['● ', 'y'], ['Update', 'w'], ['(electron/remote/remote-hub.ts)', 'd']],
+    '',
+    [['╭' + '─'.repeat(39) + '╮', 'd']],
+    boxRow('Edit file', 'w'),
+    boxRow('electron/remote/remote-hub.ts', 'd'),
+    boxRow('', 'd'),
+    boxRow('142   socket.on("resize", (m) => {', 'd'),
+    boxRow('143 -   pty.resize(m.cols, m.rows);', 'r', 'r'),
+    boxRow('143 +   const s = clampSize(m);', 'g', 'g'),
+    boxRow('144 +   pty.resize(s.cols, s.rows);', 'g', 'g'),
+    boxRow('145 +   socket.send(ack(s));', 'g', 'g'),
+    boxRow('146   });', 'd'),
+    [['╰' + '─'.repeat(39) + '╯', 'd']],
+  ];
+  if (dyn.answered === 3) {
+    return hist.concat(head, [
+      [['  ⎿ ', 'd'], ['Edit rejected', 'r']],
+      '',
+      [['> ', 'd'], [dyn.typed['claude-ai'] || '', 'w'], CURSOR],
+    ]);
+  }
+  const opts = [['1. Yes'], ['2. Yes, allow all edits during this', '   session'], ['3. No, tell Claude what to do (esc)']];
+  const optRows = [];
+  opts.forEach((o, i) => o.forEach((text, n) => {
+    optRows.push(i === dyn.sel ? [[n ? '  ' : '❯ ', 'k'], [text, 'k', 'sel']] : [['  ' + text, 'w']]);
+  }));
+  return hist.concat(head, [
+    [['Do you want to make this edit to', 'w']],
+    [['remote-hub.ts?', 'w']],
+    ...optRows,
+  ]);
+}
+
+const PYTEST_FILES = ['test_boot', 'test_config', 'test_invoke', 'test_invoke_stream', 'test_lifecycle', 'test_memory', 'test_payload', 'test_purge', 'test_router', 'test_sse', 'test_tools', 'test_tracing'];
+function codexLines(dyn) {
+  const n = dyn.tick % 40;
+  const done = Math.min(PYTEST_FILES.length - 1, 3 + Math.floor(n / 4));
+  const firstRun = PYTEST_FILES.slice(0, 6).map((f, i) =>
+    i === 5
+      ? [['    ' + (f + '.py').padEnd(22), 'w'], ['....', 'g'], ['F', 'r']]
+      : [['    ' + (f + '.py').padEnd(22), 'w'], ['.'.repeat(4 + (i * 3) % 5), 'g']]);
+  const secondRun = PYTEST_FILES.slice(0, done + 1).map((f, i) => {
+    const full = 4 + (i * 3) % 5;
+    const dots = i === done ? 1 + (n % 4) : full;
+    const pct = i === done ? '' : ('[' + String(Math.round(((i + 1) / PYTEST_FILES.length) * 100)).padStart(3) + '%]');
+    return [['    ' + (f + '.py').padEnd(22), 'w'], ['.'.repeat(dots).padEnd(9), 'g'], [pct, 'd']];
+  });
+  return [
+    [['› ', 'd'], ['run the runtime tests, fix what fails', 'w']],
+    '',
+    [['• ', 'd'], ['Ran ', 'w'], ['pytest tests/runtime -x -q', 'c']],
+    ...firstRun,
+    [['  └ ', 'd'], ['test_memory.py::test_purge_ttl ', 'w'], ['FAILED', 'r']],
+    ['    AssertionError: expected 0, got 2', 'r'],
+    '',
+    [['• ', 'd'], ['Read ', 'w'], ['agent/memory/purge.py', 'c']],
+    [['• ', 'd'], ['Edited ', 'w'], ['agent/memory/purge.py ', 'c'], ['+6 ', 'g'], ['-2', 'r']],
+    ['    41 -    if turn.ts < cutoff:', 'r', 'r'],
+    ['    41 +    if turn.ts <= cutoff:', 'g', 'g'],
+    ['    42 +        expired.append(turn.id)', 'g', 'g'],
+    ['    43 +        continue', 'g', 'g'],
+    '',
+    [['• ', 'd'], ['Edited ', 'w'], ['tests/runtime/test_memory.py ', 'c'], ['+9', 'g']],
+    [['  └ ', 'd'], ['added test_purge_ttl_boundary', 'd']],
+    '',
+    [['• ', 'd'], ['Running ', 'w'], ['pytest tests/runtime …', 'c']],
+    ...secondRun,
+    '',
+    [[SPIN[dyn.tick % 10] + ' ', 'k'], ['Working ', 'w'], ['(6m ' + String(2 + (dyn.tick % 50)).padStart(2, '0') + 's · esc to interrupt)', 'd']],
+  ];
+}
+function viteLines(dyn) {
+  return [
+    ['> ai-shelf@5.4.0 dev:renderer', 'd'],
+    ['> vite', 'd'],
+    '',
+    [['  VITE v6.0.7', 'g'], ['  ready in ', 'd'], ['412 ms', 'w']],
+    '',
+    [['  ➜  ', 'g'], ['Local:   ', 'w'], ['http://localhost:5173/', 'c']],
+    [['  ➜  ', 'd'], ['Network: use --host to expose', 'd']],
+    [['  ➜  ', 'd'], ['press h + enter to show help', 'd']],
+    '',
+    [['10:38 ', 'd'], ['[vite] ', 'c'], ['hmr update ', 'g'], ['/renderer/App.tsx', 'd']],
+    [['10:41 ', 'd'], ['[vite] ', 'c'], ['hmr update ', 'g'], ['/renderer/Nav.tsx', 'd']],
+    [[dyn.typed.vite || '', 'w'], CURSOR],
+  ];
+}
+function testLines() {
+  return [
+    [['PS D:\\projects\\ai-shelf> ', 'd'], ['pnpm test', 'w']],
+    '',
+    ['> ai-shelf@5.4.0 test', 'd'],
+    ['> tsx --test "src/**/*.test.ts"', 'd'],
+    '',
+    [['✔ ', 'g'], ['pairing code expires after 2 minutes', 'w']],
+    [['✔ ', 'g'], ['hub rejects a revoked device', 'w']],
+    [['✔ ', 'g'], ['hub replays scrollback on reconnect', 'w']],
+    [['✖ ', 'r'], ['resize clamps to pty limits', 'r']],
+    ['  AssertionError: 500 !== 400', 'r'],
+    ['      at remote-hub.test.ts:88:12', 'd'],
+    [['✔ ', 'g'], ['fit keeps the desktop size on restore', 'w']],
+    '',
+    [['ℹ tests 48', 'b']],
+    [['ℹ pass 47', 'b']],
+    [['ℹ fail 1', 'b']],
+    '',
+    [[' ELIFECYCLE ', 'w', 'r'], [' Test failed. See above.', 'r']],
+  ];
+}
+function iotLines() {
+  return [
+    [['> ', 'd'], ['feedback is saved twice on app retry', 'w']],
+    '',
+    [['● ', 'g'], ['Read', 'w'], ['(chat/ChatFeedbackService.java)', 'd']],
+    [['  ⎿ ', 'd'], ['Read 162 lines', 'd']],
+    '',
+    [['● ', 'g'], ['Update', 'w'], ['(chat/ChatFeedbackService.java)', 'd']],
+    [['  ⎿ ', 'd'], ['Updated: 11 additions, 4 removals', 'd']],
+    '',
+    [['● ', 'y'], ['Bash', 'w'], ['(./gradlew test --tests "*Chat*")', 'd']],
+    [['  ⎿ ', 'd'], ['Running…', 'd']],
+    '',
+    [['✻ ', 'y'], ['Verifying… ', 'y'], ['(14m 08s · esc to interrupt)', 'd']],
+  ];
+}
+function pwshLines(dyn) {
+  return [
+    ['PowerShell 7.5.0', 'd'],
+    [['PS D:\\projects> ', 'b'], ['git -C ai-shelf status', 'w']],
+    'On branch develop',
+    'nothing to commit, working tree clean',
+    [['PS D:\\projects> ', 'b'], [dyn.typed.pwsh || '', 'w'], CURSOR],
+  ];
+}
+function getLines(id, dyn) {
+  return { 'claude-ai': claudeLines, vite: viteLines, test: testLines, codex: codexLines, 'claude-iot': iotLines, pwsh: pwshLines }[id](dyn);
+}
+
+/* ---------- 終端機內容（全螢幕與縮圖共用同一份） ---------- */
+const ROW_H = 20;
+/* xterm 把每個字畫在固定寬度的格子裡，框線字元自己畫；這裡照做，縮圖與全螢幕才對得齊 */
+const LN = 'linear-gradient(currentColor, currentColor)';
+const BOX_BG = {
+  '─': `${LN} 50% 50% / 100% 1px no-repeat`,
+  '│': `${LN} 50% 50% / 1px 100% no-repeat`,
+  '╭': `${LN} 100% 50% / 50% 1px no-repeat, ${LN} 50% 100% / 1px 50% no-repeat`,
+  '╮': `${LN} 0 50% / 50% 1px no-repeat, ${LN} 50% 100% / 1px 50% no-repeat`,
+  '╰': `${LN} 100% 50% / 50% 1px no-repeat, ${LN} 50% 0 / 1px 50% no-repeat`,
+  '╯': `${LN} 0 50% / 50% 1px no-repeat, ${LN} 50% 0 / 1px 50% no-repeat`,
+};
+const cellStyle = { display: 'inline-block', width: '1ch', height: ROW_H, verticalAlign: 'top', textAlign: 'center', overflow: 'hidden' };
+function cells(text) {
+  const out = []; let run = '';
+  for (const ch of text) {
+    if (ch.codePointAt(0) < 0x2000) { run += ch; continue; }
+    if (run) { out.push(run); run = ''; }
+    out.push(BOX_BG[ch]
+      ? <span key={out.length} style={{ ...cellStyle, background: BOX_BG[ch] }}>{'\u00a0'}</span>
+      : <span key={out.length} style={cellStyle}>{ch}</span>);
+  }
+  if (run) out.push(run);
+  return out;
+}
+function TermLines({ lines, wrap }) {
+  return (
+    <div data-lint-skip="xterm-output" style={{ fontFamily: T.mono, fontSize: 14, lineHeight: ROW_H + 'px', whiteSpace: wrap ? 'pre-wrap' : 'pre', wordBreak: wrap ? 'break-all' : 'normal', color: '#d9cec1', fontVariantLigatures: 'none' }}>
+      {lines.map((row, i) => {
+        if (row === '') return <div key={i}>{'\u00a0'}</div>;
+        const spans = typeof row === 'string' ? [[row]] : (typeof row[0] === 'string' ? [row] : row);
+        return (
+          <div key={i}>
+            {spans.map(([t, c, bg], j) => c === 'cursor'
+              ? <span key={j} style={{ ...cellStyle, background: T.clayHi, animation: 'blink 1.1s step-end infinite' }}>{'\u00a0'}</span>
+              : <span key={j} style={{ color: ANSI[c], background: ANSI_BG[bg], fontWeight: c === 'w' && bg === 'r' ? 700 : 400 }}>{cells(t)}</span>)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+function Thumb({ lines, rows, width, faded }) {
+  const scale = width / 350;
+  const h = Math.round(rows * ROW_H * scale) + 10;
+  return (
+    <div style={{ position: 'relative', height: h, overflow: 'hidden', background: T.term }}>
+      <div style={{ position: 'absolute', left: 0, bottom: 5, width: 350, padding: '0 2px', transform: `scale(${scale})`, transformOrigin: '0 100%', filter: faded ? 'grayscale(1)' : 'none' }}>
+        <TermLines lines={lines.slice(-rows)} />
+      </div>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 14, background: `linear-gradient(${T.term}, rgba(13,10,8,0))` }} />
+    </div>
+  );
+}
+
+/* ---------- Android 外框（assets/android_frame.jsx，改成吃深色底） ---------- */
+const androidFrameStyles = {
+  wrapper: { display: 'inline-block', padding: 10, background: '#060504', borderRadius: 44, boxShadow: '0 0 0 2px #3a2f27, 0 30px 60px rgba(0,0,0,.55)', position: 'relative' },
+  screen: { position: 'relative', borderRadius: 36, overflow: 'hidden' },
+  statusBar: { position: 'absolute', top: 0, left: 0, right: 0, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px', fontSize: 14, fontWeight: 500, fontFamily: 'Roboto, system-ui, sans-serif', zIndex: 20, pointerEvents: 'none' },
+  punchHole: { position: 'absolute', top: 10, left: '50%', transform: 'translateX(-50%)', width: 14, height: 14, background: '#000', borderRadius: '50%', zIndex: 30 },
+  statusIcons: { display: 'flex', alignItems: 'center', gap: 6 },
+  batteryText: { fontSize: 12, fontWeight: 600, marginLeft: 2 },
+  content: { position: 'absolute', top: 32, left: 0, right: 0, bottom: 24, overflow: 'hidden' },
+  navBar: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 },
+};
+function AndroidFrame({ children, width = 360, height = 780, time = '10:42', battery = 78, bg = T.bg }) {
+  return (
+    <div style={androidFrameStyles.wrapper}>
+      <div style={{ ...androidFrameStyles.screen, width, height, background: bg }}>
+        <div style={{ ...androidFrameStyles.statusBar, color: '#efe6dc' }}>
+          <span>{time}</span>
+          <div style={androidFrameStyles.statusIcons}>
+            <svg width="14" height="10" viewBox="0 0 14 10" fill="currentColor"><rect x="0" y="6" width="2" height="4" rx="0.5" /><rect x="4" y="4" width="2" height="6" rx="0.5" /><rect x="8" y="2" width="2" height="8" rx="0.5" /><rect x="12" y="0" width="2" height="10" rx="0.5" /></svg>
+            <svg width="14" height="10" viewBox="0 0 14 10" fill="none"><path d="M7 9a1 1 0 100-2 1 1 0 000 2z" fill="currentColor" /><path d="M3 6a5 5 0 018 0" stroke="currentColor" strokeWidth="1.2" /><path d="M0.5 3.5a11 11 0 0113 0" stroke="currentColor" strokeWidth="1.2" opacity="0.6" /></svg>
+            <div style={{ width: 22, height: 10, border: '1.5px solid currentColor', borderRadius: 2, padding: 1 }}>
+              <div style={{ width: `${battery}%`, height: '100%', background: 'currentColor', borderRadius: 1 }} />
+            </div>
+            <span style={androidFrameStyles.batteryText}>{battery}%</span>
+          </div>
+        </div>
+        <div style={androidFrameStyles.punchHole} />
+        <div style={androidFrameStyles.content}>{children}</div>
+        <div style={androidFrameStyles.navBar}><div style={{ width: 100, height: 4, borderRadius: 999, background: 'rgba(255,255,255,.5)' }} /></div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 層板 ---------- */
+function Plank({ label, count }) {
+  return (
+    <div style={{ margin: '0 -6px', height: 28, padding: '0 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, background: 'linear-gradient(#3d3027, #2b221c)', borderTop: '1px solid #7a6352', borderRadius: '0 0 4px 4px', boxShadow: '0 8px 12px -6px rgba(0,0,0,.7)' }}>
+      <span style={{ fontSize: 13, fontWeight: 500, color: '#e3d6c7', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+      {count != null && <span style={{ fontSize: 12, color: T.muted, flex: 'none' }}>{count} 個</span>}
+    </div>
+  );
+}
+
+/* ---------- 畫面 1：未配對 ---------- */
+function PairScreen({ error, signedOut }) {
+  const steps = [
+    ['monitor', '在電腦上開啟 AI Shelf。'],
+    ['sliders', '前往「設定 → 遠端存取」，選擇「新增裝置」。'],
+    ['qr', '用這支手機掃描 QR Code。'],
+  ];
+  const ghost = (w, h) => <div style={{ width: w, height: h, border: '1.5px dashed #5a4a3d', borderBottom: 'none', borderRadius: '8px 8px 0 0' }} />;
+  return (
+    <div className="noscroll" style={{ height: '100%', overflowY: 'auto', background: T.bg, fontFamily: T.sans, padding: '14px 20px 24px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <BrandIcon size={28} />
+        <span style={{ fontSize: 16, fontWeight: 700 }}>AI Shelf 遠端</span>
+      </div>
+      {/* 空的架子：還沒有東西可以看 */}
+      <div style={{ marginTop: 28 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, padding: '0 6px' }}>{ghost(150, 76)}{ghost(70, 48)}{ghost(70, 62)}</div>
+        <Plank label="這一層還是空的" />
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, padding: '22px 6px 0' }}>{ghost(96, 44)}{ghost(96, 58)}</div>
+        <Plank label="" />
+      </div>
+      <h1 style={{ fontFamily: T.serif, fontSize: 28, fontWeight: 900, marginTop: 30, letterSpacing: '.02em' }}>配對這支手機</h1>
+      <p style={{ fontSize: 15, lineHeight: 1.6, color: T.muted, marginTop: 6 }}>這支手機尚未與電腦配對。</p>
+      {signedOut && <p style={{ fontSize: 14, lineHeight: 1.6, marginTop: 14, padding: '10px 12px', borderRadius: 10, background: T.surface, border: `1px solid ${T.line}` }}>這台裝置已登出。</p>}
+      {error && !signedOut && (
+        <div role="alert" style={{ display: 'flex', gap: 10, marginTop: 16, padding: '12px 12px', borderRadius: 10, background: 'rgba(236,111,134,.1)', border: '1px solid rgba(236,111,134,.55)', animation: 'slideUp .25s ease' }}>
+          <span style={{ marginTop: 2 }}><Icon name="alert" size={18} color={T.rose} /></span>
+          <span style={{ fontSize: 14, lineHeight: 1.6, color: '#f6d3da' }}>這組配對碼已過期或已使用過。請在電腦上重新產生，再掃描一次。</span>
+        </div>
+      )}
+      <ol style={{ listStyle: 'none', marginTop: 18 }}>
+        {steps.map(([icon, text], i) => (
+          <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 0', borderTop: i ? `1px solid ${T.line}` : 'none' }}>
+            <span style={{ width: 40, height: 40, borderRadius: 10, background: T.surface, display: 'grid', placeItems: 'center', flex: 'none' }}><Icon name={icon} size={20} color={T.clayHi} /></span>
+            <span style={{ fontSize: 15, lineHeight: 1.55 }}>{text}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/* ---------- 畫面 2：縮圖牆 ---------- */
+function Caption({ term, dyn }) {
+  const s = stateOf(term.id, dyn);
+  return (
+    <div style={{ padding: '8px 10px 9px' }}>
+      <div style={{ fontFamily: T.mono, fontSize: 13, fontWeight: 700, color: T.fg, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{term.name}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, lineHeight: 1.5, color: STATES[s].color, marginTop: 3 }}><StateGlyph state={s} size={12} /><span>{STATES[s].label}</span><span style={{ color: T.muted }}>{stateExtra(term.id, dyn)}</span></div>
+      {term.branch && <div style={{ fontFamily: T.mono, fontSize: 12, lineHeight: 1.5, color: T.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{term.branch}</div>}
+    </div>
+  );
+}
+function ThumbCard({ id, dyn, width, onOpen, rows }) {
+  const term = termById(id);
+  const s = stateOf(id, dyn);
+  const waiting = s === 'waiting';
+  return (
+    <button className="card" onClick={() => onOpen(id)} aria-label={`${term.name}，${stateText(id, dyn)}`}
+      style={{ display: 'block', width, textAlign: 'left', background: T.surface, borderRadius: '10px 10px 2px 2px', overflow: 'hidden', border: `1px solid ${waiting ? T.clay : T.line}`, boxShadow: waiting ? '0 0 0 1px ' + T.clay + ', 0 0 28px rgba(201,123,90,.28)' : 'none' }}>
+      <Thumb lines={getLines(id, dyn)} rows={rows || term.rows} width={width - 2} faded={s === 'exited'} />
+      {waiting ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 10px 10px', borderTop: `1px solid ${T.clay}` }}>
+          <StateGlyph state="waiting" size={16} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontFamily: T.mono, fontSize: 14, fontWeight: 700, lineHeight: 1.3 }}>{term.name}</div>
+            <div style={{ fontFamily: T.mono, fontSize: 12, color: T.muted, lineHeight: 1.4 }}>{term.branch}</div>
+          </div>
+          <span style={{ flex: 'none', textAlign: 'right' }}>
+            <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, color: T.ink, background: T.clayHi, borderRadius: 999, padding: '4px 10px' }}>{STATES.waiting.label}</span>
+            <span style={{ display: 'block', fontSize: 12, color: T.muted, marginTop: 3 }}>{stateExtra(id, dyn)}</span>
+          </span>
+        </div>
+      ) : <Caption term={term} dyn={dyn} />}
+    </button>
+  );
+}
+function Wall({ dyn, onOpen, onSignOut }) {
+  const [confirm, setConfirm] = useState(false);
+  const waitingCount = TERMS.filter((t) => stateOf(t.id, dyn) === 'waiting').length;
+  const HALF = 163;
+  return (
+    <div className="noscroll" style={{ height: '100%', overflowY: 'auto', background: T.bg, fontFamily: T.sans }}>
+      <header style={{ padding: '10px 12px 0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <BrandIcon size={30} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.25 }}>AI Shelf 遠端</div>
+            <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.4 }}>WIN-C2ANEVBHN6Q</div>
+          </div>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: T.green }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: T.green }} />已連線
+          </span>
+        </div>
+        <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 700, marginTop: 14, color: waitingCount ? T.clayHi : T.muted }}>
+          {waitingCount ? `${waitingCount} 個終端機正在等你輸入` : '現在沒有終端機在等你'}
+        </div>
+      </header>
+
+      <div style={{ padding: '10px 12px 0' }}>
+        {/* 層板一：ai-shelf */}
+        <ThumbCard id="claude-ai" dyn={dyn} width={336} onOpen={onOpen} />
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, marginTop: 10 }}>
+          <ThumbCard id="vite" dyn={dyn} width={HALF} onOpen={onOpen} />
+          <ThumbCard id="test" dyn={dyn} width={HALF} onOpen={onOpen} />
+        </div>
+        <Plank label="ai-shelf" count={3} />
+
+        {/* 層板二：兩個只有一台的專案，各占半層 */}
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 22, marginTop: 20 }}>
+          <div style={{ width: HALF - 6 }}>
+            <ThumbCard id="codex" dyn={dyn} width={HALF - 6} onOpen={onOpen} />
+            <Plank label="optim-agentcore" />
+          </div>
+          <div style={{ width: HALF - 6 }}>
+            <ThumbCard id="claude-iot" dyn={dyn} width={HALF - 6} onOpen={onOpen} />
+            <Plank label="iot_cloud_backend" />
+          </div>
+        </div>
+
+        {/* 層板三 */}
+        <div style={{ marginTop: 20 }}>
+          <ThumbCard id="pwsh" dyn={dyn} width={336} onOpen={onOpen} />
+          <Plank label={'D:\\projects'} count={1} />
+        </div>
+      </div>
+
+      <footer style={{ padding: '22px 12px 18px' }}>
+        <div style={{ fontSize: 12, color: T.muted, marginBottom: 8, textAlign: 'center' }}>已配對：Galaxy S24 FE · Chrome</div>
+        <button className="tap" onClick={() => (confirm ? onSignOut() : setConfirm(true))} onBlur={() => setConfirm(false)}
+          style={{ width: '100%', height: 46, borderRadius: 10, border: `1px solid ${confirm ? T.rose : T.line}`, color: confirm ? T.rose : T.fg, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <Icon name="logout" size={18} />{confirm ? '再點一次以登出' : '登出這台裝置'}
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+/* ---------- 按鍵列 ---------- */
+const KEYS_ALL = ['Enter', 'Esc', 'Tab', 'S-Tab', 'Ctrl', 'Alt', '^C', '←', '↓', '↑', '→', 'Home', 'End', 'PgUp', 'PgDn', '/', '-', '|', '~'];
+const KEYS_ROW_A = ['Esc', 'Tab', 'S-Tab', 'Ctrl', 'Alt', '^C', '/', '-', '|', '~'];
+const KEYS_ROW_B = ['Enter', '←', '↓', '↑', '→', 'Home', 'End', 'PgUp', 'PgDn'];
+function KeyBtn({ k, mods, onKey, disabled }) {
+  const locked = mods[k];
+  const isMod = k === 'Ctrl' || k === 'Alt';
+  return (
+    <button className="kkey" onClick={() => onKey(k)} aria-pressed={isMod ? !!locked : undefined} aria-label={k === 'Enter' ? 'Enter' : k}
+      style={{ flex: 'none', minWidth: 44, height: 44, padding: '0 11px', borderRadius: 8, fontFamily: T.sans, fontSize: 14, fontWeight: locked ? 700 : 500, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
+        background: disabled ? 'transparent' : locked ? T.clayHi : T.raised, color: disabled ? T.muted : locked ? T.ink : T.fg, border: disabled ? '1px dashed #5a4a3d' : `1px solid ${locked ? T.clayHi : '#4a3c31'}` }}>
+      {k === 'Enter' ? <Icon name="enter" size={17} /> : k}
+      {isMod && <span style={{ width: 5, height: 5, borderRadius: '50%', background: locked ? T.ink : '#6f5e50' }} />}
+    </button>
+  );
+}
+function KeyBar({ expanded, onToggle, mods, onKey, onPaste, onKeyboard, kbOpen, disabled }) {
+  const side = { width: 44, height: 44, borderRadius: 8, display: 'grid', placeItems: 'center', flex: 'none', color: disabled ? '#6f5e50' : T.fg };
+  const rowStyle = { display: 'flex', gap: 5, overflowX: 'auto', padding: '0 2px' };
+  return (
+    <div role="toolbar" aria-label="終端機按鍵" aria-disabled={disabled}
+      style={{ flex: 'none', display: 'flex', alignItems: 'stretch', gap: 2, padding: '3px 3px', background: T.surface, borderTop: `1px solid ${T.line}`, pointerEvents: disabled ? 'none' : 'auto' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+        <button className="tap" onClick={onToggle} aria-expanded={expanded} aria-label={expanded ? '收合按鍵列' : '展開按鍵列'} style={{ ...side, color: T.muted }}>
+          <Icon name={expanded ? 'chevDown' : 'chevUp'} size={20} />
+        </button>
+      </div>
+      <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+        {expanded ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div className="noscroll" style={rowStyle}>{KEYS_ROW_A.map((k) => <KeyBtn key={k} k={k} mods={mods} onKey={onKey} disabled={disabled} />)}</div>
+            <div className="noscroll" style={rowStyle}>{KEYS_ROW_B.map((k) => <KeyBtn key={k} k={k} mods={mods} onKey={onKey} disabled={disabled} />)}</div>
+          </div>
+        ) : (
+          <div className="noscroll" style={rowStyle}>{KEYS_ALL.map((k) => <KeyBtn key={k} k={k} mods={mods} onKey={onKey} disabled={disabled} />)}</div>
+        )}
+        <div style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 18, pointerEvents: 'none', background: `linear-gradient(90deg, rgba(33,27,23,0), ${T.surface})` }} />
+      </div>
+      <div style={{ display: 'flex', flexDirection: expanded ? 'column' : 'row', gap: expanded ? 5 : 2, borderLeft: `1px solid ${T.line}`, paddingLeft: 3 }}>
+        <button className="tap" onClick={onPaste} aria-label="貼上" style={side}><Icon name="paste" size={20} /></button>
+        <button className="tap" onClick={onKeyboard} aria-label="鍵盤" aria-pressed={kbOpen} style={{ ...side, background: kbOpen ? T.clayHi : 'transparent', color: kbOpen ? T.ink : side.color }}><Icon name="keyboard" size={21} /></button>
+      </div>
+    </div>
+  );
+}
+
+/* 系統鍵盤的示意：真實網頁裡是 Android 自己的鍵盤，不在設計範圍 */
+function SystemKeyboard({ onChar }) {
+  const rows = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+  const key = { flex: 1, height: 38, borderRadius: 6, background: '#3a3c40', color: '#f1f1f1', fontSize: 15, fontFamily: 'Roboto, system-ui, sans-serif', display: 'grid', placeItems: 'center' };
+  return (
+    <div aria-label="系統鍵盤（示意）" style={{ flex: 'none', background: '#1f2023', padding: '6px 4px 8px', display: 'flex', flexDirection: 'column', gap: 6, animation: 'slideUp .18s ease' }}>
+      {rows.map((r, i) => (
+        <div key={r} style={{ display: 'flex', gap: 4, padding: i === 2 ? '0 16px' : 0 }}>
+          {i === 3 && <span style={{ flex: 1.5 }} />}
+          {r.split('').map((ch) => <button key={ch} className="tap" style={key} onClick={() => onChar(ch)}>{ch}</button>)}
+          {i === 3 && <button className="tap" aria-label="刪除" style={{ ...key, flex: 1.5, background: '#2b2d31' }} onClick={() => onChar('BS')}><Icon name="del" size={18} /></button>}
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 4 }}>
+        <button className="tap" style={{ ...key, flex: 1.5, background: '#2b2d31' }} onClick={() => onChar('-')}>-</button>
+        <button className="tap" aria-label="空白鍵" style={{ ...key, flex: 6 }} onClick={() => onChar(' ')} />
+        <button className="tap" style={{ ...key, flex: 1.5, background: '#2b2d31' }} onClick={() => onChar('.')}>.</button>
+        <button className="tap" aria-label="Enter" style={{ ...key, flex: 2, background: '#8ab4f8', color: '#1f2023' }} onClick={() => onChar('ENTER')}><Icon name="enter" size={18} /></button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 畫面 3／4：全螢幕終端機 ---------- */
+function TermScreen({ id, dyn, setDyn, conn, onBack, onSwitch, scrolledUp, startExpanded }) {
+  const term = termById(id);
+  const shelf = shelfOf(id);
+  const idx = shelf.findIndex((t) => t.id === id);
+  const state = stateOf(id, dyn);
+  const exited = state === 'exited';
+  const paused = conn !== 'ok';
+  const [expanded, setExpanded] = useState(!!startExpanded);
+  const [mods, setMods] = useState({});
+  const [kbOpen, setKbOpen] = useState(false);
+  const [fit, setFit] = useState(true);
+  const [toast, setToast] = useState(null);
+  const [atBottom, setAtBottom] = useState(!scrolledUp);
+  const scroller = useRef(null);
+  const stick = useRef(!scrolledUp);
+  const drag = useRef(null);
+  const lines = getLines(id, dyn);
+
+  const say = (text) => { setToast({ text, n: Date.now() }); };
+  useEffect(() => { if (!toast) return; const h = setTimeout(() => setToast(null), 1500); return () => clearTimeout(h); }, [toast]);
+
+  const toBottom = () => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; };
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    el.scrollTop = el.scrollHeight - el.clientHeight - (scrolledUp ? 200 : 0);
+    stick.current = !scrolledUp; setAtBottom(!scrolledUp);
+  }, [id, fit]);
+  useLayoutEffect(() => { if (stick.current) toBottom(); });
+  const onScroll = () => {
+    const el = scroller.current;
+    const bottom = el.scrollHeight - el.clientHeight - el.scrollTop < 24;
+    stick.current = bottom; if (bottom !== atBottom) setAtBottom(bottom);
+  };
+
+  const go = (d) => { const n = shelf[idx + d]; if (n) onSwitch(n.id); };
+  const answer = (n) => { setDyn((s) => ({ ...s, answered: n })); stick.current = true; };
+  const typeChar = (ch) => {
+    if (ch === 'ENTER') return sendKey('Enter');
+    if (id === 'claude-ai' && state === 'waiting' && dyn.answered == null && '123'.includes(ch)) { say('已送出 ' + ch); return answer(Number(ch)); }
+    setDyn((s) => ({ ...s, typed: { ...s.typed, [id]: ch === 'BS' ? (s.typed[id] || '').slice(0, -1) : (s.typed[id] || '') + ch } }));
+    stick.current = true;
+  };
+  function sendKey(k) {
+    if (k === 'Ctrl' || k === 'Alt') { setMods((m) => ({ ...m, [k]: !m[k] })); say(mods[k] ? `${k} 已解除` : `${k} 已鎖定`); return; }
+    const label = (mods.Ctrl ? 'Ctrl+' : '') + (mods.Alt ? 'Alt+' : '') + k;
+    say('已送出 ' + label);
+    stick.current = true;
+    if (id === 'claude-ai' && dyn.answered == null) {
+      if (k === '↓') setDyn((s) => ({ ...s, sel: Math.min(2, s.sel + 1) }));
+      if (k === '↑') setDyn((s) => ({ ...s, sel: Math.max(0, s.sel - 1) }));
+      if (k === 'Enter') answer(dyn.sel + 1);
+      if (k === 'Esc') answer(3);
+    } else if (k === 'Enter' || k === '^C') {
+      setDyn((s) => ({ ...s, typed: { ...s.typed, [id]: '' } }));
+    }
+  }
+  const paste = () => { say('已貼上剪貼簿內容'); 'pnpm lint'.split('').forEach((c) => typeChar(c)); };
+
+  const iconBtn = { width: 44, height: 48, display: 'grid', placeItems: 'center', flex: 'none' };
+  const banner = { flex: 'none', display: 'flex', alignItems: 'center', gap: 9, padding: '9px 12px', fontSize: 14, lineHeight: 1.45 };
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: T.bg, fontFamily: T.sans, animation: 'zoomIn .22s ease', transformOrigin: '50% 30%' }}>
+      {/* 頂列：返回／同層切換／尺寸 */}
+      <div style={{ flex: 'none', display: 'flex', alignItems: 'center', height: 50, borderBottom: `1px solid ${T.line}` }}>
+        <button className="tap" style={iconBtn} onClick={onBack} aria-label="返回終端機列表"><Icon name="back" size={22} /></button>
+        <button className="tap" style={{ ...iconBtn, width: 40, opacity: idx > 0 ? 1 : 0.25 }} disabled={idx === 0} onClick={() => go(-1)} aria-label="同一層的上一個終端機"><Icon name="chevL" size={20} color={T.clayHi} /></button>
+        <div style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+            <StateGlyph state={state} size={13} />
+            <span style={{ fontFamily: T.mono, fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{term.name}</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 3 }}>
+            <span style={{ fontSize: 12, color: T.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 118 }}>{term.project}</span>
+            <span style={{ display: 'flex', gap: 3 }} aria-label={`這一層第 ${idx + 1} 個，共 ${shelf.length} 個`}>
+              {shelf.map((t, i) => <span key={t.id} style={{ width: i === idx ? 14 : 6, height: 4, borderRadius: 2, background: i === idx ? T.clayHi : '#5a4a3d', transition: 'width .2s' }} />)}
+            </span>
+          </div>
+        </div>
+        <button className="tap" style={{ ...iconBtn, width: 40, opacity: idx < shelf.length - 1 ? 1 : 0.25 }} disabled={idx === shelf.length - 1} onClick={() => go(1)} aria-label="同一層的下一個終端機"><Icon name="chevR" size={20} color={T.clayHi} /></button>
+        <button className="tap" style={{ ...iconBtn, width: 52 }} onClick={() => { setFit(!fit); say(fit ? '桌面尺寸' : '符合手機'); }} aria-label={fit ? '符合手機（點一下改成桌面尺寸）' : '桌面尺寸（點一下改成符合手機）'}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 1, padding: '5px 6px', borderRadius: 8, border: `1px solid ${T.line}` }}>
+            <Icon name="phone" size={17} color={fit ? T.clayHi : '#6f5e50'} />
+            <Icon name="monitor" size={17} color={fit ? '#6f5e50' : T.clayHi} />
+          </span>
+        </button>
+      </div>
+
+      {paused && (
+        <div role="status" style={{ ...banner, background: '#2b2419', color: '#f2ddb0', borderBottom: '1px solid #5c4a24' }}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={T.amber} strokeWidth="2" strokeLinecap="round" style={{ animation: 'spin 1s linear infinite', flex: 'none' }}><path d="M8 2a6 6 0 1 1-6 6" /></svg>
+          <span><b style={{ fontWeight: 700 }}>重新連線中…</b>　尚未連線，暫停輸入。</span>
+        </div>
+      )}
+      {exited && !paused && (
+        <div role="status" style={{ ...banner, background: 'rgba(236,111,134,.1)', color: '#f6d3da', borderBottom: '1px solid rgba(236,111,134,.45)' }}>
+          <StateGlyph state="exited" /><span>程序已結束（代碼 1）</span>
+        </div>
+      )}
+
+      {/* 終端機輸出：xterm 的位置 */}
+      <div style={{ flex: 1, minHeight: 0, position: 'relative', background: T.term }}>
+        <div ref={scroller} onScroll={onScroll} className="noscroll"
+          onPointerDown={(e) => { drag.current = [e.clientX, e.clientY]; }}
+          onPointerUp={(e) => { const d = drag.current; drag.current = null; if (!d) return; const dx = e.clientX - d[0], dy = e.clientY - d[1]; if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(dx < 0 ? 1 : -1); }}
+          style={{ position: 'absolute', inset: 0, overflow: 'auto', padding: '6px 5px 10px', filter: paused ? 'grayscale(.9)' : exited ? 'grayscale(.6)' : 'none', touchAction: 'pan-y' }}>
+          {fit
+            ? <TermLines lines={lines} wrap />
+            : <div style={{ zoom: 0.5, width: 690 }}><TermLines lines={lines} /></div>}
+        </div>
+        {!atBottom && (
+          <button className="tap" onClick={() => { stick.current = true; toBottom(); setAtBottom(true); }}
+            style={{ position: 'absolute', right: 10, bottom: 10, height: 44, padding: '0 14px 0 11px', borderRadius: 22, background: T.clayHi, color: T.ink, fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, boxShadow: '0 6px 18px rgba(0,0,0,.55)', animation: 'slideUp .18s ease' }}>
+            <Icon name="arrowDown" size={18} sw={2.2} />跳到最新輸出
+          </button>
+        )}
+        {toast && (
+          <div key={toast.n} role="status" style={{ position: 'absolute', right: 8, top: 8, padding: '7px 11px', borderRadius: 8, background: '#3a2e25', border: '1px solid #6a5545', fontFamily: T.sans, fontSize: 13, color: T.fg, animation: 'slideUp .15s ease' }}>{toast.text}</div>
+        )}
+      </div>
+
+      {exited && !paused ? (
+        <div style={{ flex: 'none', padding: '8px 10px 10px', background: T.surface, borderTop: `1px solid ${T.line}` }}>
+          <button className="tap" onClick={onBack} style={{ width: '100%', height: 48, borderRadius: 10, background: T.clayHi, color: T.ink, fontSize: 15, fontWeight: 700 }}>返回終端機列表</button>
+        </div>
+      ) : (
+        <KeyBar expanded={expanded} onToggle={() => setExpanded(!expanded)} mods={mods} onKey={sendKey} onPaste={paste} onKeyboard={() => setKbOpen(!kbOpen)} kbOpen={kbOpen} disabled={paused} />
+      )}
+      {kbOpen && !paused && !exited && <SystemKeyboard onChar={typeChar} />}
+    </div>
+  );
+}
+
+/* ---------- 一台手機 = 一個獨立狀態機 ---------- */
+function RemoteApp({ initial = 'wall', termId = 'claude-ai', conn = 'ok', pairError = false, scrolledUp = false }) {
+  const [screen, setScreen] = useState(initial);
+  const [cur, setCur] = useState(termId);
+  const [signedOut, setSignedOut] = useState(false);
+  const [state, setState] = useState({ sel: 0, answered: null, typed: {} });
+  const [tick, setTick] = useState(7);
+  useEffect(() => {
+    if (conn !== 'ok') return;
+    const h = setInterval(() => setTick((t) => t + 1), 700);
+    return () => clearInterval(h);
+  }, [conn]);
+  const dyn = { ...state, tick };
+  return (
+    <AndroidFrame>
+      {screen === 'pair' && <PairScreen error={pairError} signedOut={signedOut} />}
+      {screen === 'wall' && <Wall dyn={dyn} onOpen={(id) => { setCur(id); setScreen('term'); }} onSignOut={() => { setSignedOut(true); setScreen('pair'); }} />}
+      {screen === 'term' && <TermScreen key={cur} id={cur} dyn={dyn} setDyn={setState} conn={conn} scrolledUp={scrolledUp && cur === termId} onBack={() => setScreen('wall')} onSwitch={setCur} />}
+    </AndroidFrame>
+  );
+}
+
+/* ---------- 展示板 ---------- */
+const boardStyles = {
+  seg: { display: 'inline-flex', padding: 3, borderRadius: 9, background: '#1d1713', border: '1px solid #3d3128', marginTop: 10 },
+  segBtn: (on) => ({ height: 30, padding: '0 12px', borderRadius: 6, fontSize: 13, fontWeight: on ? 700 : 400, background: on ? T.clayHi : 'transparent', color: on ? T.ink : '#cbbdae' }),
+};
+function Seg({ value, onChange, options }) {
+  return (
+    <div style={boardStyles.seg} role="group">
+      {options.map(([v, label]) => <button key={v} aria-pressed={value === v} onClick={() => onChange(v)} style={boardStyles.segBtn(value === v)}>{label}</button>)}
+    </div>
+  );
+}
+function Stand({ x, y, scale, label, note, children, extra, plankW }) {
+  const w = 380 * scale, h = 800 * scale;
+  const pw = plankW || w + 28;
+  return (
+    <div style={{ position: 'absolute', left: x, top: y, width: w }}>
+      <div style={{ width: w, height: h }}>
+        <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', width: 380, height: 800 }}>{children}</div>
+      </div>
+      {/* 手機站在層板上，層板邊緣就是標籤 */}
+      <div style={{ width: pw, marginLeft: -(pw - w) / 2, height: 12, background: 'linear-gradient(#4a3a2f, #2c231d)', borderTop: '1px solid #8a705d', borderRadius: '0 0 4px 4px', boxShadow: '0 18px 26px -10px rgba(0,0,0,.9)' }} />
+      <div style={{ marginTop: 14 }}>
+        <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 700, color: T.fg }}>{label}</div>
+        <div style={{ fontSize: 14, lineHeight: 1.6, color: T.muted, marginTop: 3 }}>{note}</div>
+        {extra}
+      </div>
+    </div>
+  );
+}
+function KeyBarCloseup() {
+  const [mods, setMods] = useState({ Ctrl: true });
+  const [open, setOpen] = useState(true);
+  const [last, setLast] = useState('Ctrl 已鎖定');
+  const onKey = (k) => {
+    if (k === 'Ctrl' || k === 'Alt') { setMods((m) => ({ ...m, [k]: !m[k] })); setLast(mods[k] ? `${k} 已解除` : `${k} 已鎖定`); return; }
+    setLast('已送出 ' + (mods.Ctrl ? 'Ctrl+' : '') + (mods.Alt ? 'Alt+' : '') + k);
+  };
+  return (
+    <div style={{ width: 360, borderRadius: 12, overflow: 'hidden', border: '1px solid #3d3128', background: T.term }}>
+      <div style={{ height: 34, display: 'flex', alignItems: 'center', padding: '0 10px', fontFamily: T.sans, fontSize: 13, color: T.clayHi }}>{last}</div>
+      <KeyBar expanded={open} onToggle={() => setOpen(!open)} mods={mods} onKey={onKey} onPaste={() => setLast('已貼上剪貼簿內容')} onKeyboard={() => setLast('叫出系統鍵盤')} />
+    </div>
+  );
+}
+function Board() {
+  const [pairErr, setPairErr] = useState('error');
+  const [fourth, setFourth] = useState('reconnect');
+  const legend = [
+    ['waiting', '佔滿兩欄，縮圖上讀得到問句'],
+    ['running', '縮圖跟著輸出一起動'],
+    ['stalled', '畫面停住，標出停了多久'],
+    ['idle', '只剩提示字元，縮成一條'],
+    ['exited', '縮圖褪色，寫出結束代碼'],
+  ];
+  return (
+    <div style={{ position: 'relative', width: 1600, height: 1236, margin: '0 auto', background: `radial-gradient(1100px 700px at 40% 38%, #1f1814 0%, ${T.board} 70%)`, color: T.fg, fontFamily: T.sans, overflow: 'hidden' }}>
+      {/* 標題區 */}
+      <div style={{ position: 'absolute', left: 48, top: 44, width: 320 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <BrandIcon size={30} />
+          <span style={{ fontSize: 15, color: T.muted }}>AI Shelf 遠端的手機網頁，方向三</span>
+        </div>
+        <h1 style={{ fontFamily: T.serif, fontSize: 148, fontWeight: 900, lineHeight: 1, marginTop: 18, letterSpacing: '-.02em' }}>架上</h1>
+        <div style={{ width: 300, height: 10, marginTop: 14, background: 'linear-gradient(#b46f52, #7f4a35)', borderTop: '1px solid #e2a184', borderRadius: '0 0 4px 4px' }} />
+        <p style={{ fontFamily: T.serif, fontSize: 23, fontWeight: 700, lineHeight: 1.5, marginTop: 22 }}>不用文字描述終端機，直接讓你看它現在的樣子。</p>
+      </div>
+
+      <Stand x={48} y={452} scale={0.8} label="未配對" note="架子還是空的；配對碼過期時在步驟上方說明。"
+        extra={<Seg value={pairErr} onChange={setPairErr} options={[['error', '配對碼過期'], ['plain', '第一次開啟']]} />}>
+        <RemoteApp key={pairErr} initial="pair" pairError={pairErr === 'error'} />
+      </Stand>
+
+      <Stand x={404} y={48} scale={1.25} plankW={515} label="主畫面：縮圖牆" note="每張卡的圖就是那個終端機的即時畫面，依專案分層。點任何一張放大成全螢幕。">
+        <RemoteApp initial="wall" />
+      </Stand>
+
+      <Stand x={944} y={96} scale={0.8} label="終端機" note="左右箭頭或橫滑，換到同一層的其他終端機。用 ↑ ↓ 選答案、Enter 送出。">
+        <RemoteApp initial="term" termId="claude-ai" />
+      </Stand>
+
+      <Stand x={1268} y={236} scale={0.8} label={fourth === 'reconnect' ? '重新連線中' : '程序已結束'} note={fourth === 'reconnect' ? '畫面凍結褪色、按鍵列停用，仍可往上捲與跳到最新。' : '按鍵列換成一顆返回，畫面保留最後輸出。'}
+        extra={<Seg value={fourth} onChange={setFourth} options={[['reconnect', '重新連線中'], ['exited', '已結束']]} />}>
+        <RemoteApp key={fourth} initial="term" termId={fourth === 'reconnect' ? 'codex' : 'test'} conn={fourth === 'reconnect' ? 'lost' : 'ok'} scrolledUp={fourth === 'reconnect'} />
+      </Stand>
+
+      {/* 五種狀態 */}
+      <div style={{ position: 'absolute', left: 944, top: 876, width: 290 }}>
+        <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 700 }}>五種狀態怎麼分</div>
+        <ul style={{ listStyle: 'none', marginTop: 10 }}>
+          {legend.map(([s, text]) => (
+            <li key={s} style={{ display: 'flex', alignItems: 'baseline', gap: 9, padding: '5px 0' }}>
+              <span style={{ alignSelf: 'center' }}><StateGlyph state={s} size={15} /></span>
+              <span style={{ fontSize: 14, fontWeight: 700, color: STATES[s].color, width: 62, flex: 'none' }}>{STATES[s].label}</span>
+              <span style={{ fontSize: 14, color: '#cbbdae', lineHeight: 1.5 }}>{text}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* 按鍵列特寫 */}
+      <div style={{ position: 'absolute', left: 1212, top: 1046, width: 360 }}>
+        <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 700, marginBottom: 10 }}>按鍵列展開成兩排</div>
+        <KeyBarCloseup />
+      </div>
+    </div>
+  );
+}
+
+Object.assign(window, { getLines, TERMS });
+ReactDOM.createRoot(document.getElementById('root')).render(<Board />);
+</script>
+</body>
+</html>

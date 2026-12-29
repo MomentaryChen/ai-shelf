@@ -79,7 +79,12 @@ import {
   type BackgroundAgentOptions,
   type BackgroundAgentPane,
 } from "../hooks/usePaneAgentAwareness";
-import { buildRemoteTerminals, type RemoteTerminalProfile } from "../terminal/remote-terminals";
+import {
+  buildRemoteTerminals,
+  withRemotePreviews,
+  type RemoteTerminalProfile,
+} from "../terminal/remote-terminals";
+import { remotePreviewFeed } from "../terminal/remote-preview-feed";
 import {
   enqueuePaneNotice,
   strongestAttention,
@@ -106,6 +111,7 @@ import {
 } from "./ConversationHistoryDialog";
 import { WeekSheetDialog } from "./WeekSheetDialog";
 import type { ConversationSummary } from "../../shared/conversation-history.js";
+import type { RemoteAccessState, RemoteTerminalInfo } from "../../shared/remote-protocol";
 import { savedCommandNameFor } from "../terminal/command-history";
 import {
   copySplitRatios,
@@ -2201,6 +2207,8 @@ function ChatTabInner({
 
   // Tell main which terminals are open here, so a paired phone can list and attach to them.
   const lastRemoteSyncRef = useRef("");
+  /** What was last declared, without previews; the preview feed re-sends it. */
+  const remoteTerminalsRef = useRef<RemoteTerminalInfo[] | null>(null);
   useEffect(() => {
     // Mid-restore or mid-switch the layout is briefly empty; declaring that would
     // tell an attached phone its terminal had closed.
@@ -2237,7 +2245,10 @@ function ChatTabInner({
     const serialized = JSON.stringify(terminals);
     if (serialized === lastRemoteSyncRef.current) return;
     lastRemoteSyncRef.current = serialized;
-    window.api.remoteTerminalsSync(terminals);
+    remoteTerminalsRef.current = terminals;
+    window.api.remoteTerminalsSync(
+      withRemotePreviews(terminals, (sessionId) => remotePreviewFeed.get(sessionId)),
+    );
   }, [
     activeProfile,
     layout,
@@ -2248,6 +2259,40 @@ function ChatTabInner({
     restoring,
     profileBusy,
   ]);
+
+  // Thumbnails for the phone's terminal list: read from the xterms mounted here,
+  // only while a paired device is connected, and sent outside React so typing in
+  // a terminal never re-runs the effect above.
+  useEffect(() => {
+    const offFeed = remotePreviewFeed.subscribe(() => {
+      const terminals = remoteTerminalsRef.current;
+      if (!terminals) return;
+      window.api.remoteTerminalsSync(
+        withRemotePreviews(terminals, (sessionId) => remotePreviewFeed.get(sessionId)),
+      );
+    });
+    let pushed = false;
+    const apply = (state: RemoteAccessState) => {
+      remotePreviewFeed.setEnabled(state.enabled && state.connectedCount > 0);
+    };
+    const offState = window.api.onRemoteAccessState((state) => {
+      pushed = true;
+      apply(state);
+    });
+    void window.api
+      .remoteAccessGetState()
+      .then((state) => {
+        if (!pushed) apply(state);
+      })
+      .catch(() => {});
+    return () => {
+      // Off first, so the feed's last word (no previews) still reaches main.
+      offState();
+      pushed = true;
+      remotePreviewFeed.setEnabled(false);
+      offFeed();
+    };
+  }, []);
 
   // Declare every view to main, which opens / updates / closes the windows to match.
   const lastViewSyncRef = useRef("");

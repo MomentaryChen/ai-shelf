@@ -37,6 +37,11 @@ export interface Messages {
   listEmptyTitle: string;
   listEmptyBody: string;
   listWaiting: (count: number) => string;
+  listNoneWaiting: string;
+  shelfCount: (count: number) => string;
+  shelfEmpty: string;
+  previewNone: string;
+  exitCodeShort: (code: number) => string;
   pairedAs: (name: string) => string;
   signOut: string;
   signOutConfirm: string;
@@ -48,6 +53,9 @@ export interface Messages {
   stateExited: string;
 
   back: string;
+  prevTerminal: string;
+  nextTerminal: string;
+  shelfPosition: (index: number, count: number) => string;
   fitToPhone: string;
   restoreSize: string;
   loadingTerminal: string;
@@ -58,6 +66,8 @@ export interface Messages {
   paste: string;
   keyboard: string;
   keyBar: string;
+  keysExpand: string;
+  keysCollapse: string;
 }
 
 const en: Messages = {
@@ -101,6 +111,11 @@ const en: Messages = {
   listEmptyBody: "Open a terminal in AI Shelf on your computer and it shows up here.",
   listWaiting: (count) =>
     count === 1 ? "1 terminal needs your input" : `${count} terminals need your input`,
+  listNoneWaiting: "No terminal is waiting for you",
+  shelfCount: (count) => (count === 1 ? "1 terminal" : `${count} terminals`),
+  shelfEmpty: "Nothing on this shelf yet",
+  previewNone: "No preview yet",
+  exitCodeShort: (code) => `code ${code}`,
   pairedAs: (name) => `Paired as ${name}`,
   signOut: "Sign out this device",
   signOutConfirm: "Tap again to sign out",
@@ -112,6 +127,9 @@ const en: Messages = {
   stateExited: "Exited",
 
   back: "Back to terminals",
+  prevTerminal: "Previous terminal on this shelf",
+  nextTerminal: "Next terminal on this shelf",
+  shelfPosition: (index, count) => `Terminal ${index} of ${count} on this shelf`,
   fitToPhone: "Fit to phone",
   restoreSize: "Desktop size",
   loadingTerminal: "Loading terminal…",
@@ -122,6 +140,8 @@ const en: Messages = {
   paste: "Paste",
   keyboard: "Keyboard",
   keyBar: "Terminal keys",
+  keysExpand: "Show keys in two rows",
+  keysCollapse: "Show keys in one row",
 };
 
 const zh: Messages = {
@@ -162,6 +182,11 @@ const zh: Messages = {
   listEmptyTitle: "沒有開啟的終端機",
   listEmptyBody: "在電腦的 AI Shelf 開啟終端機後，就會顯示在這裡。",
   listWaiting: (count) => `${count} 個終端機正在等你輸入`,
+  listNoneWaiting: "現在沒有終端機在等你",
+  shelfCount: (count) => `${count} 個`,
+  shelfEmpty: "這一層還是空的",
+  previewNone: "還沒有預覽畫面",
+  exitCodeShort: (code) => `代碼 ${code}`,
   pairedAs: (name) => `已配對：${name}`,
   signOut: "登出這台裝置",
   signOutConfirm: "再點一次以登出",
@@ -173,6 +198,9 @@ const zh: Messages = {
   stateExited: "已結束",
 
   back: "返回終端機列表",
+  prevTerminal: "同一層的上一個終端機",
+  nextTerminal: "同一層的下一個終端機",
+  shelfPosition: (index, count) => `這一層第 ${index} 個，共 ${count} 個`,
   fitToPhone: "符合手機",
   restoreSize: "桌面尺寸",
   loadingTerminal: "正在載入終端機…",
@@ -183,6 +211,8 @@ const zh: Messages = {
   paste: "貼上",
   keyboard: "鍵盤",
   keyBar: "終端機按鍵",
+  keysExpand: "按鍵列展開成兩排",
+  keysCollapse: "按鍵列收成一排",
 };
 
 const MESSAGES: Record<Locale, Messages> = { en, zh };

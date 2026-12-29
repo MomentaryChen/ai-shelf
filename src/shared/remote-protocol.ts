@@ -46,6 +46,19 @@ export type RemoteSessionResponse = { ok: true; deviceName: string } | { ok: fal
 export type RemoteTerminalAgentStatus = "idle" | "running" | "waiting_input" | "stalled";
 
 /** One open terminal, as the desktop renderer declares it to the main process. */
+/** Rows and columns a terminal preview is cut down to before it is sent. */
+export const REMOTE_PREVIEW_MAX_ROWS = 24;
+export const REMOTE_PREVIEW_MAX_COLS = 120;
+
+/** One run of same-coloured text: the text, then foreground and background as `#rrggbb`, or null for the default. */
+export type RemotePreviewRun = [text: string, fg: string | null, bg: string | null];
+
+/** What a terminal's screen shows right now, bottom rows last. For thumbnails only. */
+export interface RemoteTerminalPreview {
+  cols: number;
+  lines: RemotePreviewRun[][];
+}
+
 export interface RemoteTerminalInfo {
   sessionId: string;
   /** Same text the pane header shows. */
@@ -57,6 +70,7 @@ export interface RemoteTerminalInfo {
   profileName: string;
   accentColor: string | null;
   agentStatus?: RemoteTerminalAgentStatus;
+  preview?: RemoteTerminalPreview;
 }
 
 /** `RemoteTerminalInfo` plus what only the main process knows. */

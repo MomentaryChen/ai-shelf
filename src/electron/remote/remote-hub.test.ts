@@ -6,6 +6,7 @@ import {
   type RemotePtyBridge,
   type RemotePtyEvent,
   type RemoteServerMessage,
+  type RemoteTerminalPreview,
   type RemoteTerminalState,
 } from "../../shared/remote-protocol.js";
 import {
@@ -32,12 +33,17 @@ function terminal(sessionId: string): RemoteTerminalState {
   };
 }
 
+function preview(text: string): RemoteTerminalPreview {
+  return { cols: 80, lines: [[[text, null, null]]] };
+}
+
 class FakeBridge implements RemotePtyBridge {
   readonly buffers = new Map<string, string>();
   readonly writes: Array<[string, string]> = [];
   readonly resizes: Array<[string, number, number]> = [];
   readonly sizes = new Map<string, { cols: number; rows: number }>();
   readonly listeners = new Set<(event: RemotePtyEvent) => void>();
+  readonly previews = new Map<string, RemoteTerminalPreview>();
   writable = true;
 
   add(sessionId: string, initial = ""): void {
@@ -57,7 +63,10 @@ class FakeBridge implements RemotePtyBridge {
   }
 
   listTerminals(): RemoteTerminalState[] {
-    return [...this.buffers.keys()].map((id) => ({ ...terminal(id), ...this.sizes.get(id) }));
+    return [...this.buffers.keys()].map((id) => {
+      const preview = this.previews.get(id);
+      return { ...terminal(id), ...this.sizes.get(id), ...(preview ? { preview } : {}) };
+    });
   }
   snapshot(sessionId: string) {
     const buffer = this.buffers.get(sessionId);
@@ -498,6 +507,83 @@ describe("RemoteHub", () => {
       ["s1", "s2", "s3"],
     );
     assert.deepEqual(idle.sent, [], "nothing before hello");
+  });
+
+  it("carries previews in welcome and terminals", () => {
+    const { bridge, socket, say } = setup();
+    bridge.add("s1");
+    bridge.previews.set("s1", preview("one"));
+    say({ t: "hello", v: REMOTE_PROTOCOL_VERSION });
+    const [welcome] = socket.take();
+    assert.ok(welcome?.t === "welcome");
+    assert.deepEqual(welcome.terminals[0]?.preview, preview("one"));
+
+    bridge.add("s2");
+    bridge.previews.set("s2", preview("two"));
+    bridge.emit({ kind: "terminals" });
+    const [list] = socket.take();
+    assert.ok(list?.t === "terminals");
+    assert.deepEqual(
+      list.terminals.map((t) => t.preview),
+      [preview("one"), preview("two")],
+    );
+  });
+
+  it("sends preview-only changes at most once per interval per socket", async () => {
+    const { bridge, socket, hello } = setup({ terminalsCoalesceMs: 0, previewCoalesceMs: 60 });
+    bridge.add("s1");
+    hello();
+    await sleep(80);
+
+    bridge.previews.set("s1", preview("one"));
+    bridge.emit({ kind: "terminals" });
+    assert.equal(socket.take().length, 1, "the first preview after a quiet spell goes out at once");
+
+    for (const text of ["two", "three", "four"]) {
+      bridge.previews.set("s1", preview(text));
+      bridge.emit({ kind: "terminals" });
+    }
+    assert.deepEqual(socket.take(), []);
+
+    await sleep(120);
+    const sent = socket.take();
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0]?.t === "terminals");
+    assert.deepEqual(sent[0].terminals[0]?.preview, preview("four"));
+  });
+
+  it("does not hold back a terminal that opens while previews are throttled", async () => {
+    const { bridge, socket, hello } = setup({ terminalsCoalesceMs: 0, previewCoalesceMs: 60 });
+    bridge.add("s1");
+    hello();
+    bridge.previews.set("s1", preview("one"));
+    bridge.emit({ kind: "terminals" });
+    assert.deepEqual(socket.take(), [], "right after welcome a preview waits");
+
+    bridge.add("s2");
+    bridge.emit({ kind: "terminals" });
+    const sent = socket.take();
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0]?.t === "terminals");
+    assert.equal(sent[0].terminals.length, 2);
+    assert.deepEqual(sent[0].terminals[0]?.preview, preview("one"));
+
+    await sleep(120);
+    assert.deepEqual(socket.take(), [], "the waiting preview went out with it");
+  });
+
+  it("drops a waiting preview update when the socket goes away", async () => {
+    const { bridge, socket, conn, hello } = setup({
+      terminalsCoalesceMs: 0,
+      previewCoalesceMs: 40,
+    });
+    bridge.add("s1");
+    hello();
+    bridge.previews.set("s1", preview("one"));
+    bridge.emit({ kind: "terminals" });
+    conn.dispose();
+    await sleep(80);
+    assert.deepEqual(socket.take(), []);
   });
 
   it("owes a full socket the terminal list until it drains", () => {

@@ -10,6 +10,7 @@ export type ModifierKey = "ctrl" | "alt";
 
 /** Keys on the bar that send bytes (the modifiers themselves are not here). */
 export type BarKey =
+  | "enter"
   | "esc"
   | "tab"
   | "shift-tab"
@@ -118,6 +119,9 @@ export function barKeySequence(
 ): string {
   const modified = hasModifier(mods);
   switch (key) {
+    case "enter":
+      // Ctrl has no code of its own for Enter; a terminal sends a plain CR.
+      return mods.alt ? `${ESC}\r` : "\r";
     case "esc":
       return mods.alt ? ESC + ESC : ESC;
     case "tab":

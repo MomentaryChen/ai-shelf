@@ -14,17 +14,12 @@ export function connectionLabel(status: ConnectionStatus, messages: Messages): s
   }
 }
 
-export function StatusBadge(props: {
-  status: ConnectionStatus;
-  messages: Messages;
-  /** Dot only; the label stays available to screen readers. */
-  compact?: boolean;
-}) {
+export function StatusBadge(props: { status: ConnectionStatus; messages: Messages }) {
   const label = connectionLabel(props.status, props.messages);
   return (
-    <span className={`conn conn-${props.status}`} role="status" aria-label={label} title={label}>
+    <span className={`conn conn-${props.status}`} role="status">
       <span className="conn-dot" aria-hidden="true" />
-      {!props.compact && <span className="conn-label">{label}</span>}
+      <span className="conn-label">{label}</span>
     </span>
   );
 }

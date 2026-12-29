@@ -4,9 +4,13 @@
  * so each terminal window declares what it has open. Ids only, no Electron
  * imports, so this is unit-testable.
  */
-import type {
-  RemoteTerminalAgentStatus,
-  RemoteTerminalInfo,
+import {
+  REMOTE_PREVIEW_MAX_COLS,
+  REMOTE_PREVIEW_MAX_ROWS,
+  type RemotePreviewRun,
+  type RemoteTerminalAgentStatus,
+  type RemoteTerminalInfo,
+  type RemoteTerminalPreview,
 } from "../../shared/remote-protocol.js";
 
 /** More than any window can hold (8 panes per profile, a few dozen profiles). */
@@ -22,6 +26,49 @@ const AGENT_STATUSES: ReadonlySet<string> = new Set([
 
 function text(value: unknown, max = MAX_TEXT): string {
   return typeof value === "string" ? value.slice(0, max) : "";
+}
+
+const PREVIEW_COLOR = /^#[0-9a-f]{6}$/;
+/** JS string units one preview row may hold per column: room for surrogate pairs and combining marks. */
+const PREVIEW_UNITS_PER_COL = 4;
+
+function previewColor(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return typeof value === "string" && PREVIEW_COLOR.test(value) ? value : undefined;
+}
+
+/**
+ * A preview as a renderer sent it, cut to the contract's size: the bottom
+ * `REMOTE_PREVIEW_MAX_ROWS` rows, `REMOTE_PREVIEW_MAX_COLS` columns, row text
+ * truncated. Anything of the wrong shape, a colour that is not `#rrggbb`
+ * included, makes the whole preview undefined.
+ */
+export function sanitizeRemotePreview(input: unknown): RemoteTerminalPreview | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const { cols: rawCols, lines: rawLines } = input as Record<string, unknown>;
+  if (typeof rawCols !== "number" || !Number.isInteger(rawCols) || rawCols < 1) return undefined;
+  if (!Array.isArray(rawLines)) return undefined;
+  const cols = Math.min(rawCols, REMOTE_PREVIEW_MAX_COLS);
+  const lines: RemotePreviewRun[][] = [];
+  for (const rawLine of rawLines.slice(-REMOTE_PREVIEW_MAX_ROWS) as unknown[]) {
+    if (!Array.isArray(rawLine)) return undefined;
+    const line: RemotePreviewRun[] = [];
+    let room = cols * PREVIEW_UNITS_PER_COL;
+    for (const rawRun of rawLine as unknown[]) {
+      if (!Array.isArray(rawRun) || rawRun.length !== 3) return undefined;
+      const [rawText, rawFg, rawBg] = rawRun as unknown[];
+      const fg = previewColor(rawFg);
+      const bg = previewColor(rawBg);
+      if (typeof rawText !== "string" || fg === undefined || bg === undefined) return undefined;
+      // Every run holds at least one unit, so a row never has more runs than units.
+      const text = rawText.slice(0, room);
+      if (text === "") continue;
+      room -= text.length;
+      line.push([text, fg, bg]);
+    }
+    lines.push(line);
+  }
+  return { cols, lines };
 }
 
 /** Keep only well-formed rows from what a renderer sent. */
@@ -48,6 +95,9 @@ export function sanitizeRemoteTerminals(input: unknown): RemoteTerminalInfo[] {
     if (typeof r.agentStatus === "string" && AGENT_STATUSES.has(r.agentStatus)) {
       info.agentStatus = r.agentStatus as RemoteTerminalAgentStatus;
     }
+    // A bad preview costs the thumbnail, never the terminal.
+    const preview = r.preview === undefined ? undefined : sanitizeRemotePreview(r.preview);
+    if (preview) info.preview = preview;
     out.push(info);
   }
   return out;

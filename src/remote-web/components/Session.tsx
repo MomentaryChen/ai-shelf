@@ -86,6 +86,12 @@ export function Session(props: SessionProps) {
     setOpenId(null);
   };
 
+  // Moving along a shelf replaces the open terminal, so "back" still lands on the wall.
+  const switchTo = (sessionId: string) => {
+    history.replaceState({ terminal: sessionId }, "");
+    setOpenId(sessionId);
+  };
+
   const signOut = () => {
     void signOutDevice().then((done) => {
       if (done) props.onSignedOut();
@@ -99,9 +105,11 @@ export function Session(props: SessionProps) {
         connection={connection}
         sessionId={openId}
         info={terminals.find((terminal) => terminal.sessionId === openId)}
+        terminals={terminals}
         status={status}
         messages={messages}
         onBack={back}
+        onSwitch={switchTo}
       />
     );
   }
