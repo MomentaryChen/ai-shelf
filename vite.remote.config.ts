@@ -14,7 +14,7 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL("./dist/remote", import.meta.url)),
     emptyOutDir: true,
-    // The server's CSP has no `data:` source, so assets stay real files.
+    // Keep assets as real files rather than inlining them as `data:` URLs.
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     // xterm.js is one module of about 400 kB; there is nothing to split it into.

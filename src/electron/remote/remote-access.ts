@@ -129,7 +129,15 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
   }
 
   function emit(event: RemotePtyEvent): void {
-    for (const listener of listeners) listener(event);
+    // These run inside the desktop's own PTY broadcast; a fault here must not
+    // cost a desktop window its output or exit event.
+    for (const listener of listeners) {
+      try {
+        listener(event);
+      } catch (err) {
+        console.warn("[remote-access]", err instanceof Error ? err.message : err);
+      }
+    }
   }
 
   const bridge: RemotePtyBridge = {
@@ -226,10 +234,13 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
         auth,
         staticRoot: deps.staticRoot,
         port: resolveRemotePort(),
-        allowedHosts: () =>
-          [hostnameOf(prefs.baseUrl), hostnameOf(detectedBaseUrl)].filter(
+        allowedHosts: () => {
+          // Tailscale may come up after the app; a refused request is the cue to look again.
+          if (!detectedBaseUrl) void refreshTailscale();
+          return [hostnameOf(prefs.baseUrl), hostnameOf(detectedBaseUrl)].filter(
             (h): h is string => h !== null,
-          ),
+          );
+        },
         onConnectionsChanged: queueBroadcast,
       });
       try {
@@ -341,6 +352,11 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     void startServer();
     void refreshTailscale(true);
   }
+  // At login the app can start before Tailscale is running. Without its
+  // hostname every phone request is refused, so keep looking until it appears.
+  setInterval(() => {
+    if (prefs.enabled && !prefs.baseUrl && !detectedBaseUrl) void refreshTailscale();
+  }, TAILSCALE_RECHECK_MS).unref();
 
   return {
     data(sessionId, data, endSeq) {
@@ -355,7 +371,10 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     meta(sessionId) {
       if (listeners.size === 0) return;
       const meta = deps.pty.meta(sessionId);
-      if (meta) emit({ kind: "meta", sessionId, ...meta });
+      if (!meta) return;
+      emit({ kind: "meta", sessionId, ...meta });
+      // The list carries size and command state too, for phones not attached to this one.
+      emit({ kind: "terminals" });
     },
     stop: stopServer,
   };

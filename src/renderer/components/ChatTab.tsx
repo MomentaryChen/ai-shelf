@@ -2202,6 +2202,9 @@ function ChatTabInner({
   // Tell main which terminals are open here, so a paired phone can list and attach to them.
   const lastRemoteSyncRef = useRef("");
   useEffect(() => {
+    // Mid-restore or mid-switch the layout is briefly empty; declaring that would
+    // tell an attached phone its terminal had closed.
+    if (restoring || profileBusy) return;
     const profiles: RemoteTerminalProfile[] = [];
     if (layout) {
       profiles.push({
@@ -2235,7 +2238,16 @@ function ChatTabInner({
     if (serialized === lastRemoteSyncRef.current) return;
     lastRemoteSyncRef.current = serialized;
     window.api.remoteTerminalsSync(terminals);
-  }, [activeProfile, layout, paneLabels, paneAgentStates, backgroundProfilePanes, profileByKey]);
+  }, [
+    activeProfile,
+    layout,
+    paneLabels,
+    paneAgentStates,
+    backgroundProfilePanes,
+    profileByKey,
+    restoring,
+    profileBusy,
+  ]);
 
   // Declare every view to main, which opens / updates / closes the windows to match.
   const lastViewSyncRef = useRef("");

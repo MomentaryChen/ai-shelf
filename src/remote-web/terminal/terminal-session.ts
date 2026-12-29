@@ -68,8 +68,6 @@ export interface TerminalSessionOptions {
   onState: (state: TerminalViewState) => void;
 }
 
-/** How long after our own resize a differing size is still taken to be an echo of it. */
-const RESIZE_ECHO_MS = 1_500;
 const FIT_DEBOUNCE_MS = 250;
 /** Arrow keys sent per drag step in a full-screen program; keeps a fling from flooding it. */
 const MAX_ARROWS_PER_STEP = 5;
@@ -281,7 +279,7 @@ export class TerminalSession {
     this.patch({ mode: "mirror" });
     const restore = this.restoreSize;
     this.restoreSize = null;
-    if (restore) this.sendResize(restore);
+    if (restore && !this.state.exited && !this.state.gone) this.sendResize(restore);
     this.layout();
   }
 
@@ -362,9 +360,7 @@ export class TerminalSession {
 
     if (this.state.mode === "fit") {
       const last = this.lastRequest;
-      const ours =
-        last !== null &&
-        ((last.cols === cols && last.rows === rows) || Date.now() - last.at < RESIZE_ECHO_MS);
+      const ours = last !== null && last.cols === cols && last.rows === rows;
       if (!ours) {
         // Someone at the desktop resized the pane. Yield instead of fighting over it.
         window.clearTimeout(this.fitTimer);
@@ -404,7 +400,9 @@ export class TerminalSession {
         if (message.sessionId !== this.sessionId) return;
         // A second snapshot on the same attach replaces what was drawn.
         if (this.gate.attached) this.gate = createPtyReplayGate();
-        this.term.reset();
+        // In band, not `term.reset()`: that leaves xterm's queued writes alone, and
+        // they would then be parsed onto the fresh screen ahead of the snapshot.
+        this.term.write("\x1bc");
         this.applyPtySize(message.cols, message.rows);
         for (const chunk of completePtyReplay(this.gate, message.buffer, message.endSeq)) {
           this.term.write(chunk);

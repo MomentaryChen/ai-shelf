@@ -36,6 +36,7 @@ class FakeBridge implements RemotePtyBridge {
   readonly buffers = new Map<string, string>();
   readonly writes: Array<[string, string]> = [];
   readonly resizes: Array<[string, number, number]> = [];
+  readonly sizes = new Map<string, { cols: number; rows: number }>();
   readonly listeners = new Set<(event: RemotePtyEvent) => void>();
   writable = true;
 
@@ -56,7 +57,7 @@ class FakeBridge implements RemotePtyBridge {
   }
 
   listTerminals(): RemoteTerminalState[] {
-    return [...this.buffers.keys()].map(terminal);
+    return [...this.buffers.keys()].map((id) => ({ ...terminal(id), ...this.sizes.get(id) }));
   }
   snapshot(sessionId: string) {
     const buffer = this.buffers.get(sessionId);
@@ -79,6 +80,7 @@ class FakeBridge implements RemotePtyBridge {
   resize(sessionId: string, cols: number, rows: number): boolean {
     if (!this.writable || !this.buffers.has(sessionId)) return false;
     this.resizes.push([sessionId, cols, rows]);
+    this.sizes.set(sessionId, { cols, rows });
     return true;
   }
   subscribe(listener: (event: RemotePtyEvent) => void): () => void {
@@ -119,6 +121,56 @@ function setup(limits: Partial<RemoteHubLimits> = {}) {
   };
   return { bridge, hub, socket, conn, say, hello };
 }
+
+describe("RemoteHubConnection size hand-back", () => {
+  function fitted() {
+    const ctx = setup();
+    ctx.bridge.add("s1");
+    ctx.hello();
+    ctx.say({ t: "attach", sessionId: "s1" });
+    ctx.say({ t: "resize", sessionId: "s1", cols: 45, rows: 25 });
+    return ctx;
+  }
+
+  it("restores the desktop size when the socket dies at phone size", () => {
+    const { bridge, conn } = fitted();
+    conn.dispose();
+    assert.deepEqual(bridge.resizes, [
+      ["s1", 45, 25],
+      ["s1", 80, 24],
+    ]);
+  });
+
+  it("restores it on detach too, back to the size before the first resize", () => {
+    const { bridge, say } = fitted();
+    say({ t: "resize", sessionId: "s1", cols: 50, rows: 30 });
+    say({ t: "detach", sessionId: "s1" });
+    assert.deepEqual(bridge.resizes.at(-1), ["s1", 80, 24]);
+  });
+
+  it("leaves a size the desktop has set since", () => {
+    const { bridge, conn } = fitted();
+    bridge.sizes.set("s1", { cols: 132, rows: 40 });
+    conn.dispose();
+    assert.deepEqual(bridge.resizes, [["s1", 45, 25]]);
+  });
+
+  it("does nothing when the phone already put the size back", () => {
+    const { bridge, conn, say } = fitted();
+    say({ t: "resize", sessionId: "s1", cols: 80, rows: 24 });
+    conn.dispose();
+    assert.equal(bridge.resizes.length, 2);
+  });
+
+  it("does nothing for a connection that never resized", () => {
+    const { bridge, conn, say, hello } = setup();
+    bridge.add("s1");
+    hello();
+    say({ t: "attach", sessionId: "s1" });
+    conn.dispose();
+    assert.deepEqual(bridge.resizes, []);
+  });
+});
 
 /** What a client would have on screen after applying the messages in order. */
 function replay(messages: RemoteServerMessage[], sessionId: string): string {

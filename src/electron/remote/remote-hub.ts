@@ -59,6 +59,10 @@ interface Attachment {
   stalled: boolean;
   /** A snapshot went out before, so the next one replaces drawn output. */
   drawn: boolean;
+  /** PTY size before this connection first resized it. */
+  sizeBefore?: { cols: number; rows: number };
+  /** The size this connection last set. */
+  sizeSet?: { cols: number; rows: number };
 }
 
 export class RemoteHubConnection {
@@ -130,7 +134,7 @@ export class RemoteHubConnection {
         this.attach(msg.sessionId);
         return;
       case "detach":
-        this.attached.delete(msg.sessionId);
+        this.release(msg.sessionId);
         return;
       case "input":
         if (!this.attached.has(msg.sessionId)) {
@@ -142,8 +146,8 @@ export class RemoteHubConnection {
       case "resize":
         if (!this.attached.has(msg.sessionId)) {
           this.error("not_attached", msg.sessionId);
-        } else if (!this.bridge.resize(msg.sessionId, msg.cols, msg.rows)) {
-          this.error("unknown_session", msg.sessionId);
+        } else {
+          this.resize(msg.sessionId, msg.cols, msg.rows);
         }
         return;
       case "ping":
@@ -225,13 +229,44 @@ export class RemoteHubConnection {
 
   /** The socket is gone (or about to be); forget everything about it. */
   dispose(): void {
-    if (this.closed) {
-      this.attached.clear();
+    for (const sessionId of [...this.attached.keys()]) this.release(sessionId);
+    if (this.closed) return;
+    this.closed = true;
+    this.onDispose(this);
+  }
+
+  private sizeOf(sessionId: string): { cols: number; rows: number; alive: boolean } | null {
+    return this.bridge.listTerminals().find((t) => t.sessionId === sessionId) ?? null;
+  }
+
+  private resize(sessionId: string, cols: number, rows: number): void {
+    const a = this.attached.get(sessionId);
+    if (!a) return;
+    const before = a.sizeBefore ? null : this.sizeOf(sessionId);
+    if (!this.bridge.resize(sessionId, cols, rows)) {
+      this.error("unknown_session", sessionId);
       return;
     }
-    this.closed = true;
-    this.attached.clear();
-    this.onDispose(this);
+    if (before) a.sizeBefore = { cols: before.cols, rows: before.rows };
+    a.sizeSet = { cols, rows };
+  }
+
+  /**
+   * Stop following a session. A phone that sized the PTY to itself and then
+   * vanished (closed tab, lost network) would leave the desktop pane wrapped at
+   * phone width, and the desktop does not re-send a size it thinks is current.
+   * Put the size back unless someone else has changed it since.
+   */
+  private release(sessionId: string): void {
+    const a = this.attached.get(sessionId);
+    if (!a) return;
+    this.attached.delete(sessionId);
+    const { sizeBefore, sizeSet } = a;
+    if (!sizeBefore || !sizeSet) return;
+    if (sizeBefore.cols === sizeSet.cols && sizeBefore.rows === sizeSet.rows) return;
+    const now = this.sizeOf(sessionId);
+    if (!now?.alive || now.cols !== sizeSet.cols || now.rows !== sizeSet.rows) return;
+    this.bridge.resize(sessionId, sizeBefore.cols, sizeBefore.rows);
   }
 
   private attach(sessionId: string): void {
