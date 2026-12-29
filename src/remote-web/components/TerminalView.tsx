@@ -1,28 +1,41 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import type { RemoteTerminalState } from "../../shared/remote-protocol.js";
 import type { ConnectionStatus, RemoteConnection } from "../connection.js";
 import type { Messages } from "../lib/i18n.js";
-import { shortenCwd } from "../lib/terminals.js";
+import { shelfPosition, swipeDirection } from "../lib/shelves.js";
+import { terminalStatusKind, type TerminalStatusKind } from "../lib/terminals.js";
 import {
   INITIAL_TERMINAL_VIEW_STATE,
   TerminalSession,
   type TerminalViewState,
 } from "../terminal/terminal-session.js";
+import { Icon, Spinner, StateGlyph } from "./Icons.js";
 import { KeyBar } from "./KeyBar.js";
-import { StatusBadge } from "./StatusBadge.js";
+import { connectionLabel } from "./StatusBadge.js";
+import { statusLabel } from "./TerminalList.js";
 
 export interface TerminalViewProps {
   connection: RemoteConnection;
   sessionId: string;
   /** Undefined once the desktop has closed the pane. */
   info: RemoteTerminalState | undefined;
+  /** The whole list, to find the neighbours on the same shelf. */
+  terminals: readonly RemoteTerminalState[];
   status: ConnectionStatus;
   messages: Messages;
   onBack: () => void;
+  /** Open another terminal in place of this one. */
+  onSwitch: (sessionId: string) => void;
 }
 
 export function TerminalView(props: TerminalViewProps) {
-  const { connection, sessionId, info, status, messages } = props;
+  const { connection, sessionId, info, terminals, status, messages } = props;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<TerminalSession | null>(null);
@@ -52,62 +65,128 @@ export function TerminalView(props: TerminalViewProps) {
   }, [connection, sessionId]);
 
   const connected = status === "connected";
-  const inputOff = view.exited || view.gone || !connected || !view.loaded;
+  const ended = view.exited || view.gone;
+  const inputOff = ended || !connected || !view.loaded;
   const title = info?.label || info?.tool || messages.listTitle;
+  const kind: TerminalStatusKind = ended || !info ? "exited" : terminalStatusKind(info);
 
-  let banner: string | null = null;
-  if (view.gone) banner = messages.terminalGone;
-  else if (view.exited) banner = messages.processExited(view.exitCode);
-  else if (!connected) banner = messages.terminalPaused;
+  const position = useMemo(() => shelfPosition(terminals, sessionId), [terminals, sessionId]);
+  const go = (target: string | null | undefined) => {
+    if (target) props.onSwitch(target);
+  };
+
+  // Swiping happens on the header only: the terminal below keeps every drag for scrolling.
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const onHeaderDown = (event: ReactPointerEvent) => {
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+  const onHeaderUp = (event: ReactPointerEvent) => {
+    const start = drag.current;
+    drag.current = null;
+    if (!start || start.id !== event.pointerId) return;
+    const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y);
+    if (direction === 1) go(position?.next);
+    else if (direction === -1) go(position?.prev);
+  };
+
+  const fit = view.mode === "fit";
 
   return (
     <div className="screen">
-      <header className="bar">
+      <header
+        className="term-head"
+        onPointerDown={onHeaderDown}
+        onPointerUp={onHeaderUp}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+      >
         <button
           type="button"
-          className="icon-button"
+          className="head-button"
           aria-label={messages.back}
           onClick={props.onBack}
         >
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <path
-              d="M15 5l-7 7 7 7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <Icon name="back" size={22} />
         </button>
-        <div className="bar-heading">
-          <span className="bar-title">{title}</span>
-          {info && (
-            <span className="bar-sub">
-              {info.profileName}
-              {info.cwd ? ` · ${shortenCwd(info.cwd)}` : ""}
-            </span>
-          )}
-        </div>
-        <StatusBadge status={status} messages={messages} compact />
         <button
           type="button"
-          className={`chip-button${view.mode === "fit" ? " chip-button-on" : ""}`}
-          aria-pressed={view.mode === "fit"}
-          disabled={inputOff && view.mode !== "fit"}
+          className="head-button head-step"
+          aria-label={messages.prevTerminal}
+          disabled={!position?.prev}
+          onClick={() => go(position?.prev)}
+        >
+          <Icon name="chevLeft" />
+        </button>
+
+        <div className="head-title">
+          <div className={`head-name state-${kind}`} title={statusLabel(kind, messages)}>
+            <StateGlyph kind={kind} size={13} />
+            <span className="head-name-text">{title}</span>
+          </div>
+          <div className="head-sub">
+            <span className={`head-state state-${kind}`}>{statusLabel(kind, messages)}</span>
+            {info && <span className="head-shelf">{info.profileName}</span>}
+            {position && position.count > 1 && (
+              <span
+                className="pips"
+                role="img"
+                aria-label={messages.shelfPosition(position.index + 1, position.count)}
+              >
+                {Array.from({ length: position.count }, (_, index) => (
+                  <span key={index} className={`pip${index === position.index ? " pip-on" : ""}`} />
+                ))}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="head-button head-step"
+          aria-label={messages.nextTerminal}
+          disabled={!position?.next}
+          onClick={() => go(position?.next)}
+        >
+          <Icon name="chevRight" />
+        </button>
+        <button
+          type="button"
+          className={`size-toggle${fit ? " size-toggle-on" : ""}`}
+          aria-pressed={fit}
+          title={fit ? messages.restoreSize : messages.fitToPhone}
+          disabled={inputOff && !fit}
           onClick={() => sessionRef.current?.toggleFit()}
         >
-          {view.mode === "fit" ? messages.restoreSize : messages.fitToPhone}
+          <span className="size-face">
+            <Icon name={fit ? "phone" : "monitor"} size={17} />
+            <span>{messages.fitToPhone}</span>
+          </span>
         </button>
       </header>
 
-      {banner && (
-        <p className={`banner${view.gone || view.exited ? "" : " banner-warn"}`} role="status">
-          {banner}
+      {view.gone ? (
+        <p className="banner banner-ended" role="status">
+          <StateGlyph kind="exited" />
+          <span>{messages.terminalGone}</span>
         </p>
-      )}
+      ) : view.exited ? (
+        <p className="banner banner-ended" role="status">
+          <StateGlyph kind="exited" />
+          <span>{messages.processExited(view.exitCode)}</span>
+        </p>
+      ) : !connected ? (
+        <p className="banner banner-paused" role="status">
+          <Spinner />
+          <span>
+            <b>{connectionLabel(status, messages)}</b> {messages.terminalPaused}
+          </span>
+        </p>
+      ) : null}
 
-      <div className="term-area">
+      <div
+        className={`term-area${ended ? " term-area-ended" : !connected ? " term-area-paused" : ""}`}
+      >
         <div className="term-scroller" ref={scrollerRef}>
           <div className="term-mount" ref={mountRef} />
         </div>
@@ -118,33 +197,32 @@ export function TerminalView(props: TerminalViewProps) {
           <button
             type="button"
             className="jump-button"
-            aria-label={messages.jumpToLatest}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => sessionRef.current?.jumpToLatest()}
           >
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path
-                d="M6 9l6 6 6-6"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <Icon name="arrowDown" size={18} strokeWidth={2.2} />
+            {messages.jumpToLatest}
           </button>
         )}
       </div>
 
-      <KeyBar
-        messages={messages}
-        mods={view.mods}
-        disabled={inputOff}
-        onKey={(key) => sessionRef.current?.pressKey(key)}
-        onModifier={(key) => sessionRef.current?.pressModifier(key)}
-        onPaste={(text) => sessionRef.current?.paste(text)}
-        onToggleKeyboard={() => sessionRef.current?.toggleKeyboard()}
-      />
+      {ended ? (
+        <div className="ended-bar">
+          <button type="button" className="primary-button" onClick={props.onBack}>
+            {messages.back}
+          </button>
+        </div>
+      ) : (
+        <KeyBar
+          messages={messages}
+          mods={view.mods}
+          disabled={inputOff}
+          onKey={(key) => sessionRef.current?.pressKey(key)}
+          onModifier={(key) => sessionRef.current?.pressModifier(key)}
+          onPaste={(text) => sessionRef.current?.paste(text)}
+          onToggleKeyboard={() => sessionRef.current?.toggleKeyboard()}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildRemoteTerminals, type RemoteTerminalProfile } from "./remote-terminals";
+import {
+  buildRemoteTerminals,
+  withRemotePreviews,
+  type RemoteTerminalProfile,
+} from "./remote-terminals";
 
 function pane(id: string, tool = "shell", sessionId = `s-${id}`) {
   return { id, tool, sessionId, cwd: "C:/work" };
@@ -78,5 +82,16 @@ describe("buildRemoteTerminals", () => {
     );
     assert.equal(out.length, 1);
     assert.equal(out[0]?.profileName, "Demo");
+  });
+});
+
+describe("withRemotePreviews", () => {
+  it("adds a preview to the terminals that have one and leaves the rest alone", () => {
+    const terminals = buildRemoteTerminals([profile({ panes: [pane("a"), pane("b")] })], numbered);
+    const preview = { cols: 80, lines: [] };
+    const out = withRemotePreviews(terminals, (id) => (id === "s-b" ? preview : undefined));
+    assert.equal(out[0], terminals[0]);
+    assert.deepEqual(out[1], { ...terminals[1], preview });
+    assert.equal("preview" in terminals[1]!, false, "the declared list is not touched");
   });
 });

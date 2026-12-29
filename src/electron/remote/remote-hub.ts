@@ -38,6 +38,11 @@ export interface RemoteHubLimits {
   terminalsCoalesceMs: number;
   /** A socket whose newest answered `beat` was sent longer ago than this is closed. */
   beatTimeoutMs: number;
+  /**
+   * Minimum gap, per socket, between two `terminals` messages that differ only
+   * in previews. A terminal opening, closing or changing state is not held back.
+   */
+  previewCoalesceMs: number;
 }
 
 export const DEFAULT_REMOTE_HUB_LIMITS: RemoteHubLimits = {
@@ -47,6 +52,7 @@ export const DEFAULT_REMOTE_HUB_LIMITS: RemoteHubLimits = {
   lowWaterBytes: 512 * 1024,
   terminalsCoalesceMs: 100,
   beatTimeoutMs: E2EE_BEAT_TIMEOUT_MS,
+  previewCoalesceMs: 1000,
 };
 
 /** The socket as the hub sees it. */
@@ -90,6 +96,13 @@ interface Attachment {
   sizeSet?: { cols: number; rows: number };
 }
 
+/** The list without its previews, to tell a preview-only change from a real one. */
+function terminalsShape(terminals: RemoteTerminalState[]): string {
+  return JSON.stringify(terminals, (key, value: unknown) =>
+    key === "preview" ? undefined : value,
+  );
+}
+
 export class RemoteHubConnection {
   private readonly attached = new Map<string, Attachment>();
   private helloDone = false;
@@ -101,6 +114,10 @@ export class RemoteHubConnection {
   private readonly beatsOut = new Map<number, number>();
   /** When the newest answered beat was sent; the `hello` time before any. */
   private aliveAt = 0;
+  /** `terminalsShape` and time of the list this socket was last sent. */
+  private lastShape: string | null = null;
+  private lastTerminalsAt = Number.NEGATIVE_INFINITY;
+  private previewTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     readonly device: RemoteHubDevice,
@@ -148,12 +165,15 @@ export class RemoteHubConnection {
       }
       this.helloDone = true;
       this.aliveAt = this.now();
+      const terminals = this.bridge.listTerminals();
       this.socket.send({
         t: "welcome",
         v: REMOTE_PROTOCOL_VERSION,
         deviceName: this.device.name,
-        terminals: this.bridge.listTerminals(),
+        terminals,
       });
+      this.lastShape = terminalsShape(terminals);
+      this.lastTerminalsAt = this.now();
       return;
     }
 
@@ -250,11 +270,33 @@ export class RemoteHubConnection {
 
   sendTerminals(terminals: RemoteTerminalState[]): void {
     if (!this.ready) return;
+    const shape = terminalsShape(terminals);
+    if (shape === this.lastShape) {
+      // Only thumbnails moved: they refresh every couple of seconds per terminal,
+      // so several terminals would otherwise mean a full list every few hundred ms.
+      const wait = this.lastTerminalsAt + this.limits.previewCoalesceMs - this.now();
+      if (wait > 0) {
+        this.previewTimer ??= setTimeout(() => {
+          this.previewTimer = null;
+          if (this.ready) this.pushTerminals(this.bridge.listTerminals());
+        }, wait);
+        this.previewTimer.unref();
+        return;
+      }
+    }
+    this.pushTerminals(terminals, shape);
+  }
+
+  private pushTerminals(terminals: RemoteTerminalState[], shape = terminalsShape(terminals)): void {
+    if (this.previewTimer) clearTimeout(this.previewTimer);
+    this.previewTimer = null;
     if (this.socket.bufferedAmount() > this.limits.highWaterBytes) {
       this.terminalsOwed = true;
       return;
     }
     this.terminalsOwed = false;
+    this.lastShape = shape;
+    this.lastTerminalsAt = this.now();
     this.socket.send({ t: "terminals", terminals });
   }
 
@@ -266,10 +308,7 @@ export class RemoteHubConnection {
     if (!this.ready || !this.stalled) return;
     if (this.socket.bufferedAmount() > this.limits.lowWaterBytes) return;
 
-    if (this.terminalsOwed) {
-      this.terminalsOwed = false;
-      this.socket.send({ t: "terminals", terminals: this.bridge.listTerminals() });
-    }
+    if (this.terminalsOwed) this.pushTerminals(this.bridge.listTerminals());
     for (const [sessionId, a] of this.attached) {
       if (!a.stalled) continue;
       if (this.socket.bufferedAmount() > this.limits.highWaterBytes) return;
@@ -287,6 +326,8 @@ export class RemoteHubConnection {
   /** The socket is gone (or about to be); forget everything about it. */
   dispose(): void {
     for (const sessionId of [...this.attached.keys()]) this.release(sessionId);
+    if (this.previewTimer) clearTimeout(this.previewTimer);
+    this.previewTimer = null;
     if (this.closed) return;
     this.closed = true;
     this.onDispose(this);

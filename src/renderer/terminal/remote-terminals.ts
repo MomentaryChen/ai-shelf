@@ -1,6 +1,7 @@
 import type {
   RemoteTerminalAgentStatus,
   RemoteTerminalInfo,
+  RemoteTerminalPreview,
 } from "../../shared/remote-protocol";
 import type { PaneInfo } from "./split-tree";
 
@@ -49,4 +50,15 @@ export function buildRemoteTerminals(
     }
   }
   return out;
+}
+
+/** The declared terminals, each with the preview of its xterm when this window has one. */
+export function withRemotePreviews(
+  terminals: readonly RemoteTerminalInfo[],
+  previewFor: (sessionId: string) => RemoteTerminalPreview | undefined,
+): RemoteTerminalInfo[] {
+  return terminals.map((terminal) => {
+    const preview = previewFor(terminal.sessionId);
+    return preview ? { ...terminal, preview } : terminal;
+  });
 }

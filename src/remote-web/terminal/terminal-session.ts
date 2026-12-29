@@ -190,6 +190,7 @@ export class TerminalSession {
       // Falls back to the built-in Unicode 6 widths.
     }
     this.term.open(this.mount);
+    this.useGpuRenderer();
 
     const onScheme = () => {
       this.term.options.theme = terminalTheme(lightScheme.matches);
@@ -221,7 +222,10 @@ export class TerminalSession {
     );
 
     this.cleanups.push(
-      installTouchScroll(this.scroller, { scrollBy: (dx, dy) => this.scrollBy(dx, dy) }),
+      installTouchScroll(this.scroller, {
+        scrollBy: (dx, dy) => this.scrollBy(dx, dy),
+        settle: () => this.settleScroll(),
+      }),
     );
 
     const relayout = () => this.scheduleLayout();
@@ -289,6 +293,8 @@ export class TerminalSession {
   }
 
   jumpToLatest(): void {
+    this.lineRemainder = 0;
+    this.setScrollOffset(0, false);
     this.term.scrollToBottom();
     this.followCursor = true;
     this.syncScrolledUp();
@@ -537,6 +543,8 @@ export class TerminalSession {
     }
     // Typing means "show me the prompt again".
     this.followCursor = true;
+    this.lineRemainder = 0;
+    this.setScrollOffset(0, false);
     this.term.scrollToBottom();
     this.scheduleFollow();
   }
@@ -567,15 +575,31 @@ export class TerminalSession {
     const rest = dy - (scroller.scrollTop - before);
     if (Math.abs(rest) < 0.5) {
       this.lineRemainder = 0;
+      this.setScrollOffset(0, false);
       return;
     }
 
     this.lineRemainder += rest / this.cellHeight();
     const lines = Math.trunc(this.lineRemainder);
+    const mouse = this.term.modes.mouseTrackingMode;
+    const ownScrollback =
+      (mouse === "none" || mouse === "x10") && this.term.buffer.active.type !== "alternate";
+    if (ownScrollback) {
+      // xterm.js moves by whole rows; the part of a row still owed is shown by
+      // shifting the grid, so the text follows the finger instead of stepping.
+      this.lineRemainder -= lines;
+      if (lines !== 0) this.term.scrollLines(lines);
+      const buffer = this.term.buffer.active;
+      const atTop = buffer.viewportY <= 0 && this.lineRemainder < 0;
+      const atBottom = buffer.viewportY >= buffer.baseY && this.lineRemainder > 0;
+      if (atTop || atBottom) this.lineRemainder = 0;
+      this.setScrollOffset(this.lineRemainder, false);
+      this.syncScrolledUp();
+      return;
+    }
     if (lines === 0) return;
     this.lineRemainder -= lines;
 
-    const mouse = this.term.modes.mouseTrackingMode;
     if (mouse !== "none" && mouse !== "x10") {
       // The program scrolls its own view (Claude Code, vim, less with mouse on).
       // Arrow keys here would walk its input history instead of the transcript.
@@ -599,10 +623,42 @@ export class TerminalSession {
       });
       const count = Math.min(Math.abs(lines), MAX_ARROWS_PER_STEP);
       this.connection.send({ t: "input", sessionId: this.sessionId, data: arrow.repeat(count) });
+    }
+  }
+
+  /**
+   * Draws the grid on the GPU, which keeps scrolling smooth on a phone; the
+   * built-in DOM renderer stays when WebGL is missing or its context is lost.
+   */
+  private useGpuRenderer(): void {
+    void import("@xterm/addon-webgl")
+      .then(({ WebglAddon }) => {
+        if (this.disposed) return;
+        const addon = new WebglAddon();
+        addon.onContextLoss(() => addon.dispose());
+        this.term.loadAddon(addon);
+      })
+      .catch(() => {
+        // The DOM renderer is already drawing.
+      });
+  }
+
+  /** Shifts the grid by part of a row (positive = text moves up). */
+  private setScrollOffset(rows: number, animate: boolean): void {
+    const style = this.mount.style;
+    style.transition = animate ? "transform 120ms ease-out" : "";
+    style.transform = rows === 0 ? "" : `translate3d(0, ${-rows * this.cellHeight()}px, 0)`;
+  }
+
+  /** Brings the grid back onto a whole row once the finger and the glide are done. */
+  private settleScroll(): void {
+    if (this.disposed || this.lineRemainder === 0) return;
+    const mouse = this.term.modes.mouseTrackingMode;
+    if ((mouse !== "none" && mouse !== "x10") || this.term.buffer.active.type === "alternate") {
       return;
     }
-    this.term.scrollLines(lines);
-    this.syncScrolledUp();
+    this.lineRemainder = 0;
+    this.setScrollOffset(0, true);
   }
 
   private syncScrolledUp(): void {
