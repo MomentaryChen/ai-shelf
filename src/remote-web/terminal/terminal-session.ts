@@ -29,7 +29,16 @@ import {
   type ModifierKey,
   type ModifierState,
 } from "../lib/keys.js";
-import { TERMINAL_FONT_FAMILY, terminalTheme } from "./theme.js";
+import { getPalette, subscribeTheme } from "../theme-store.js";
+import { TERMINAL_FONT_FAMILY, terminalMinimumContrast, terminalTheme } from "./theme.js";
+import {
+  NO_SWIPE_FEEDBACK,
+  decideSwipe,
+  swipeFeedback,
+  type SwipeDrag,
+  type SwipeFeedback,
+  type SwipeTarget,
+} from "../lib/swipe-switch.js";
 import { installTouchScroll } from "./touch-scroll.js";
 
 /** `mirror` draws the PTY at the size the desktop gave it; `fit` resizes the PTY to the phone. */
@@ -67,6 +76,17 @@ export interface TerminalSessionOptions {
   mount: HTMLElement;
   initialSize?: GridSize;
   onState: (state: TerminalViewState) => void;
+  /** Changing terminal by swiping sideways on the grid. Absent: sideways drags only pan. */
+  swipe?: TerminalSwipe;
+}
+
+export interface TerminalSwipe {
+  /** Whether there is a terminal before and after this one, asked during each drag. */
+  neighbours(): { prev: boolean; next: boolean };
+  /** What to draw while the finger is down; `offset` 0 and no target when the drag is over. */
+  onFeedback(feedback: SwipeFeedback): void;
+  /** A deliberate swipe ended: open that neighbour. */
+  onSwitch(target: SwipeTarget): void;
 }
 
 const FIT_DEBOUNCE_MS = 250;
@@ -175,12 +195,12 @@ export class TerminalSession {
     this.mount = options.mount;
     this.onState = options.onState;
 
-    const lightScheme = window.matchMedia("(prefers-color-scheme: light)");
     const initial = options.initialSize;
     this.term = new Terminal({
       cols: initial && isGridSize(initial.cols, initial.rows) ? initial.cols : 80,
       rows: initial && isGridSize(initial.cols, initial.rows) ? initial.rows : 24,
-      theme: terminalTheme(lightScheme.matches),
+      theme: terminalTheme(getPalette()),
+      minimumContrastRatio: terminalMinimumContrast(getPalette()),
       fontFamily: TERMINAL_FONT_FAMILY,
       fontSize: 10,
       lineHeight: TERMINAL_LINE_HEIGHT,
@@ -203,11 +223,15 @@ export class TerminalSession {
     // slower the first time it meets CJK glyphs. `?gpu=1` turns it on to compare.
     if (new URLSearchParams(window.location.search).get("gpu") === "1") this.useGpuRenderer();
 
-    const onScheme = () => {
-      this.term.options.theme = terminalTheme(lightScheme.matches);
-    };
-    lightScheme.addEventListener("change", onScheme);
-    this.cleanups.push(() => lightScheme.removeEventListener("change", onScheme));
+    // The page's theme was changed (or the system's, when it is followed): an
+    // open terminal is repainted at once, by either renderer.
+    this.cleanups.push(
+      subscribeTheme(() => {
+        const palette = getPalette();
+        this.term.options.theme = terminalTheme(palette);
+        this.term.options.minimumContrastRatio = terminalMinimumContrast(palette);
+      }),
+    );
 
     const subscriptions = [
       this.term.onData((data) => this.handleData(data)),
@@ -233,9 +257,48 @@ export class TerminalSession {
       }),
     );
 
+    const swipe = options.swipe;
+    /** How the pan stood when the sideways drag began; null outside one. */
+    let side: Pick<SwipeDrag, "width" | "overflow" | "atLeftEdge" | "atRightEdge"> | null = null;
+    const sideDrag = (dx: number): SwipeDrag | null => {
+      if (!side || !swipe) return null;
+      const { prev, next } = swipe.neighbours();
+      return { axis: "x", dx, ...side, hasPrev: prev, hasNext: next };
+    };
     const touchScroll = installTouchScroll(this.scroller, {
       scrollBy: (dx, dy) => this.scrollBy(dx, dy),
       settle: () => this.settleScroll(),
+      // A sideways drag changes terminal (see lib/swipe-switch.ts). It is read
+      // here and nowhere else: nothing about it is ever sent to the PTY.
+      side: swipe && {
+        begin: () => {
+          const { scrollLeft, scrollWidth, clientWidth } = this.scroller;
+          const room = scrollWidth - clientWidth;
+          side = {
+            width: clientWidth,
+            overflow: room > 1,
+            atLeftEdge: scrollLeft <= 1,
+            atRightEdge: scrollLeft >= room - 1,
+          };
+        },
+        move: (dx) => {
+          const drag = sideDrag(dx);
+          if (drag) swipe.onFeedback(swipeFeedback(drag));
+        },
+        end: (dx, velocity, cancelled) => {
+          const drag = sideDrag(dx);
+          side = null;
+          if (!drag) return false;
+          const verdict = this.disposed ? "none" : decideSwipe({ ...drag, velocity, cancelled });
+          if (verdict === "none") {
+            // Let go early, or at an end: the picture goes back where it was.
+            swipe.onFeedback(NO_SWIPE_FEEDBACK);
+            return false;
+          }
+          swipe.onSwitch(verdict);
+          return true;
+        },
+      },
     });
     this.stopGlide = () => touchScroll.stop();
     this.cleanups.push(() => touchScroll.dispose());

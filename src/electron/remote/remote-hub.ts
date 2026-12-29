@@ -20,6 +20,8 @@ import {
   REMOTE_CLOSE_REVOKED,
   REMOTE_PROTOCOL_VERSION,
   parseRemoteClientMessage,
+  type RemoteCloseErrorCode,
+  type RemoteCloseResult,
   type RemoteCreateErrorCode,
   type RemoteCreateResult,
   type RemoteErrorCode,
@@ -59,6 +61,9 @@ export interface RemoteHubLimits {
    * the terminal list: the window declares it a moment after it answers.
    */
   createdGraceMs: number;
+  /** `close` requests one device may make per `closeWindowMs`, whatever their outcome. */
+  closePerWindow: number;
+  closeWindowMs: number;
 }
 
 export const DEFAULT_REMOTE_HUB_LIMITS: RemoteHubLimits = {
@@ -73,6 +78,8 @@ export const DEFAULT_REMOTE_HUB_LIMITS: RemoteHubLimits = {
   createWindowMs: 60_000,
   maxCreatedTerminals: 8,
   createdGraceMs: 30_000,
+  closePerWindow: 10,
+  closeWindowMs: 60_000,
 };
 
 /** The socket as the hub sees it. */
@@ -117,6 +124,13 @@ interface DeviceCreation {
   recent: number[];
   /** Session id → when it was started, for the terminals this device opened. */
   opened: Map<string, number>;
+}
+
+/** What one device has asked to be closed; kept across its sockets like `DeviceCreation`. */
+interface DeviceClosing {
+  inFlight: boolean;
+  /** When each recent request was made. */
+  recent: number[];
 }
 
 interface Attachment {
@@ -164,6 +178,7 @@ export class RemoteHubConnection {
     private readonly hooks: RemoteHubConnectionHooks,
     private readonly onDispose: (conn: RemoteHubConnection) => void,
     private readonly onCreate: (conn: RemoteHubConnection, ask: RemoteCreateAsk) => void,
+    private readonly onClose: (conn: RemoteHubConnection, sessionId: string) => void,
   ) {}
 
   /** `hello` was accepted. */
@@ -252,6 +267,9 @@ export class RemoteHubConnection {
       case "create":
         this.create(msg);
         return;
+      case "close":
+        this.closeTerminal(msg.sessionId, msg.ack);
+        return;
       case "ping":
         this.socket.send({ t: "pong", id: msg.id });
         return;
@@ -297,6 +315,31 @@ export class RemoteHubConnection {
       profileId: msg.profileId,
       launcherId: msg.launcherId,
     });
+  }
+
+  /** The answer to a `close`. Dropped when the socket has gone meanwhile. */
+  sendCloseResult(sessionId: string, code: RemoteCloseErrorCode | null): void {
+    if (!this.ready) return;
+    this.socket.send(
+      code === null ? { t: "closed", sessionId } : { t: "close_error", sessionId, code },
+    );
+  }
+
+  /**
+   * R5 as for `create`: a `close` that was held back on the way closes nothing
+   * and is answered under its session, so the phone knows which one is still open.
+   */
+  private closeTerminal(sessionId: string, ack: number): void {
+    const verdict = this.socket.ackVerdict(ack);
+    if (verdict === "invalid") {
+      this.badFrame();
+      return;
+    }
+    if (verdict !== "fresh") {
+      this.sendCloseResult(sessionId, "stale");
+      return;
+    }
+    this.onClose(this, sessionId);
   }
 
   /**
@@ -354,7 +397,7 @@ export class RemoteHubConnection {
     if (!this.ready) return;
     const shape = terminalsShape(terminals);
     if (shape === this.lastShape) {
-      // Only thumbnails moved: they refresh every couple of seconds per terminal,
+      // Only previews moved: they refresh every couple of seconds per terminal,
       // so several terminals would otherwise mean a full list every few hundred ms.
       const wait = this.lastTerminalsAt + this.limits.previewCoalesceMs - this.now();
       if (wait > 0) {
@@ -567,6 +610,8 @@ export class RemoteHub {
   private lastTerminalsAt = Number.NEGATIVE_INFINITY;
   /** Device id → what that device has asked to be started. */
   private readonly creations = new Map<string, DeviceCreation>();
+  /** Device id → what that device has asked to be closed. */
+  private readonly closings = new Map<string, DeviceClosing>();
 
   constructor(
     private readonly bridge: RemotePtyBridge,
@@ -611,6 +656,9 @@ export class RemoteHub {
       },
       (c, ask) => {
         this.create(c, ask);
+      },
+      (c, sessionId) => {
+        this.close(c, sessionId);
       },
     );
     this.conns.add(conn);
@@ -703,6 +751,60 @@ export class RemoteHub {
         } else {
           conn.sendCreateResult(ask.reqId, { code: result.code });
         }
+      })
+      .catch(() => {
+        settled.inFlight = false;
+      });
+  }
+
+  /**
+   * A fresh `close` from a device. Bounded per device, not per socket. Only a
+   * session in the desktop's current list is ever handed on; which window
+   * closes it, and how, is the bridge's business.
+   */
+  private close(conn: RemoteHubConnection, sessionId: string): void {
+    const refuse = (code: RemoteCloseErrorCode): void => {
+      conn.sendCloseResult(sessionId, code);
+    };
+    if (!this.bridge.closeTerminal) {
+      refuse("desktop_unavailable");
+      return;
+    }
+    let state = this.closings.get(conn.device.id);
+    if (!state) {
+      state = { inFlight: false, recent: [] };
+      this.closings.set(conn.device.id, state);
+    }
+    if (state.inFlight) {
+      refuse("busy");
+      return;
+    }
+    const now = this.now();
+    state.recent = state.recent.filter((at) => now - at < this.limits.closeWindowMs);
+    if (state.recent.length >= this.limits.closePerWindow) {
+      refuse("rate_limited");
+      return;
+    }
+    // Counted whatever comes of it, an unknown id included.
+    state.recent.push(now);
+    if (!this.bridge.listTerminals().some((t) => t.sessionId === sessionId)) {
+      refuse("unknown_session");
+      return;
+    }
+
+    state.inFlight = true;
+    const settled = state;
+    let asked: Promise<RemoteCloseResult>;
+    try {
+      asked = this.bridge.closeTerminal(sessionId, () => !conn.isClosed);
+    } catch {
+      asked = Promise.resolve({ ok: false, code: "failed" });
+    }
+    asked
+      .catch((): RemoteCloseResult => ({ ok: false, code: "failed" }))
+      .then((result) => {
+        settled.inFlight = false;
+        conn.sendCloseResult(sessionId, result.ok ? null : result.code);
       })
       .catch(() => {
         settled.inFlight = false;

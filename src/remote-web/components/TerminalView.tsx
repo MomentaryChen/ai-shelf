@@ -1,14 +1,9 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { RemoteTerminalState } from "../../shared/remote-protocol.js";
 import type { ConnectionStatus, RemoteConnection } from "../connection.js";
 import type { Messages } from "../lib/i18n.js";
-import { shelfPosition, swipeDirection } from "../lib/shelves.js";
+import type { ListPosition } from "../lib/home.js";
+import { headerSwipe, type SwipeFeedback, type SwipeTarget } from "../lib/swipe-switch.js";
 import { terminalStatusKind, type TerminalStatusKind } from "../lib/terminals.js";
 import {
   INITIAL_TERMINAL_VIEW_STATE,
@@ -25,19 +20,67 @@ export interface TerminalViewProps {
   sessionId: string;
   /** Undefined once the desktop has closed the pane. */
   info: RemoteTerminalState | undefined;
-  /** The whole list, to find the neighbours on the same shelf. */
+  /** Where this terminal sits in the list the user came from; null when it is not listed. */
+  position: ListPosition | null;
+  /** The whole list, to name the neighbours. */
   terminals: readonly RemoteTerminalState[];
+  /** A swipe brought this terminal in from that side. */
+  enterFrom: SwipeTarget | null;
   status: ConnectionStatus;
   messages: Messages;
   onBack: () => void;
-  /** Open another terminal in place of this one. */
-  onSwitch: (sessionId: string) => void;
+  /** Open another terminal in place of this one; `from` is the side it lies on. */
+  onSwitch: (sessionId: string, from: SwipeTarget) => void;
+  /** Ask to close this terminal (the question comes first). */
+  onClose: () => void;
 }
 
+/** How far the finger has to pull before the neighbour's name is fully shown. */
+const HINT_FULL_PX = 56;
+
 export function TerminalView(props: TerminalViewProps) {
-  const { connection, sessionId, info, terminals, status, messages } = props;
+  const { connection, sessionId, info, terminals, status, messages, position } = props;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
+  const prevHintRef = useRef<HTMLDivElement>(null);
+  const nextHintRef = useRef<HTMLDivElement>(null);
+
+  const go = (target: SwipeTarget) => {
+    const id = target === "prev" ? position?.prev : position?.next;
+    if (id) props.onSwitch(id, target);
+  };
+  // The session outlives renders; it reads the neighbours of the moment through these.
+  const positionRef = useRef(position);
+  positionRef.current = position;
+  const goRef = useRef(go);
+  goRef.current = go;
+
+  /**
+   * While a sideways drag is down: the picture follows the finger and the
+   * neighbour's name shows at the edge it will come from. Written straight to
+   * the elements, so a drag does not re-render the screen on every move.
+   */
+  const showSwipe = (feedback: SwipeFeedback) => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const over = feedback.offset === 0 && feedback.target === null;
+    // Released early: glide back. During the drag there is no transition to lag behind the finger.
+    scroller.classList.toggle("term-scroller-settling", over);
+    scroller.style.transform = still || over ? "" : `translateX(${feedback.offset}px)`;
+    const shown = Math.min(1, Math.abs(feedback.offset) / HINT_FULL_PX);
+    for (const [side, hint] of [
+      ["prev", prevHintRef.current],
+      ["next", nextHintRef.current],
+    ] as const) {
+      if (!hint) continue;
+      const on = feedback.target === side;
+      hint.style.opacity = on ? String(shown) : "";
+      hint.classList.toggle("swipe-hint-armed", on && feedback.armed);
+    }
+  };
+  const showSwipeRef = useRef(showSwipe);
+  showSwipeRef.current = showSwipe;
   const sessionRef = useRef<TerminalSession | null>(null);
   const [view, setView] = useState<TerminalViewState>(INITIAL_TERMINAL_VIEW_STATE);
 
@@ -56,6 +99,14 @@ export function TerminalView(props: TerminalViewProps) {
       mount,
       initialSize: initialSize.current,
       onState: setView,
+      swipe: {
+        neighbours: () => ({
+          prev: Boolean(positionRef.current?.prev),
+          next: Boolean(positionRef.current?.next),
+        }),
+        onFeedback: (feedback) => showSwipeRef.current(feedback),
+        onSwitch: (target) => goRef.current(target),
+      },
     });
     sessionRef.current = session;
     return () => {
@@ -70,12 +121,12 @@ export function TerminalView(props: TerminalViewProps) {
   const title = info?.label || info?.tool || messages.listTitle;
   const kind: TerminalStatusKind = ended || !info ? "exited" : terminalStatusKind(info);
 
-  const position = useMemo(() => shelfPosition(terminals, sessionId), [terminals, sessionId]);
-  const go = (target: string | null | undefined) => {
-    if (target) props.onSwitch(target);
+  const nameOf = (id: string | null | undefined): string => {
+    const hit = id ? terminals.find((terminal) => terminal.sessionId === id) : undefined;
+    return hit ? hit.label || hit.tool : "";
   };
 
-  // Swiping happens on the header only: the terminal below keeps every drag for scrolling.
+  // The header takes the same swipe; on the terminal itself see lib/swipe-switch.ts.
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
   const onHeaderDown = (event: ReactPointerEvent) => {
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -84,9 +135,8 @@ export function TerminalView(props: TerminalViewProps) {
     const start = drag.current;
     drag.current = null;
     if (!start || start.id !== event.pointerId) return;
-    const direction = swipeDirection(event.clientX - start.x, event.clientY - start.y);
-    if (direction === 1) go(position?.next);
-    else if (direction === -1) go(position?.prev);
+    const target = headerSwipe(event.clientX - start.x, event.clientY - start.y);
+    if (target) go(target);
   };
 
   const fit = view.mode === "fit";
@@ -109,15 +159,6 @@ export function TerminalView(props: TerminalViewProps) {
         >
           <Icon name="back" size={22} />
         </button>
-        <button
-          type="button"
-          className="head-button head-step"
-          aria-label={messages.prevTerminal}
-          disabled={!position?.prev}
-          onClick={() => go(position?.prev)}
-        >
-          <Icon name="chevLeft" />
-        </button>
 
         <div className="head-title">
           <div className={`head-name state-${kind}`} title={statusLabel(kind, messages)}>
@@ -129,13 +170,10 @@ export function TerminalView(props: TerminalViewProps) {
             {info && <span className="head-shelf">{info.profileName}</span>}
             {position && position.count > 1 && (
               <span
-                className="pips"
-                role="img"
-                aria-label={messages.shelfPosition(position.index + 1, position.count)}
+                className="head-position"
+                aria-label={messages.terminalPosition(position.index + 1, position.count)}
               >
-                {Array.from({ length: position.count }, (_, index) => (
-                  <span key={index} className={`pip${index === position.index ? " pip-on" : ""}`} />
-                ))}
+                {position.index + 1} / {position.count}
               </span>
             )}
           </div>
@@ -143,12 +181,12 @@ export function TerminalView(props: TerminalViewProps) {
 
         <button
           type="button"
-          className="head-button head-step"
-          aria-label={messages.nextTerminal}
-          disabled={!position?.next}
-          onClick={() => go(position?.next)}
+          className="head-button head-close"
+          aria-label={messages.closeTerminal}
+          disabled={!connected || view.gone || !info}
+          onClick={props.onClose}
         >
-          <Icon name="chevRight" />
+          <Icon name="close" size={20} />
         </button>
         <button
           type="button"
@@ -187,9 +225,22 @@ export function TerminalView(props: TerminalViewProps) {
       <div
         className={`term-area${ended ? " term-area-ended" : !connected ? " term-area-paused" : ""}`}
       >
-        <div className="term-scroller" ref={scrollerRef}>
+        <div
+          className={`term-scroller${props.enterFrom ? ` term-enter-${props.enterFrom}` : ""}`}
+          ref={scrollerRef}
+        >
           <div className="term-mount" ref={mountRef} />
         </div>
+        {position?.prev && (
+          <div className="swipe-hint swipe-hint-prev" ref={prevHintRef} aria-hidden="true">
+            {nameOf(position.prev)}
+          </div>
+        )}
+        {position?.next && (
+          <div className="swipe-hint swipe-hint-next" ref={nextHintRef} aria-hidden="true">
+            {nameOf(position.next)}
+          </div>
+        )}
         {!view.loaded && !view.gone && connected && (
           <p className="term-loading">{messages.loadingTerminal}</p>
         )}

@@ -1,36 +1,5 @@
 import type { RemoteTerminalState } from "../../shared/remote-protocol.js";
 
-export interface TerminalGroup {
-  profileKey: string;
-  profileName: string;
-  accentColor: string | null;
-  terminals: RemoteTerminalState[];
-}
-
-/**
- * Group terminals by profile, keeping the order the desktop sent them in so
- * rows do not jump around between list updates.
- */
-export function groupTerminals(terminals: readonly RemoteTerminalState[]): TerminalGroup[] {
-  const groups = new Map<string, TerminalGroup>();
-  for (const terminal of terminals) {
-    // Two profiles can share a name; the key tells them apart.
-    const key = terminal.profileKey || terminal.profileName;
-    let group = groups.get(key);
-    if (!group) {
-      group = {
-        profileKey: key,
-        profileName: terminal.profileName,
-        accentColor: terminal.accentColor,
-        terminals: [],
-      };
-      groups.set(key, group);
-    }
-    group.terminals.push(terminal);
-  }
-  return [...groups.values()];
-}
-
 /** What the status dot shows. `exited` wins over whatever the agent last reported. */
 export type TerminalStatusKind = "exited" | "waiting" | "running" | "stalled" | "idle";
 

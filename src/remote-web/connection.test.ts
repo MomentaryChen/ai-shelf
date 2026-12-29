@@ -317,6 +317,8 @@ for (const [name, phoneCrypto] of [
           cwd: "/tmp",
           profileKey: "w:p",
           profileName: "P",
+          workspaceId: "g1",
+          workspaceName: "Main",
           accentColor: null,
           alive: true,
           cols: 80,

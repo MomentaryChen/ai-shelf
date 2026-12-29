@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { E2EE_STALE_ACK_MS, E2eeFreshness, type E2eeAckVerdict } from "../../shared/remote-e2ee.js";
 import {
   REMOTE_PROTOCOL_VERSION,
+  type RemoteCloseResult,
   type RemoteCreateResult,
   type RemoteLaunchProfile,
   type RemotePtyBridge,
@@ -29,6 +30,8 @@ function terminal(sessionId: string): RemoteTerminalState {
     cwd: "/tmp",
     profileKey: "w:p",
     profileName: "P",
+    workspaceId: "g1",
+    workspaceName: "Main",
     accentColor: null,
     alive: true,
     cols: 80,
@@ -138,7 +141,7 @@ class FakeSocket {
 }
 
 /** Messages that change something and so carry `ack` (R5). */
-const ACKED = new Set(["attach", "detach", "input", "resize", "signout", "create"]);
+const ACKED = new Set(["attach", "detach", "input", "resize", "signout", "create", "close"]);
 
 function setup<B extends FakeBridge = FakeBridge>(
   limits: Partial<RemoteHubLimits> = {},
@@ -940,6 +943,7 @@ class LaunchBridge extends FakeBridge {
       profileKey: "w:p",
       name: "P",
       group: "Work",
+      workspaceId: "g1",
       accentColor: null,
       launchers: [
         { id: "T1", tool: "shell", label: "Shell", isDefault: false },
@@ -1178,5 +1182,180 @@ describe("RemoteHub create (Revision 4)", () => {
     conn2.handleFrame(JSON.stringify({ t: "hello", v: REMOTE_PROTOCOL_VERSION }));
     conn2.handleFrame(JSON.stringify({ ...CREATE, reqId: 2, ack: next.count }));
     assert.equal(bridge.asked.length, 2);
+  });
+});
+
+/** A desktop that closes listed terminals on demand. */
+class ClosingBridge extends FakeBridge {
+  /** What reached the desktop, with the "still wanted?" question it came with. */
+  readonly asked: Array<{ sessionId: string; stillWanted: () => boolean }> = [];
+  settle: ((result: RemoteCloseResult) => void) | null = null;
+
+  closeTerminal(sessionId: string, stillWanted: () => boolean = () => true) {
+    this.asked.push({ sessionId, stillWanted });
+    return new Promise<RemoteCloseResult>((resolve) => {
+      this.settle = (result) => {
+        this.settle = null;
+        resolve(result);
+      };
+    });
+  }
+  /** The window closed the pane and stopped declaring it. */
+  succeed(sessionId: string): void {
+    this.buffers.delete(sessionId);
+    this.settle?.({ ok: true });
+  }
+}
+
+describe("RemoteHub close (Revision 5)", () => {
+  const settled = () => sleep(0);
+
+  function closing(limits: Partial<RemoteHubLimits> = {}) {
+    const ctx = setup(limits, {}, new ClosingBridge());
+    ctx.bridge.add("s1");
+    ctx.bridge.add("s2");
+    ctx.hello();
+    return ctx;
+  }
+
+  it("hands a listed session to the desktop and reports that it was closed", async () => {
+    const { socket, bridge, say } = closing();
+    say({ t: "close", sessionId: "s1" });
+    assert.deepEqual(
+      bridge.asked.map((a) => a.sessionId),
+      ["s1"],
+    );
+    assert.deepEqual(socket.take(), [], "no answer before the desktop has one");
+    bridge.succeed("s1");
+    await settled();
+    assert.deepEqual(socket.take(), [{ t: "closed", sessionId: "s1" }]);
+  });
+
+  it("refuses a session that is not in the desktop's list, without asking the desktop", () => {
+    const { socket, bridge, say } = closing();
+    say({ t: "close", sessionId: "not-listed" });
+    assert.deepEqual(socket.take(), [
+      { t: "close_error", sessionId: "not-listed", code: "unknown_session" },
+    ]);
+    assert.deepEqual(bridge.asked, []);
+  });
+
+  it("passes the desktop's refusal on", async () => {
+    const { socket, bridge, say } = closing();
+    say({ t: "close", sessionId: "s1" });
+    bridge.settle?.({ ok: false, code: "desktop_busy" });
+    await settled();
+    assert.deepEqual(socket.take(), [{ t: "close_error", sessionId: "s1", code: "desktop_busy" }]);
+  });
+
+  it("refuses a close that was held back on the way, and does not count it", async () => {
+    const { socket, bridge, say, clock } = closing({ closePerWindow: 1 });
+    say({ t: "attach", sessionId: "s1" });
+    socket.take();
+    const ack = socket.count;
+    // A frame the phone had not seen when it asked...
+    bridge.output("s1", "still compiling");
+    socket.take();
+    // ...and the request arrives after someone sat on it.
+    clock.now += E2EE_STALE_ACK_MS + 1;
+    say({ t: "close", sessionId: "s1", ack });
+    assert.deepEqual(socket.take(), [{ t: "close_error", sessionId: "s1", code: "stale" }]);
+    assert.deepEqual(bridge.asked, []);
+    // The one request this window allows is still there for a fresh ask.
+    say({ t: "close", sessionId: "s1" });
+    assert.equal(bridge.asked.length, 1);
+    bridge.succeed("s1");
+    await settled();
+  });
+
+  it("counts a close that acks frames never sent, or has no ack, as an invalid frame", () => {
+    const { socket, bridge, conn, say } = closing();
+    say({ t: "close", sessionId: "s1", ack: socket.count + 1 });
+    conn.handleFrame(JSON.stringify({ t: "close", sessionId: "s1" }));
+    conn.handleFrame(JSON.stringify({ t: "close", sessionId: "", ack: 0 }));
+    assert.deepEqual(bridge.asked, []);
+    assert.deepEqual(socket.closed, {
+      code: REMOTE_CLOSE_POLICY,
+      reason: "too many invalid frames",
+    });
+  });
+
+  it("allows one close in flight per device, across its sockets", async () => {
+    const { hub, socket, bridge, say, clock } = closing();
+    say({ t: "close", sessionId: "s1" });
+    const other = new FakeSocket(() => clock.now);
+    const conn2 = hub.open({ id: "d1", name: "Phone" }, other);
+    conn2.handleFrame(JSON.stringify({ t: "hello", v: REMOTE_PROTOCOL_VERSION }));
+    other.take();
+    conn2.handleFrame(JSON.stringify({ t: "close", sessionId: "s2", ack: other.count }));
+    assert.deepEqual(other.take(), [{ t: "close_error", sessionId: "s2", code: "busy" }]);
+    assert.equal(bridge.asked.length, 1);
+    bridge.succeed("s1");
+    await settled();
+    socket.take();
+    conn2.handleFrame(JSON.stringify({ t: "close", sessionId: "s2", ack: other.count }));
+    assert.equal(bridge.asked.length, 2);
+  });
+
+  it("limits closes per device and time window, unknown sessions included", async () => {
+    const { hub, socket, bridge, say, clock } = closing({
+      closePerWindow: 2,
+      closeWindowMs: 60_000,
+    });
+    say({ t: "close", sessionId: "guess" });
+    say({ t: "close", sessionId: "s1" });
+    bridge.succeed("s1");
+    await settled();
+    socket.take();
+    say({ t: "close", sessionId: "s2" });
+    assert.deepEqual(socket.take(), [{ t: "close_error", sessionId: "s2", code: "rate_limited" }]);
+    // Reconnecting does not reset the count; another device has its own.
+    const again = new FakeSocket(() => clock.now);
+    const conn2 = hub.open({ id: "d1", name: "Phone" }, again);
+    conn2.handleFrame(JSON.stringify({ t: "hello", v: REMOTE_PROTOCOL_VERSION }));
+    again.take();
+    conn2.handleFrame(JSON.stringify({ t: "close", sessionId: "s2", ack: again.count }));
+    assert.deepEqual(again.take(), [{ t: "close_error", sessionId: "s2", code: "rate_limited" }]);
+    assert.equal(bridge.asked.length, 1);
+    const tablet = new FakeSocket(() => clock.now);
+    const conn3 = hub.open({ id: "d2", name: "Tablet" }, tablet);
+    conn3.handleFrame(JSON.stringify({ t: "hello", v: REMOTE_PROTOCOL_VERSION }));
+    conn3.handleFrame(JSON.stringify({ t: "close", sessionId: "s2", ack: tablet.count }));
+    assert.equal(bridge.asked.length, 2);
+    bridge.settle?.({ ok: false, code: "failed" });
+    await settled();
+    // The window passes: the first device may ask again.
+    clock.now += 60_000;
+    say({ t: "close", sessionId: "s2" });
+    assert.equal(bridge.asked.length, 3);
+  });
+
+  it("tells the desktop the close is no longer wanted once the connection that asked is closed", async () => {
+    const { socket, bridge, conn, say } = closing();
+    say({ t: "close", sessionId: "s1" });
+    const ask = bridge.asked[0];
+    assert.equal(ask?.stillWanted(), true);
+    conn.revoke();
+    assert.equal(ask?.stillWanted(), false, "revoked");
+    socket.take();
+    bridge.settle?.({ ok: false, code: "failed" });
+    await settled();
+    assert.deepEqual(socket.take(), [], "nothing is sent on a closed connection");
+
+    const dropped = closing();
+    dropped.say({ t: "close", sessionId: "s1" });
+    dropped.conn.dispose();
+    assert.equal(dropped.bridge.asked[0]?.stillWanted(), false, "socket gone");
+  });
+
+  it("answers that the desktop cannot act when the bridge has no close", () => {
+    const { socket, bridge, say } = setup();
+    bridge.add("s1");
+    say({ t: "hello", v: REMOTE_PROTOCOL_VERSION });
+    socket.take();
+    say({ t: "close", sessionId: "s1" });
+    assert.deepEqual(socket.take(), [
+      { t: "close_error", sessionId: "s1", code: "desktop_unavailable" },
+    ]);
   });
 });

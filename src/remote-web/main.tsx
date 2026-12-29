@@ -7,7 +7,11 @@ import { pickE2eeProvider } from "./lib/e2ee-provider.js";
 import { parsePairFragment } from "./lib/hash.js";
 import { getMessages, htmlLang, pickLocale } from "./lib/i18n.js";
 import { DeviceKeyStore, openIndexedDbStore } from "./lib/keystore.js";
+import { initTheme } from "./theme-store.js";
 import { trackVisualViewport } from "./viewport.js";
+
+// Before anything is drawn: the colours chosen on this device.
+initTheme();
 
 // First thing on load: take the pairing secret out of the address bar and the
 // history entry, before anything can copy, share or bookmark the URL.

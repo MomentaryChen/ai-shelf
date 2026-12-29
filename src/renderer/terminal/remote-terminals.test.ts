@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildRemoteTerminals,
+  locateRemoteTerminal,
+  remoteWorkspaceOf,
   withRemotePreviews,
   type RemoteTerminalProfile,
 } from "./remote-terminals";
@@ -14,7 +16,15 @@ const numbered = (panes: readonly { id: string; tool: string }[]) =>
   Object.fromEntries(panes.map((p, i) => [p.id, `${p.tool} ${i + 1}`]));
 
 function profile(over: Partial<RemoteTerminalProfile>): RemoteTerminalProfile {
-  return { profileKey: "w:p", profileName: "Demo", accentColor: null, panes: [], ...over };
+  return {
+    profileKey: "w:p",
+    profileName: "Demo",
+    workspaceId: "g1",
+    workspaceName: "Main",
+    accentColor: null,
+    panes: [],
+    ...over,
+  };
 }
 
 describe("buildRemoteTerminals", () => {
@@ -31,6 +41,8 @@ describe("buildRemoteTerminals", () => {
         cwd: "C:/work",
         profileKey: "w:p",
         profileName: "Demo",
+        workspaceId: "g1",
+        workspaceName: "Main",
         accentColor: "#f00",
       },
       {
@@ -40,6 +52,8 @@ describe("buildRemoteTerminals", () => {
         cwd: "C:/work",
         profileKey: "w:p",
         profileName: "Demo",
+        workspaceId: "g1",
+        workspaceName: "Main",
         accentColor: "#f00",
       },
     ]);
@@ -93,5 +107,51 @@ describe("withRemotePreviews", () => {
     assert.equal(out[0], terminals[0]);
     assert.deepEqual(out[1], { ...terminals[1], preview });
     assert.equal("preview" in terminals[1]!, false, "the declared list is not touched");
+  });
+});
+
+describe("remoteWorkspaceOf", () => {
+  const groups = [
+    { id: "g1", name: "Work", profiles: [{ id: "api", workspaceId: "w1" }] },
+    { id: "g2", name: "Home", profiles: [{ id: "blog", workspaceId: "w1" }] },
+  ];
+
+  it("names the workspace (profile group) that lists the profile", () => {
+    assert.deepEqual(remoteWorkspaceOf(groups, "w1:blog"), {
+      workspaceId: "g2",
+      workspaceName: "Home",
+    });
+  });
+
+  it("is empty for a profile no workspace lists", () => {
+    assert.deepEqual(remoteWorkspaceOf(groups, "w1:gone"), { workspaceId: "", workspaceName: "" });
+    assert.deepEqual(remoteWorkspaceOf([], ""), { workspaceId: "", workspaceName: "" });
+  });
+});
+
+describe("locateRemoteTerminal", () => {
+  const active = [pane("a"), pane("b")];
+  const background = [{ workspaceId: "w1", profileId: "blog", pane: pane("c") }];
+
+  it("finds a session in the profile on screen", () => {
+    assert.deepEqual(locateRemoteTerminal("s-b", active, background), {
+      where: "active",
+      pane: active[1],
+    });
+  });
+
+  it("finds a session in a stashed profile, with that profile's key", () => {
+    assert.deepEqual(locateRemoteTerminal("s-c", active, background), {
+      where: "stashed",
+      profileKey: "w1:blog",
+      pane: background[0]?.pane,
+    });
+  });
+
+  it("finds nothing for a session this window does not have, or an empty id", () => {
+    assert.equal(locateRemoteTerminal("s-x", active, background), null);
+    assert.equal(locateRemoteTerminal("", [pane("z", "shell", "")], []), null);
+    // A pane id is not a session id.
+    assert.equal(locateRemoteTerminal("a", active, background), null);
   });
 });

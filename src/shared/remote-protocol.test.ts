@@ -33,6 +33,7 @@ describe("parseRemoteClientMessage", () => {
       { t: "beat", n: 4 },
       { t: "signout", ack: 9 },
       { t: "create", reqId: 3, profileId: "p_Ab-1", launcherId: "t_9", ack: 4 },
+      { t: "close", sessionId: "s1", ack: 5 },
       { t: "ping", id: 1 },
     ];
     for (const msg of messages) {
@@ -48,6 +49,7 @@ describe("parseRemoteClientMessage", () => {
       { t: "resize", sessionId: "s1", cols: 80, rows: 24 },
       { t: "signout" },
       { t: "create", reqId: 1, profileId: "p1", launcherId: "t1" },
+      { t: "close", sessionId: "s1" },
     ];
     for (const msg of acked) {
       assert.equal(parse(msg), null, `${msg.t} without ack`);
@@ -57,6 +59,18 @@ describe("parseRemoteClientMessage", () => {
       assert.notEqual(parse({ ...msg, ack: 0 }), null);
       assert.notEqual(parse({ ...msg, ack: Number.MAX_SAFE_INTEGER }), null);
     }
+  });
+
+  it("lets a close name one session and nothing else", () => {
+    const base = { t: "close", sessionId: "s1", ack: 2 };
+    assert.deepEqual(
+      parse({ ...base, force: true, signal: "SIGKILL", profileKey: "w:p", all: true }),
+      base,
+    );
+    for (const sessionId of [undefined, null, 7, "", "x".repeat(201), ["s1"], { id: "s1" }]) {
+      assert.equal(parse({ ...base, sessionId }), null, `sessionId ${JSON.stringify(sessionId)}`);
+    }
+    assert.notEqual(parse({ ...base, sessionId: "x".repeat(200) }), null);
   });
 
   it("lets a create carry two short opaque ids and nothing that could be run", () => {

@@ -16,6 +16,8 @@ import {
 /** More than any window can hold (8 panes per profile, a few dozen profiles). */
 const MAX_TERMINALS_PER_ORIGIN = 256;
 const MAX_TEXT = 300;
+/** A workspace (profile group) name, as the launch list caps it. */
+const MAX_WORKSPACE_NAME = 120;
 
 const AGENT_STATUSES: ReadonlySet<string> = new Set([
   "idle",
@@ -90,12 +92,14 @@ export function sanitizeRemoteTerminals(input: unknown): RemoteTerminalInfo[] {
       cwd: text(r.cwd, 1024),
       profileKey: text(r.profileKey),
       profileName: text(r.profileName),
+      workspaceId: text(r.workspaceId),
+      workspaceName: text(r.workspaceName, MAX_WORKSPACE_NAME),
       accentColor: typeof r.accentColor === "string" ? r.accentColor.slice(0, 40) : null,
     };
     if (typeof r.agentStatus === "string" && AGENT_STATUSES.has(r.agentStatus)) {
       info.agentStatus = r.agentStatus as RemoteTerminalAgentStatus;
     }
-    // A bad preview costs the thumbnail, never the terminal.
+    // A bad preview costs the row its line of screen text, never the terminal.
     const preview = r.preview === undefined ? undefined : sanitizeRemotePreview(r.preview);
     if (preview) info.preview = preview;
     out.push(info);
@@ -132,6 +136,14 @@ export class RemoteTerminalRegistry {
       }
     }
     return out;
+  }
+
+  /** webContents id of the window whose declaration `list()` shows for a session. */
+  originOf(sessionId: string): number | null {
+    for (const [originId, terminals] of this.byOrigin) {
+      if (terminals.some((t) => t.sessionId === sessionId)) return originId;
+    }
+    return null;
   }
 
   get(sessionId: string): RemoteTerminalInfo | null {

@@ -29,6 +29,7 @@ function profile(id: string, group = "Work"): RemoteLaunchProfile {
     profileKey: `w:${id}`,
     name: id.toUpperCase(),
     group,
+    workspaceId: `g-${group}`,
     accentColor: null,
     launchers: [
       { id: "t-shell", tool: "shell", label: "Shell", isDefault: false },
@@ -45,6 +46,8 @@ function terminal(sessionId: string): RemoteTerminalState {
     cwd: "",
     profileKey: "w:a",
     profileName: "A",
+    workspaceId: "g1",
+    workspaceName: "Main",
     accentColor: null,
     alive: true,
     cols: 80,

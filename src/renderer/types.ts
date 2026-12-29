@@ -15,6 +15,8 @@ import type {
 import type { ShipCommitResult, ShipPrResult, ShipPushResult } from "../shared/git-ship.js";
 import type {
   RemoteAccessState,
+  RemoteCloseTerminalReply,
+  RemoteCloseTerminalRequest,
   RemoteCreateTerminalReply,
   RemoteCreateTerminalRequest,
   RemoteLaunchProfileInfo,
@@ -1450,6 +1452,11 @@ export interface ElectronAPI {
   /** Asked just before the terminal starts: false once the request timed out or its device left. */
   remoteCreateTerminalConfirm: (requestId: number) => Promise<boolean>;
   remoteCreateTerminalResult: (reply: RemoteCreateTerminalReply) => void;
+  /** A paired device asked to close a terminal this window declared. */
+  onRemoteCloseTerminal: (cb: (request: RemoteCloseTerminalRequest) => void) => () => void;
+  /** Asked just before the pane closes: false once the request timed out or its connection closed. */
+  remoteCloseTerminalConfirm: (requestId: number) => Promise<boolean>;
+  remoteCloseTerminalResult: (reply: RemoteCloseTerminalReply) => void;
 }
 
 export type WslDistroRow = {

@@ -23,9 +23,10 @@
 
 Remote access serves a web page, **AI Shelf Remote**, from the desktop app. A phone that you have paired can open that page to:
 
-- see every terminal that is open in AI Shelf, grouped by profile;
+- see every terminal that is open in AI Shelf, one workspace at a time, grouped by profile;
 - see which terminals are waiting for your input;
-- open a terminal, read its output, scroll back, and type into it.
+- open a terminal, read its output, scroll back, and type into it;
+- start a new terminal in a profile, and close a terminal.
 
 The page is built for Chrome on Android. There is nothing to install on the phone.
 
@@ -148,7 +149,7 @@ Each phone browser is paired once. You need the computer and the phone side by s
 2. **On the phone**, scan the QR code with the camera and open the link in the browser. You can also open the copied link on the phone instead.
 3. **The phone** shows **Type this code on your computer** and a 6-digit code. It also shows the name the computer will list it under, for example "Chrome on Android".
 4. **On the computer**, the dialog changes to **Confirm this device**. It shows the device name and what the browser reports itself as (not verified). Type the 6 digits into **Code shown on the device** and choose **Pair device**.
-5. The computer shows **Phone paired**. The phone opens the terminal wall.
+5. The computer shows **Phone paired**. The phone opens the terminal list.
 
 Rules:
 
@@ -168,15 +169,26 @@ After pairing, open the same address (without the pairing link) to come back. Bo
 
 ## 6. Using the phone page
 
-### The terminal wall
+### The terminal list
 
-The first screen shows every terminal that is open in the desktop app.
+The first screen lists the terminals that are open in the desktop app, one row each.
 
 - The top row shows **AI Shelf Remote**, the hostname you opened, and the connection state: **Connected**, **Connecting…**, **Reconnecting…** or **Offline**.
-- The headline says how many terminals need your input, or **No terminal is waiting for you**. The browser tab title carries the same count.
-- Each **shelf** is one profile, labelled with the profile's name and its number of terminals.
-- Each terminal is a card with a small picture of its current screen, its name, its state, and the last part of its folder.
-- Terminals that need input come first on their shelf and take the full width. Shelves with such a terminal come first.
+- The headline says how many of the listed terminals need your input, or **No terminal is waiting for you**. The browser tab title carries the count for all workspaces.
+- Rows are grouped under the name of their profile. **+** beside a profile name starts a new terminal in that profile; **New terminal** under the list lets you choose the profile first.
+- A row shows the terminal's name, its state, the tool it runs, and one line of text: the last line on its screen, or its folder when the computer has not sent the screen yet.
+- Terminals that need input come first in their profile and are highlighted. Profiles with such a terminal come first.
+- **×** at the end of a row closes that terminal. See [Closing a terminal](#closing-a-terminal).
+
+#### Switching workspace
+
+When AI Shelf has more than one workspace, a row of workspace names appears under the top row. The list shows one workspace at a time.
+
+- Tap a name to show that workspace. **All** shows every workspace, with the workspace name beside each profile.
+- A number on a workspace name is how many of its terminals need your input. It shows whichever workspace is selected, and a line under the headline says when terminals in other workspaces are waiting.
+- The choice is remembered in the phone browser. The first time, the phone shows the first workspace that has an open terminal.
+- This only changes what the phone lists. The window on the computer does not switch workspace.
+- With a single workspace there is no switcher.
 
 | State           | Meaning                                           |
 | --------------- | ------------------------------------------------- |
@@ -186,14 +198,17 @@ The first screen shows every terminal that is open in the desktop app.
 | **Idle**        | Nothing is running                                |
 | **Exited**      | The process has ended; the exit code is shown     |
 
-The bottom of the wall shows **Paired as …** and **Unpair this phone**.
+The settings button at the top right opens **Settings**, with **Theme**, **Paired as …** and **Unpair this phone**.
+
+**Theme** changes the colours of the phone page, terminals included: **Warm dark** (the default), **Classic dark**, **Classic light**, or **Match system**, which uses Classic light or Classic dark with the phone's own light/dark setting and follows it when it changes. The choice is remembered in the phone browser and affects only that phone. In **Classic light**, colours a program picked for a dark terminal are darkened where needed so that they stay readable on white.
 
 ### Opening a terminal
 
-Tap a card. The terminal opens full screen.
+Tap a row. The terminal opens full screen.
 
-- The back arrow, or the phone's back gesture, returns to the wall.
-- The arrows beside the title, or a sideways swipe on the header, move to the previous or next terminal on the same shelf. Dots show the position.
+- The back arrow, or the phone's back gesture, returns to the list.
+- Swipe sideways on the terminal to move to the next or previous terminal. See [Changing terminal with a swipe](#changing-terminal-with-a-swipe).
+- **×** in the header closes the terminal.
 - If the connection drops, a banner says input is paused. The page reconnects by itself.
 - **Your last input was not sent because the connection lagged** means the computer refused a keystroke that arrived too late. Send it again.
 
@@ -231,6 +246,28 @@ Drag with one finger. A flick keeps gliding. A drag keeps to the direction it st
 
 When you have scrolled up, **Jump to latest output** appears. Typing also returns to the latest output.
 
+### Changing terminal with a swipe
+
+Swipe left on the terminal for the next terminal, right for the previous one. The header takes the same swipe.
+
+- The order is the list you came from: the terminals of the selected workspace, top to bottom. The header shows the position, for example **2 / 5**.
+- While you drag, the terminal follows your finger and the name of the terminal you are heading for appears at that edge. It lights up when you have dragged far enough.
+- Drag about a quarter of the screen width, or flick, then let go. Letting go earlier puts the terminal back.
+- The list does not wrap. At the first or last terminal the screen gives a little and stays.
+- A drag that starts up or down scrolls and never changes terminal.
+- With **Fit to phone** off and a terminal wider than the screen, a sideways drag pans as before. It changes terminal only when the view was already at that edge when the drag began, and only after the full distance; a flick does not count there.
+- A swipe sends nothing to the program in the terminal.
+
+### Closing a terminal
+
+Tap **×** on a row, or **×** in the header of an open terminal. The phone asks before it does anything.
+
+- The question says what is in the terminal: a program still running, an agent waiting for your input, nothing reported as running, or a program that has already exited.
+- **Close terminal** closes the pane on the computer the same way its own close button does. Programs running in it are stopped.
+- On the computer the pane can be brought back with **Reopen closed pane**.
+- The row disappears from the list. If you were looking at that terminal, the phone returns to the list.
+- If the computer cannot do it, the phone says why. For example, **Open AI Shelf on the computer** means the window that has the terminal is not available.
+
 ---
 
 ## 7. Managing devices
@@ -241,7 +278,7 @@ When you have scrolled up, **Jump to latest output** appears. Typing also return
 
 **Revoke** asks for confirmation, then disconnects the device and signs it out at once. To use it again, pair it with a new code.
 
-You can also unpair from the phone: tap **Unpair this phone** on the wall, then tap again to confirm. If the phone cannot reach the computer at that moment, only the key on the phone is deleted. Revoke the device on the computer as well.
+You can also unpair from the phone: tap **Unpair this phone** under the list, then tap again to confirm. If the phone cannot reach the computer at that moment, only the key on the phone is deleted. Revoke the device on the computer as well.
 
 ### Expiry
 

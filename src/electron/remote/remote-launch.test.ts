@@ -20,6 +20,7 @@ function offer(profileKey: string, tools = ["shell", "claude"]): RemoteLaunchPro
   return {
     profileKey,
     profileName: profileKey.toUpperCase(),
+    groupId: "g1",
     groupName: "Work",
     accentColor: null,
     launchers: tools.map((tool, i) => ({ tool, label: tool, isDefault: i === 0 })),
@@ -47,6 +48,7 @@ describe("sanitizeRemoteLaunchOptions", () => {
       {
         profileKey: "w:a",
         profileName: "n".repeat(500),
+        groupId: 9,
         groupName: 7,
         accentColor: 3,
         launchers: [
@@ -63,6 +65,7 @@ describe("sanitizeRemoteLaunchOptions", () => {
     assert.equal(out.length, 1);
     assert.equal(out[0]?.profileName.length, 120);
     assert.equal(out[0]?.groupName, "");
+    assert.equal(out[0]?.groupId, "");
     assert.equal(out[0]?.accentColor, null);
     assert.deepEqual(out[0]?.launchers, [
       { tool: "shell", label: "Shell", isDefault: false },

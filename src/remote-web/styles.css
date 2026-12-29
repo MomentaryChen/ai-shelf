@@ -1,23 +1,38 @@
 /*
- * "架上" (on the shelf): warm near-black surfaces, the AI Shelf clay accent,
- * terminals as thumbnails standing on boards. One theme, dark: the thumbnails
- * carry the desktop terminal's own colours, which are chosen for a dark screen.
+ * "架上" (on the shelf). Home is a plain list of terminals; the boards remain
+ * on the pairing screens.
+ *
+ * Three palettes over one layout. Every colour below this block comes from
+ * these variables (lib/theme-contrast.test.ts holds it to that, and to the
+ * contrast of each pairing). The palette is chosen in theme-store.ts, which
+ * sets `data-theme` on <html>; with none set the page is warm dark.
  */
-:root {
+
+/* Warm dark: warm near-black surfaces, the AI Shelf clay accent. */
+:root,
+[data-theme="warm"] {
   color-scheme: dark;
   --bg: #171310;
   --surface: #211b17;
+  /* --surface with no opacity, for fades into it. */
+  --surface-clear: rgb(33 27 23 / 0%);
   --raised: #2a221c;
   --line: #3d3128;
   --line-strong: #4a3c31;
   --ghost: #5a4a3d;
+  --dim: #6f5e50;
   --term-bg: #0d0a08;
-  --term-fg: #d9cec1;
   --text: #efe6dc;
   --muted: #a8998a;
+  /* The accent: --clay for edges and pressed fills, --clay-hi for text and fills. */
   --clay: #c97b5a;
   --clay-hi: #e2a184;
+  /* Text on a --clay-hi fill. */
   --ink: #1a110c;
+  --accent-tint: rgb(201 123 90 / 14%);
+  --key-press: #4a3a2e;
+  --press-tint: rgb(255 255 255 / 8%);
+  --selection: rgb(201 123 90 / 45%);
 
   /* The five terminal states. */
   --state-waiting: #e2a184;
@@ -25,12 +40,133 @@
   --state-stalled: #e0b04e;
   --state-idle: #9a8d80;
   --state-exited: #ec6f86;
+  --waiting-tint: rgb(201 123 90 / 13%);
+
+  --danger-text: #f6d3da;
+  --danger-wash: rgb(236 111 134 / 10%);
+  --danger-tint: rgb(236 111 134 / 14%);
+  --danger-tint-strong: rgb(236 111 134 / 26%);
+  --danger-line: rgb(236 111 134 / 55%);
+  --danger-line-soft: rgb(236 111 134 / 45%);
+
+  --warn-bg: #2b2419;
+  --warn-line: #5c4a24;
+  --warn-text: #f2ddb0;
 
   --plank-top: #3d3027;
   --plank-bottom: #2b221c;
   --plank-edge: #7a6352;
   --plank-text: #e3d6c7;
 
+  --scrim: rgb(8 6 4 / 62%);
+  --shadow-plank: rgb(0 0 0 / 70%);
+  --shadow-toast: rgb(0 0 0 / 60%);
+  --shadow-float: rgb(0 0 0 / 55%);
+}
+
+/* Classic dark: the page's first look. Neutral dark, blue accent. */
+[data-theme="classic-dark"] {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-clear: rgb(22 27 34 / 0%);
+  --raised: #1f2630;
+  --line: #30363d;
+  --line-strong: #3d444d;
+  --ghost: #484f58;
+  --dim: #57606a;
+  --term-bg: #0d1117;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --clay: #388bfd;
+  --clay-hi: #58a6ff;
+  --ink: #0d1117;
+  --accent-tint: rgb(56 139 253 / 15%);
+  --key-press: #30363d;
+  --press-tint: rgb(255 255 255 / 8%);
+  --selection: rgb(56 139 253 / 45%);
+
+  --state-waiting: #58a6ff;
+  --state-running: #3fb950;
+  --state-stalled: #f0b429;
+  --state-idle: #8b949e;
+  --state-exited: #f47067;
+  --waiting-tint: rgb(56 139 253 / 13%);
+
+  --danger-text: #ffdcd7;
+  --danger-wash: rgb(244 112 103 / 10%);
+  --danger-tint: rgb(244 112 103 / 14%);
+  --danger-tint-strong: rgb(244 112 103 / 26%);
+  --danger-line: rgb(244 112 103 / 55%);
+  --danger-line-soft: rgb(244 112 103 / 45%);
+
+  --warn-bg: #3a2c05;
+  --warn-line: #6b5310;
+  --warn-text: #ffd866;
+
+  --plank-top: #262c36;
+  --plank-bottom: #1c2128;
+  --plank-edge: #484f58;
+  --plank-text: #c9d1d9;
+
+  --scrim: rgb(1 4 9 / 62%);
+  --shadow-plank: rgb(0 0 0 / 70%);
+  --shadow-toast: rgb(0 0 0 / 60%);
+  --shadow-float: rgb(0 0 0 / 55%);
+}
+
+/* Classic light: the light half of the first look. */
+[data-theme="classic-light"] {
+  color-scheme: light;
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --surface-clear: rgb(255 255 255 / 0%);
+  --raised: #eaeef2;
+  --line: #d0d7de;
+  --line-strong: #afb8c1;
+  --ghost: #afb8c1;
+  --dim: #8c959f;
+  --term-bg: #ffffff;
+  --text: #1f2328;
+  --muted: #59636e;
+  --clay: #0969da;
+  --clay-hi: #0860ca;
+  --ink: #ffffff;
+  --accent-tint: rgb(9 105 218 / 10%);
+  --key-press: #d0d7de;
+  --press-tint: rgb(31 35 40 / 8%);
+  --selection: rgb(9 105 218 / 25%);
+
+  --state-waiting: #0860ca;
+  --state-running: #1a7f37;
+  --state-stalled: #8a5a00;
+  --state-idle: #59636e;
+  --state-exited: #cf222e;
+  --waiting-tint: rgb(9 105 218 / 9%);
+
+  --danger-text: #82071e;
+  --danger-wash: rgb(207 34 46 / 7%);
+  --danger-tint: rgb(207 34 46 / 10%);
+  --danger-tint-strong: rgb(207 34 46 / 20%);
+  --danger-line: rgb(207 34 46 / 55%);
+  --danger-line-soft: rgb(207 34 46 / 45%);
+
+  --warn-bg: #fff4c2;
+  --warn-line: #d4a72c;
+  --warn-text: #5c4400;
+
+  --plank-top: #eaeef2;
+  --plank-bottom: #d8dee4;
+  --plank-edge: #afb8c1;
+  --plank-text: #1f2328;
+
+  --scrim: rgb(31 35 40 / 45%);
+  --shadow-plank: rgb(31 35 40 / 22%);
+  --shadow-toast: rgb(31 35 40 / 22%);
+  --shadow-float: rgb(31 35 40 / 25%);
+}
+
+:root {
   --font-ui:
     system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", "Noto Sans CJK TC", "PingFang TC",
     "Microsoft JhengHei", sans-serif;
@@ -83,6 +219,10 @@ button {
   font: inherit;
   color: inherit;
   touch-action: manipulation;
+}
+
+::selection {
+  background: var(--selection);
 }
 
 button:focus-visible {
@@ -267,7 +407,7 @@ ol {
   background: linear-gradient(var(--plank-top), var(--plank-bottom));
   border-top: 1px solid var(--plank-edge);
   border-radius: 0 0 4px 4px;
-  box-shadow: 0 8px 12px -6px rgb(0 0 0 / 70%);
+  box-shadow: 0 8px 12px -6px var(--shadow-plank);
 }
 
 .plank-accent {
@@ -294,28 +434,6 @@ ol {
   color: var(--muted);
 }
 
-/* "New terminal on this shelf": a small mark with a 44px touch target around it. */
-.plank-add {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-right: -8px;
-  color: var(--clay-hi);
-}
-
-.plank-add::after {
-  content: "";
-  position: absolute;
-  inset: -8px;
-}
-
-.plank-add:active {
-  color: var(--text);
-}
-
 .ghost-shelves {
   margin-top: 28px;
 }
@@ -339,9 +457,9 @@ ol {
   border-radius: 8px 8px 0 0;
 }
 
-/* ── Home: the wall of thumbnails ────────────────────────────────────────── */
+/* ── Home: the list of terminals ─────────────────────────────────────────── */
 
-.wall {
+.home {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -351,16 +469,88 @@ ol {
     env(safe-area-inset-left);
 }
 
-.wall::-webkit-scrollbar {
+.home::-webkit-scrollbar {
   display: none;
 }
 
-.wall-head {
+.home-head {
   padding: 10px 12px 0;
 }
 
+/* Workspaces: one row of names that scrolls sideways when there are many. */
+.ws-bar {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  /* Room to scroll the last name clear of the fade that says "there is more". */
+  padding: 0 36px 0 12px;
+  -webkit-mask-image: linear-gradient(90deg, black calc(100% - 36px), transparent);
+  mask-image: linear-gradient(90deg, black calc(100% - 36px), transparent);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.ws-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.ws-chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.ws-chip:active {
+  background: var(--surface);
+}
+
+.ws-chip-on {
+  border-color: var(--clay);
+  background: var(--accent-tint);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.ws-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Terminals waiting for input in that workspace, whichever one is on screen. */
+.ws-chip-count {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--clay-hi);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.home-status {
+  padding: 14px 12px 0;
+}
+
+.home-status:empty {
+  display: none;
+}
+
 .headline {
-  margin-top: 14px;
   font-family: var(--font-serif);
   font-size: 19px;
   font-weight: 700;
@@ -372,203 +562,175 @@ ol {
   color: var(--clay-hi);
 }
 
-.shelves {
+.elsewhere {
   display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 10px 12px 0;
-}
-
-.shelf {
-  min-width: 0;
-}
-
-.shelf-cards {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-  /* Unequal heights; every card of a row stands on the same line. */
-  align-items: end;
-}
-
-.shelf-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 22px;
-  align-items: end;
-}
-
-.shelf-half .shelf-cards {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  width: 100%;
-  overflow: hidden;
-  text-align: left;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 10px 10px 2px 2px;
-}
-
-.card:active {
-  border-color: var(--clay);
-}
-
-.card-wide {
-  grid-column: 1 / -1;
-}
-
-/* The reason to open this page on a phone: make it impossible to miss. */
-.card-waiting {
-  border-color: var(--clay);
-  box-shadow:
-    0 0 0 1px var(--clay),
-    0 0 28px rgb(201 123 90 / 28%);
-}
-
-/* The picture: the terminal's own screen, scaled down as one block. */
-.thumb {
-  position: relative;
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  background: var(--term-bg);
-}
-
-.thumb::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  inset: 0 0 auto;
-  height: 14px;
-  background: linear-gradient(var(--term-bg), rgb(13 10 8 / 0%));
-}
-
-.thumb-clipped::after {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  inset: 0 0 0 auto;
-  width: 28px;
-  background: linear-gradient(90deg, rgb(13 10 8 / 0%), var(--term-bg));
-}
-
-.thumb-screen {
-  position: absolute;
-  left: 4px;
-  bottom: 6px;
-  display: block;
-  transform-origin: 0 100%;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 16px;
-  font-variant-ligatures: none;
-  white-space: pre;
-  color: var(--term-fg);
-}
-
-.thumb-faded .thumb-screen {
-  filter: grayscale(1);
-  opacity: 0.75;
-}
-
-.thumb-row {
-  display: block;
-  height: 16px;
-}
-
-.thumb-cell,
-.thumb-rule {
-  display: inline-block;
-  height: 16px;
-  overflow: hidden;
-  text-align: center;
-  vertical-align: top;
-}
-
-.thumb-rule {
-  background: linear-gradient(currentColor, currentColor) 50% 50% / 100% 1.5px no-repeat;
-}
-
-/* Measures one cell of the preview font; never seen. */
-.thumb-probe {
-  position: absolute;
-  left: -9999px;
-  top: 0;
-  visibility: hidden;
-  font-family: var(--font-mono);
-  font-size: 100px;
-  white-space: pre;
-}
-
-/* No picture yet: say what the terminal is, quietly, in its own typeface. */
-.thumb-none {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 2px;
-  min-height: 84px;
-  padding: 14px 10px 10px;
-  font-family: var(--font-mono);
-  font-size: 12px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 14px;
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--state-waiting);
 }
 
-.thumb-none::before {
-  display: none;
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 0 0;
 }
 
-.thumb-none > span {
+.group {
+  min-width: 0;
+}
+
+/* A profile heading; the "new terminal" control keeps a 44px target. */
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 0 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.group-accent {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ghost);
+}
+
+.group-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--plank-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.thumb-none-name {
-  color: var(--term-fg);
+.group-where {
+  flex: none;
+  max-width: 40%;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.thumb-none-note {
-  color: var(--state-idle);
+.group-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 44px;
+  margin-left: auto;
+  color: var(--clay-hi);
 }
 
-.caption {
+.group-add:active {
+  color: var(--text);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* The reason to open this page on a phone: a row that waits is impossible to miss. */
+.row-waiting {
+  background: var(--waiting-tint);
+  box-shadow: inset 3px 0 0 var(--clay-hi);
+}
+
+.row-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 64px;
+  padding: 10px 0 10px 12px;
+  text-align: left;
+}
+
+.row-open:active {
+  background: var(--surface);
+}
+
+.row-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 21px;
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  padding: 8px 10px 9px;
+  gap: 1px;
 }
 
-.caption-name {
+.row-name {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
+  line-height: 1.4;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.caption-state {
+.row-meta {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 3px;
-  font-size: 12px;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
   line-height: 1.5;
+  color: var(--muted);
   white-space: nowrap;
 }
 
-.caption-detail {
-  color: var(--muted);
+.row-state {
+  flex: none;
 }
 
-.caption-cwd {
+.row-meta > span + span::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--ghost);
+}
+
+.row-waiting .row-state {
+  font-weight: 700;
+}
+
+.row-tool {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What the terminal last said, or where it runs. One line. */
+.row-line {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
@@ -578,70 +740,166 @@ ol {
   white-space: nowrap;
 }
 
-.caption-waiting {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px 10px;
-  border-top: 1px solid var(--clay);
+.row-waiting .row-line {
+  color: var(--text);
 }
 
-.caption-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+.row-exited .row-name {
+  color: var(--muted);
 }
 
-.caption-waiting .caption-name {
-  font-size: 14px;
-  line-height: 1.3;
-}
-
-.pill {
+.row-close {
   flex: none;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--clay-hi);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 700;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  min-height: 44px;
+  color: var(--muted);
 }
 
-.wall-empty {
-  padding: 0 18px;
+.row-close:active {
+  color: var(--state-exited);
+  background: var(--surface);
 }
 
-.wall-empty h2 {
-  margin-top: 26px;
+.row-close:disabled {
+  opacity: 0.35;
+}
+
+.home-empty {
+  padding: 14px 12px 0;
+}
+
+.home-empty h1 {
   font-family: var(--font-serif);
-  font-size: 22px;
+  font-size: 19px;
   font-weight: 700;
+  line-height: 1.35;
 }
 
-.wall-empty p {
-  margin-top: 6px;
-  font-size: 15px;
+.group-empty {
+  padding: 10px 12px 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.home-empty p {
+  margin-top: 4px;
+  font-size: 14px;
   line-height: 1.6;
   color: var(--muted);
 }
 
-.wall-loading {
+.home-loading {
   padding: 48px 16px;
   text-align: center;
   font-size: 15px;
   color: var(--muted);
 }
 
-.wall-foot {
-  padding: 22px 12px 18px;
+.head-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -8px;
+  border-radius: 10px;
+  color: var(--muted);
 }
 
-.wall-foot p {
+.head-button:active {
+  background: var(--raised);
+}
+
+.settings-body {
+  padding-top: 4px;
+}
+
+.settings-pairing {
+  margin-top: 22px;
+}
+
+.settings-label {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.settings-note {
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* ── Theme picker ────────────────────────────────────────────────────────── */
+
+.theme-pick {
+  margin-bottom: 20px;
+}
+
+.theme-pick-label {
   margin-bottom: 8px;
   font-size: 12px;
   color: var(--muted);
-  text-align: center;
+}
+
+.theme-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--muted);
+  text-align: left;
+}
+
+.theme-option:active {
+  background: var(--surface);
+}
+
+.theme-option-on {
+  border-color: var(--clay);
+  background: var(--accent-tint);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.theme-option-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.theme-option > .icon {
+  color: var(--clay-hi);
+}
+
+/* A sample of the palette itself: each half carries its own `data-theme`. */
+.theme-swatch {
+  flex: none;
+  display: flex;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.theme-swatch-half {
+  flex: 1;
+  background: linear-gradient(var(--bg) 58%, var(--clay-hi) 58%);
 }
 
 .outline-button {
@@ -674,8 +932,26 @@ ol {
   opacity: 0.45;
 }
 
-.wall-new {
-  padding: 26px 12px 0;
+.home-new {
+  padding: 20px 12px 0;
+}
+
+.danger-button {
+  height: 46px;
+  border: 1px solid var(--state-exited);
+  border-radius: 10px;
+  background: var(--danger-tint);
+  color: var(--danger-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.danger-button:active {
+  background: var(--danger-tint-strong);
+}
+
+.danger-button:disabled {
+  opacity: 0.6;
 }
 
 .primary-button {
@@ -749,9 +1025,9 @@ ol {
 }
 
 .callout-error {
-  border-color: rgb(236 111 134 / 55%);
-  background: rgb(236 111 134 / 10%);
-  color: #f6d3da;
+  border-color: var(--danger-line);
+  background: var(--danger-wash);
+  color: var(--danger-text);
 }
 
 .callout-error .icon {
@@ -892,13 +1168,13 @@ ol {
   align-items: flex-start;
   gap: 10px;
   padding: 11px 6px 11px 12px;
-  border: 1px solid #5c4a24;
+  border: 1px solid var(--warn-line);
   border-radius: 10px;
-  background: #2b2419;
-  color: #f2ddb0;
+  background: var(--warn-bg);
+  color: var(--warn-text);
   font-size: 14px;
   line-height: 1.5;
-  box-shadow: 0 10px 24px rgb(0 0 0 / 60%);
+  box-shadow: 0 10px 24px var(--shadow-toast);
   animation: toast-in 0.18s ease-out;
 }
 
@@ -924,7 +1200,7 @@ ol {
 }
 
 .toast-close:active {
-  background: rgb(255 255 255 / 8%);
+  background: var(--press-tint);
 }
 
 @keyframes toast-in {
@@ -962,12 +1238,12 @@ ol {
   opacity: 0.7;
 }
 
-.head-step {
-  color: var(--clay-hi);
+.head-close {
+  color: var(--muted);
 }
 
-.head-step:disabled {
-  opacity: 0.25;
+.head-close:disabled {
+  opacity: 0.3;
 }
 
 .head-title {
@@ -976,7 +1252,7 @@ ol {
   container-type: inline-size;
 }
 
-/* On a narrow phone the state and the position matter more than the shelf's name. */
+/* On a narrow phone the state and the position matter more than the profile's name. */
 @container (max-width: 170px) {
   .head-shelf {
     display: none;
@@ -1023,23 +1299,11 @@ ol {
   white-space: nowrap;
 }
 
-.pips {
+.head-position {
   flex: none;
-  display: flex;
-  gap: 3px;
-}
-
-.pip {
-  width: 6px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--ghost);
-  transition: width 0.2s;
-}
-
-.pip-on {
-  width: 14px;
-  background: var(--clay-hi);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* A 48px target around a smaller face. */
@@ -1067,7 +1331,7 @@ ol {
 
 .size-toggle-on .size-face {
   border-color: var(--clay);
-  background: rgb(201 123 90 / 14%);
+  background: var(--accent-tint);
   color: var(--clay-hi);
 }
 
@@ -1092,9 +1356,9 @@ ol {
 }
 
 .banner-paused {
-  background: #2b2419;
-  border-bottom: 1px solid #5c4a24;
-  color: #f2ddb0;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line);
+  color: var(--warn-text);
 }
 
 .banner-paused .icon {
@@ -1102,9 +1366,9 @@ ol {
 }
 
 .banner-ended {
-  background: rgb(236 111 134 / 10%);
-  border-bottom: 1px solid rgb(236 111 134 / 45%);
-  color: #f6d3da;
+  background: var(--danger-wash);
+  border-bottom: 1px solid var(--danger-line-soft);
+  color: var(--danger-text);
 }
 
 .term-area {
@@ -1130,6 +1394,74 @@ ol {
 
 .term-area-ended .term-scroller {
   filter: grayscale(0.6);
+}
+
+/* A sideways drag changes terminal: the picture follows the finger (set in
+   script) and glides back when the finger lets go early. */
+.term-scroller-settling {
+  transition: transform 0.16s ease-out;
+}
+
+.term-enter-next {
+  animation: term-enter-next 0.18s ease-out;
+}
+
+.term-enter-prev {
+  animation: term-enter-prev 0.18s ease-out;
+}
+
+@keyframes term-enter-next {
+  from {
+    transform: translateX(28%);
+    opacity: 0.4;
+  }
+}
+
+@keyframes term-enter-prev {
+  from {
+    transform: translateX(-28%);
+    opacity: 0.4;
+  }
+}
+
+/* The neighbour a drag is heading for, named at the edge it comes in from. */
+.swipe-hint {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  max-width: 60%;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.swipe-hint-prev {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+}
+
+.swipe-hint-next {
+  right: 0;
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+}
+
+/* Far enough: letting go now switches. */
+.swipe-hint-armed {
+  border-color: var(--clay-hi);
+  background: var(--clay-hi);
+  color: var(--ink);
 }
 
 .term-mount {
@@ -1163,7 +1495,7 @@ ol {
   color: var(--ink);
   font-size: 14px;
   font-weight: 700;
-  box-shadow: 0 6px 18px rgb(0 0 0 / 55%);
+  box-shadow: 0 6px 18px var(--shadow-float);
 }
 
 .ended-bar {
@@ -1228,7 +1560,7 @@ ol {
 }
 
 .side-key:disabled {
-  color: #6f5e50;
+  color: var(--dim);
 }
 
 .keybar-rows {
@@ -1247,7 +1579,7 @@ ol {
   inset: 0 0 0 auto;
   width: 18px;
   pointer-events: none;
-  background: linear-gradient(90deg, rgb(33 27 23 / 0%), var(--surface));
+  background: linear-gradient(90deg, var(--surface-clear), var(--surface));
 }
 
 .keybar-row {
@@ -1283,14 +1615,14 @@ ol {
 
 .key:active {
   transform: translateY(1px);
-  background: #4a3a2e;
+  background: var(--key-press);
 }
 
 .key-lamp {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #6f5e50;
+  background: var(--dim);
 }
 
 /* A latched modifier stays lit until the next key uses it. */
@@ -1327,7 +1659,7 @@ ol {
   position: absolute;
   inset: 0;
   width: 100%;
-  background: rgb(8 6 4 / 62%);
+  background: var(--scrim);
 }
 
 .sheet {
@@ -1341,7 +1673,7 @@ ol {
   border-top: 1px solid var(--plank-edge);
   border-radius: 14px 14px 0 0;
   background: var(--surface);
-  box-shadow: 0 -14px 30px rgb(0 0 0 / 55%);
+  box-shadow: 0 -14px 30px var(--shadow-float);
   animation: sheet-in 0.2s ease-out;
 }
 
@@ -1459,6 +1791,43 @@ ol {
   border-radius: 999px;
   font-size: 12px;
   color: var(--clay-hi);
+}
+
+.sheet-head-plain {
+  padding-right: 18px;
+}
+
+.sheet-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sheet-state-where {
+  min-width: 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close-text {
+  padding: 4px 6px 18px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.close-warn {
+  color: var(--danger-text);
+}
+
+.close-hint {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--muted);
 }
 
 .sheet-link {

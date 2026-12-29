@@ -108,6 +108,7 @@ const ACKED: ReadonlySet<string> = new Set([
   "resize",
   "signout",
   "create",
+  "close",
 ]);
 /** A `stale` error is about input only if some was sent this recently. */
 const RECENT_INPUT_MS = 20_000;

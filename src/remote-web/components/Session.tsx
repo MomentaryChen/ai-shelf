@@ -1,7 +1,22 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { RemoteLaunchProfile, RemoteTerminalState } from "../../shared/remote-protocol.js";
 import { fetchSession } from "../api.js";
 import { RemoteConnection, type ConnectionStatus, type StopReason } from "../connection.js";
+import {
+  CLOSE_TERMINAL_IDLE,
+  closeTerminalTimeoutMs,
+  reduceCloseTerminal,
+} from "../lib/close-terminal.js";
+import {
+  WORKSPACE_PREFERENCE_KEY,
+  buildWorkspaces,
+  launchProfilesIn,
+  listPosition,
+  parseWorkspaceChoice,
+  resolveWorkspaceSelection,
+  serializeWorkspaceChoice,
+  type WorkspaceSelection,
+} from "../lib/home.js";
 import type { Messages } from "../lib/i18n.js";
 import type { DeviceIdentity, DeviceKeyStore } from "../lib/keystore.js";
 import {
@@ -10,7 +25,9 @@ import {
   newTerminalTimeoutMs,
   reduceNewTerminal,
 } from "../lib/new-terminal.js";
+import type { SwipeTarget } from "../lib/swipe-switch.js";
 import { countWaiting } from "../lib/terminals.js";
+import { CloseTerminalSheet } from "./CloseTerminalSheet.js";
 import { NewTerminalSheet } from "./NewTerminalSheet.js";
 import { Toast } from "./Screens.js";
 import { TerminalList } from "./TerminalList.js";
@@ -18,6 +35,23 @@ import { TerminalView } from "./TerminalView.js";
 
 /** How long "your last input was not sent" stays up. */
 const NOTICE_MS = 6000;
+
+/** The workspace last chosen on this device; null when none was, or storage is closed. */
+function readWorkspaceChoice(): WorkspaceSelection | null {
+  try {
+    return parseWorkspaceChoice(window.localStorage.getItem(WORKSPACE_PREFERENCE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function writeWorkspaceChoice(selection: WorkspaceSelection): void {
+  try {
+    window.localStorage.setItem(WORKSPACE_PREFERENCE_KEY, serializeWorkspaceChoice(selection));
+  } catch {
+    /* private mode: the choice lasts for this page only */
+  }
+}
 
 /** Which terminal is open lives in the history entry, so the back gesture closes it. */
 function sessionIdFromHistory(): string | null {
@@ -53,6 +87,11 @@ export function Session(props: SessionProps) {
   const [launchProfiles, setLaunchProfiles] = useState<RemoteLaunchProfile[]>([]);
   const [newTerminal, dispatchNewTerminal] = useReducer(reduceNewTerminal, NEW_TERMINAL_CLOSED);
   const createReqId = useRef(0);
+  const [closing, dispatchClosing] = useReducer(reduceCloseTerminal, CLOSE_TERMINAL_IDLE);
+  /** The workspace the user picked here; what is shown also depends on what the desktop has. */
+  const [workspaceChoice, setWorkspaceChoice] = useState(readWorkspaceChoice);
+  /** The side the open terminal came in from, when a swipe brought it. */
+  const [enterFrom, setEnterFrom] = useState<SwipeTarget | null>(null);
 
   const onStopped = useRef(props.onStopped);
   onStopped.current = props.onStopped;
@@ -70,9 +109,13 @@ export function Session(props: SessionProps) {
         setDeviceName(message.deviceName);
         setTerminals(message.terminals);
         setListKnown(true);
+        dispatchClosing({ type: "terminals", terminals: message.terminals });
       } else if (message.t === "terminals") {
         setTerminals(message.terminals);
         setListKnown(true);
+        dispatchClosing({ type: "terminals", terminals: message.terminals });
+      } else if (message.t === "closed" || message.t === "close_error") {
+        dispatchClosing({ type: "message", message });
       } else if (message.t === "launch") {
         setLaunchProfiles(Array.isArray(message.profiles) ? message.profiles : []);
       } else if (message.t === "created" || message.t === "create_error") {
@@ -82,7 +125,10 @@ export function Session(props: SessionProps) {
     conn.onStatus((next) => {
       setStatus(next);
       // The answer to a request in flight went with the socket.
-      if (next !== "connected") dispatchNewTerminal({ type: "disconnected" });
+      if (next !== "connected") {
+        dispatchNewTerminal({ type: "disconnected" });
+        dispatchClosing({ type: "disconnected" });
+      }
     });
     conn.onNotice(() => setInputNotSent((count) => count + 1));
     setConnection(conn);
@@ -110,8 +156,26 @@ export function Session(props: SessionProps) {
     document.title = waiting > 0 ? `(${waiting}) ${messages.appName}` : messages.appName;
   }, [waiting, messages]);
 
+  const workspaces = useMemo(
+    () => buildWorkspaces(terminals, launchProfiles),
+    [terminals, launchProfiles],
+  );
+  const selection = useMemo(
+    () => resolveWorkspaceSelection(workspaceChoice, workspaces),
+    [workspaceChoice, workspaces],
+  );
+  const selectWorkspace = (next: WorkspaceSelection) => {
+    setWorkspaceChoice(next);
+    writeWorkspaceChoice(next);
+  };
+  const launchHere = useMemo(
+    () => launchProfilesIn(launchProfiles, selection),
+    [launchProfiles, selection],
+  );
+
   const open = (sessionId: string) => {
     history.pushState({ terminal: sessionId }, "");
+    setEnterFrom(null);
     setOpenId(sessionId);
   };
 
@@ -126,11 +190,41 @@ export function Session(props: SessionProps) {
     setOpenId(null);
   };
 
-  // Moving along a shelf replaces the open terminal, so "back" still lands on the wall.
-  const switchTo = (sessionId: string) => {
+  // Moving along the list replaces the open terminal, so "back" still lands on the list.
+  const switchTo = (sessionId: string, from: SwipeTarget) => {
     history.replaceState({ terminal: sessionId }, "");
+    setEnterFrom(from);
     setOpenId(sessionId);
   };
+
+  const closingTimeout = closeTerminalTimeoutMs(closing);
+  useEffect(() => {
+    if (closingTimeout === null) return;
+    const timer = window.setTimeout(() => dispatchClosing({ type: "timeout" }), closingTimeout);
+    return () => window.clearTimeout(timer);
+  }, [closingTimeout, closing.step]);
+
+  const confirmClose = () => {
+    if (closing.step !== "confirm") return;
+    // One session id the desktop listed, and nothing else.
+    const sent = connection?.send({ t: "close", sessionId: closing.sessionId }) ?? false;
+    dispatchClosing({ type: "confirm", sent });
+  };
+
+  // The terminal on screen left the list while this phone was closing it: back to the list.
+  const closingId = closing.step === "idle" ? null : closing.sessionId;
+  const wasClosing = useRef<string | null>(null);
+  useEffect(() => {
+    const before = wasClosing.current;
+    wasClosing.current = closingId;
+    if (before === null || closingId !== null || before !== openId) return;
+    if (terminals.some((terminal) => terminal.sessionId === before)) return;
+    if (sessionIdFromHistory() !== null && history.length > 1) history.back();
+    else {
+      history.replaceState(null, "");
+      setOpenId(null);
+    }
+  }, [closingId, openId, terminals]);
 
   // The terminal this phone just started: open it as soon as the desktop lists it.
   const createdId = createdTerminalToOpen(newTerminal, terminals);
@@ -183,6 +277,17 @@ export function Session(props: SessionProps) {
       />
     ) : null;
 
+  const closeSheet =
+    closing.step !== "idle" ? (
+      <CloseTerminalSheet
+        state={closing}
+        terminal={terminals.find((terminal) => terminal.sessionId === closing.sessionId)}
+        messages={messages}
+        onConfirm={confirmClose}
+        onCancel={() => dispatchClosing({ type: "cancel" })}
+      />
+    ) : null;
+
   if (openId !== null && connection) {
     return (
       <>
@@ -191,12 +296,16 @@ export function Session(props: SessionProps) {
           connection={connection}
           sessionId={openId}
           info={terminals.find((terminal) => terminal.sessionId === openId)}
+          position={listPosition(terminals, selection, openId)}
           terminals={terminals}
+          enterFrom={enterFrom}
           status={status}
           messages={messages}
           onBack={back}
           onSwitch={switchTo}
+          onClose={() => dispatchClosing({ type: "ask", sessionId: openId })}
         />
+        {closeSheet}
         {toast}
       </>
     );
@@ -211,15 +320,19 @@ export function Session(props: SessionProps) {
         deviceName={deviceName}
         insecureContext={props.insecureContext}
         messages={messages}
-        launchProfiles={launchProfiles}
+        launchProfiles={launchHere}
+        workspaces={workspaces}
+        selection={selection}
+        onSelectWorkspace={selectWorkspace}
         onOpen={open}
+        onClose={(sessionId) => dispatchClosing({ type: "ask", sessionId })}
         onNewTerminal={(profileId) => dispatchNewTerminal({ type: "open", profileId })}
         onUnpair={unpair}
       />
       {newTerminal.step !== "closed" && (
         <NewTerminalSheet
           state={newTerminal}
-          profiles={launchProfiles}
+          profiles={launchHere}
           messages={messages}
           onPickProfile={(profileId) => dispatchNewTerminal({ type: "pick_profile", profileId })}
           onPickLauncher={pickLauncher}
@@ -227,6 +340,7 @@ export function Session(props: SessionProps) {
           onClose={() => dispatchNewTerminal({ type: "close" })}
         />
       )}
+      {closeSheet}
       {toast}
     </>
   );

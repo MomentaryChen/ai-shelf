@@ -134,7 +134,7 @@ export const REMOTE_PREVIEW_MAX_COLS = 120;
 /** One run of same-coloured text: the text, then foreground and background as `#rrggbb`, or null for the default. */
 export type RemotePreviewRun = [text: string, fg: string | null, bg: string | null];
 
-/** What a terminal's screen shows right now, bottom rows last. For thumbnails only. */
+/** What a terminal's screen shows right now, bottom rows last. The phone's list shows its last line. */
 export interface RemoteTerminalPreview {
   cols: number;
   lines: RemotePreviewRun[][];
@@ -149,6 +149,12 @@ export interface RemoteTerminalInfo {
   /** `${workspaceId}:${profileId}` */
   profileKey: string;
   profileName: string;
+  /**
+   * The AI Shelf workspace (profile group) the profile sits in: its id and the
+   * name its switcher shows (Revision 5). Empty when the window does not know.
+   */
+  workspaceId: string;
+  workspaceName: string;
   accentColor: string | null;
   agentStatus?: RemoteTerminalAgentStatus;
   preview?: RemoteTerminalPreview;
@@ -186,7 +192,8 @@ export interface RemoteLaunchProfileInfo {
   /** `${workspaceId}:${profileId}` */
   profileKey: string;
   profileName: string;
-  /** Name of the workspace (profile group) the profile belongs to. */
+  /** Id and name of the workspace (profile group) the profile belongs to. */
+  groupId: string;
   groupName: string;
   accentColor: string | null;
   launchers: RemoteLauncherInfo[];
@@ -207,7 +214,9 @@ export interface RemoteLaunchProfile {
   /** Matches `RemoteTerminalInfo.profileKey`, so the choice can sit on that shelf. */
   profileKey: string;
   name: string;
+  /** The workspace's name, and its id as in `RemoteTerminalInfo.workspaceId`. */
   group: string;
+  workspaceId: string;
   accentColor: string | null;
   launchers: RemoteLauncherChoice[];
 }
@@ -253,6 +262,43 @@ export type RemoteCreateTerminalRefusal = "busy" | "full" | "unknown" | "failed"
 export type RemoteCreateTerminalReply =
   | { requestId: number; ok: true; sessionId: string }
   | { requestId: number; ok: false; reason: RemoteCreateTerminalRefusal };
+
+// ── Closing a terminal from the phone (Revision 5) ──────────────────────────
+
+/** Why a `close` did not close the terminal. */
+export type RemoteCloseErrorCode =
+  /** The session is not in the desktop's terminal list (any more). */
+  | "unknown_session"
+  /** The request's `ack` named a frame sent too long ago (R5); nothing was closed. */
+  | "stale"
+  /** This device already has a close in flight. */
+  | "busy"
+  /** Too many close requests from this device in the last minute. */
+  | "rate_limited"
+  /** The window that has the terminal cannot act: open AI Shelf on the computer. */
+  | "desktop_unavailable"
+  /** The window is restoring or switching profile; try again in a moment. */
+  | "desktop_busy"
+  /** The window was asked and did not close it. */
+  | "failed"
+  /** The window did not answer in time. */
+  | "timeout";
+
+export type RemoteCloseResult = { ok: true } | { ok: false; code: RemoteCloseErrorCode };
+
+/** main → the app window that declared the session. */
+export interface RemoteCloseTerminalRequest {
+  requestId: number;
+  sessionId: string;
+}
+
+/** Why a window did not close the terminal it was asked to. */
+export type RemoteCloseTerminalRefusal = "busy" | "unknown" | "failed";
+
+/** The window's answer to `RemoteCloseTerminalRequest`. */
+export type RemoteCloseTerminalReply =
+  | { requestId: number; ok: true }
+  | { requestId: number; ok: false; reason: RemoteCloseTerminalRefusal };
 
 // ── WebSocket messages ──────────────────────────────────────────────────────
 
@@ -309,6 +355,11 @@ export type RemoteClientMessage =
    * `launch` message; `reqId` is echoed in the `created` or `create_error` answer.
    */
   | { t: "create"; reqId: number; profileId: string; launcherId: string; ack: number }
+  /**
+   * Close a terminal the desktop lists (Revision 5), the way its own close
+   * control does. Answered with `closed` or `close_error` for the same session.
+   */
+  | { t: "close"; sessionId: string; ack: number }
   | { t: "ping"; id: number };
 
 /** A client message before the connection layer stamps `ack` on it. */
@@ -368,6 +419,9 @@ export type RemoteServerMessage =
   /** The terminal asked for by `create` exists; it is, or soon will be, in `terminals`. */
   | { t: "created"; reqId: number; sessionId: string }
   | { t: "create_error"; reqId: number; code: RemoteCreateErrorCode }
+  /** The terminal asked for by `close` is closed; it leaves `terminals` by itself. */
+  | { t: "closed"; sessionId: string }
+  | { t: "close_error"; sessionId: string; code: RemoteCloseErrorCode }
   /** Liveness (R5): sent every `E2EE_BEAT_INTERVAL_MS`; answer with the same `n`. */
   | { t: "beat"; n: number }
   | { t: "pong"; id: number };
@@ -449,6 +503,10 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
         launcherId: msg.launcherId,
         ack: msg.ack,
       };
+    case "close":
+      // Two fields and nothing else: which terminal, and how fresh the request is.
+      if (!isSessionId(msg.sessionId) || !isAck(msg.ack)) return null;
+      return { t: "close", sessionId: msg.sessionId, ack: msg.ack };
     case "ping":
       return isIntIn(msg.id, 0, Number.MAX_SAFE_INTEGER) ? { t: "ping", id: msg.id } : null;
     default:
@@ -583,6 +641,15 @@ export interface RemotePtyBridge {
     /** False once the device that asked is gone; checked just before the terminal starts. */
     stillWanted?: () => boolean,
   ): Promise<RemoteCreateResult>;
+  /**
+   * Close a listed terminal the way the desktop's own close control does
+   * (Revision 5). Always settles, with `unknown_session` for one not listed.
+   */
+  closeTerminal?(
+    sessionId: string,
+    /** False once the connection that asked is closed; checked just before the pane closes. */
+    stillWanted?: () => boolean,
+  ): Promise<RemoteCloseResult>;
 }
 
 // ── Desktop IPC (settings window ↔ main) ────────────────────────────────────
@@ -621,6 +688,12 @@ export const REMOTE_IPC = {
   /** renderer → main send (reply: RemoteCreateTerminalReply) */
   createTerminalConfirm: "remote-create-terminal-confirm",
   createTerminalResult: "remote-create-terminal-result",
+  /** main → one app window event (request: RemoteCloseTerminalRequest) */
+  closeTerminal: "remote-close-terminal",
+  /** renderer → main invoke (requestId: number) → boolean: still wanted? */
+  closeTerminalConfirm: "remote-close-terminal-confirm",
+  /** renderer → main send (reply: RemoteCloseTerminalReply) */
+  closeTerminalResult: "remote-close-terminal-result",
 } as const;
 
 export interface RemoteDeviceInfo {

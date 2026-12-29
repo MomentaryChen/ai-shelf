@@ -5,6 +5,7 @@ import type {
 
 /** As much of a profile group (workspace) as the offer needs. */
 export interface RemoteLaunchGroup {
+  id: string;
   name: string;
   profiles: readonly RemoteLaunchSourceProfile[];
 }
@@ -46,6 +47,7 @@ export function buildRemoteLaunchOptions(
       out.push({
         profileKey,
         profileName: profile.name,
+        groupId: group.id,
         groupName: group.name,
         accentColor: profile.accentColor,
         launchers: tools.map((t) => ({
