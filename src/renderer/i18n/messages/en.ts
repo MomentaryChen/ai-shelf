@@ -555,6 +555,7 @@ export const en = {
   "profile.addTerminal": "Add terminal ({tool})",
   "profile.addTerminalPlain": "Add terminal",
   "profile.openFolder": "Open folder",
+  "profile.dragHint": "Drag to reorder",
   "profile.moreActions": "Profile actions",
   "profile.settings": "Profile settings",
   "profile.dragReorder": "Drag above or below target",

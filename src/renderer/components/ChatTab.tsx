@@ -227,7 +227,7 @@ import {
   resolveLaunchTool,
   toolIdsFromInventory,
 } from "../utils/available-tools";
-import { reorderById } from "../utils/reorder-by-id";
+import { moveBesideId } from "../utils/reorder-by-id";
 import { useLocale } from "../i18n/LocaleProvider";
 import { zoomFontSize } from "../terminal/font-zoom";
 import { effectiveMaximizedPaneId, toggleMaximizedPaneId } from "../terminal/split-tree";
@@ -2858,9 +2858,15 @@ function ChatTabInner({
           const profile = currentGroup?.profiles.find((p) => p.id === profileId);
           if (profile) void handleActivateProfile(profile);
         }}
-        onProfileReorder={(dragProfileId, dropProfileId) => {
+        onProfileReorder={(dragProfileId, dropProfileId, zone) => {
           if (!currentGroup) return;
-          const reordered = reorderById(currentGroup.profiles, dragProfileId, dropProfileId, (p) => p.id);
+          const reordered = moveBesideId(
+            currentGroup.profiles,
+            dragProfileId,
+            dropProfileId,
+            zone,
+            (p) => p.id,
+          );
           if (!reordered) return;
           const orderedIds = reordered.map((p) => p.id);
           const prevForest = sidebarForest;
