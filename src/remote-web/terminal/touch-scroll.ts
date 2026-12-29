@@ -13,6 +13,18 @@ export interface TouchScrollHandlers {
   scrollBy(dx: number, dy: number): void;
   /** The drag and any glide after it are over. */
   settle?(): void;
+  /**
+   * A drag locked to the horizontal axis. `begin` comes before its first
+   * `scrollBy`; `move` after each one, with the finger's travel since the drag
+   * began (negative: to the left); `end` once, with the finger's speed in px
+   * per ms (0 when it rested first). `end` returning true means the drag was
+   * used for something else and no glide follows. A vertical drag calls none.
+   */
+  side?: {
+    begin(): void;
+    move(dx: number): void;
+    end(dx: number, velocity: number, cancelled: boolean): boolean;
+  };
 }
 
 export interface TouchScroll {
@@ -37,6 +49,7 @@ export function installTouchScroll(
   let lastX = 0;
   let lastY = 0;
   let lastTime = 0;
+  let startX = 0;
   let dragging = false;
   let axis: "x" | "y" = "y";
   let velocityX = 0;
@@ -54,6 +67,7 @@ export function installTouchScroll(
     lastX = event.clientX;
     lastY = event.clientY;
     lastTime = event.timeStamp;
+    startX = event.clientX;
     dragging = false;
     velocityX = 0;
     velocityY = 0;
@@ -73,6 +87,7 @@ export function installTouchScroll(
       } catch {
         // The pointer is already gone; the drag ends with the next event.
       }
+      if (axis === "x") handlers.side?.begin();
     }
     if (axis === "x") dy = 0;
     else dx = 0;
@@ -86,6 +101,7 @@ export function installTouchScroll(
     // Applied at once, not in a later frame: the terminal draws a row change in
     // the next frame, and the caller lines its own offset up with that draw.
     handlers.scrollBy(-dx, -dy);
+    if (axis === "x") handlers.side?.move(event.clientX - startX);
   };
 
   const fling = () => {
@@ -113,12 +129,19 @@ export function installTouchScroll(
     const wasDragging = dragging;
     dragging = false;
     if (!wasDragging) return;
+    const cancelled = event.type === "pointercancel";
     // A finger that rested before lifting means "stop here". The window is wide
     // enough that one slow frame does not cancel a real flick.
-    const flick =
-      event.type !== "pointercancel" &&
-      event.timeStamp - lastTime <= FLICK_REST_MS &&
-      Math.hypot(velocityX, velocityY) >= FLING_START_SPEED;
+    const moving = !cancelled && event.timeStamp - lastTime <= FLICK_REST_MS;
+    if (axis === "x" && handlers.side) {
+      // `velocityX` is the content's; the finger went the other way.
+      const used = handlers.side.end(lastX - startX, moving ? -velocityX : 0, cancelled);
+      if (used) {
+        handlers.settle?.();
+        return;
+      }
+    }
+    const flick = moving && Math.hypot(velocityX, velocityY) >= FLING_START_SPEED;
     if (flick) fling();
     else handlers.settle?.();
   };

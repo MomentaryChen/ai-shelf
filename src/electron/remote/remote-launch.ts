@@ -63,6 +63,7 @@ export function sanitizeRemoteLaunchOptions(input: unknown): RemoteLaunchProfile
     out.push({
       profileKey,
       profileName: text(row.profileName, MAX_TEXT),
+      groupId: text(row.groupId, MAX_KEY),
       groupName: text(row.groupName, MAX_TEXT),
       accentColor: typeof row.accentColor === "string" ? row.accentColor.slice(0, 40) : null,
       launchers,
@@ -118,6 +119,7 @@ export class RemoteLaunchCatalog {
       profileKey: profile.profileKey,
       name: profile.profileName,
       group: profile.groupName,
+      workspaceId: profile.groupId,
       accentColor: profile.accentColor,
       launchers: profile.launchers.map((launcher) => ({
         id: this.idIn(this.toolIds, launcher.tool),

@@ -11,6 +11,9 @@ export interface RemoteTerminalProfile {
   /** `${workspaceId}:${profileId}` */
   profileKey: string;
   profileName: string;
+  /** The workspace (profile group) the profile sits in; see `remoteWorkspaceOf`. */
+  workspaceId: string;
+  workspaceName: string;
   accentColor: string | null;
   panes: readonly RemotePane[];
   /** Pane id → header label; panes without one fall back to `labelsFor`. */
@@ -42,6 +45,8 @@ export function buildRemoteTerminals(
         cwd: pane.cwd,
         profileKey: profile.profileKey,
         profileName: profile.profileName,
+        workspaceId: profile.workspaceId,
+        workspaceName: profile.workspaceName,
         accentColor: profile.accentColor,
       };
       const status = profile.agentStates?.[pane.id];
@@ -61,4 +66,55 @@ export function withRemotePreviews(
     const preview = previewFor(terminal.sessionId);
     return preview ? { ...terminal, preview } : terminal;
   });
+}
+
+/** As much of a workspace (profile group) as naming a profile's workspace needs. */
+export interface RemoteWorkspaceSource {
+  id: string;
+  name: string;
+  profiles: readonly { id: string; workspaceId: string }[];
+}
+
+/**
+ * The workspace a profile key belongs to, for the phone's workspace switcher.
+ * Empty id and name when no workspace lists the profile (the sidebar has not
+ * loaded yet): the phone then files the terminal under "no workspace".
+ */
+export function remoteWorkspaceOf(
+  groups: readonly RemoteWorkspaceSource[],
+  profileKey: string,
+): { workspaceId: string; workspaceName: string } {
+  for (const group of groups) {
+    if (group.profiles.some((p) => `${p.workspaceId}:${p.id}` === profileKey)) {
+      return { workspaceId: group.id, workspaceName: group.name };
+    }
+  }
+  return { workspaceId: "", workspaceName: "" };
+}
+
+/** Where a session this window declared lives: the profile on screen, or a stashed one. */
+export type RemoteTerminalLocation<P> =
+  | { where: "active"; pane: P }
+  | { where: "stashed"; profileKey: string; pane: P };
+
+/**
+ * The pane a forwarded `close` names, looked up again in what this window has
+ * open now. Null when the session is not one of its panes: the request is then
+ * refused, never applied to anything else.
+ */
+export function locateRemoteTerminal<P extends { sessionId: string }>(
+  sessionId: string,
+  activePanes: readonly P[],
+  background: readonly { workspaceId: string; profileId: string; pane: P }[],
+): RemoteTerminalLocation<P> | null {
+  if (!sessionId) return null;
+  const active = activePanes.find((p) => p.sessionId === sessionId);
+  if (active) return { where: "active", pane: active };
+  const stashed = background.find((b) => b.pane.sessionId === sessionId);
+  if (!stashed) return null;
+  return {
+    where: "stashed",
+    profileKey: `${stashed.workspaceId}:${stashed.profileId}`,
+    pane: stashed.pane,
+  };
 }

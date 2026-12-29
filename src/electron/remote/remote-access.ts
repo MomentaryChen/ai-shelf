@@ -43,6 +43,7 @@ import {
 } from "./remote-launch.js";
 import { RemoteAuth } from "./remote-pairing.js";
 import { createRemoteServer, type RemoteServer } from "./remote-server.js";
+import { RemoteCloseDispatcher, remoteCloseTargets } from "./remote-close.js";
 import { RemoteTerminalRegistry, sanitizeRemoteTerminals } from "./remote-terminal-registry.js";
 import { detectTailscaleBaseUrl } from "./tailscale-detect.js";
 
@@ -137,6 +138,10 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     // to the tray) still counts, a sign-in popup never does.
     targets: () =>
       remoteLaunchTargets(BrowserWindow.getAllWindows(), deps.isAppPage, REMOTE_IPC.createTerminal),
+  });
+  const closeDispatcher = new RemoteCloseDispatcher({
+    targets: () =>
+      remoteCloseTargets(BrowserWindow.getAllWindows(), deps.isAppPage, REMOTE_IPC.closeTerminal),
   });
   const listeners = new Set<(event: RemotePtyEvent) => void>();
   const watchedOrigins = new Set<number>();
@@ -262,6 +267,10 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       const choice = launchCatalog.resolve(profileId, launcherId, (id) => targets.has(id)) ?? known;
       return launchDispatcher.request(choice, stillWanted);
     },
+    closeTerminal(sessionId, stillWanted) {
+      // Only what a desktop window has open, and only that window is asked.
+      return closeDispatcher.request(sessionId, registry.originOf(sessionId), stillWanted);
+    },
   };
 
   /** Forget a window's terminals and launch choices once it is destroyed. */
@@ -274,6 +283,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
         if (registry.dropOrigin(originId)) emit({ kind: "terminals" });
         if (launchCatalog.dropOrigin(originId)) emit({ kind: "launch" });
         launchDispatcher.dropOrigin(originId);
+        closeDispatcher.dropOrigin(originId);
       });
     }
     return originId;
@@ -562,6 +572,16 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
   ipcMain.on(REMOTE_IPC.createTerminalResult, (event, payload: unknown) => {
     if (!fromApp(event)) return;
     launchDispatcher.settle(event.sender.id, payload);
+  });
+
+  ipcMain.handle(REMOTE_IPC.closeTerminalConfirm, (event, requestId: unknown) => {
+    if (!fromApp(event)) return false;
+    return closeDispatcher.confirm(event.sender.id, requestId);
+  });
+
+  ipcMain.on(REMOTE_IPC.closeTerminalResult, (event, payload: unknown) => {
+    if (!fromApp(event)) return;
+    closeDispatcher.settle(event.sender.id, payload);
   });
 
   if (prefs.enabled) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { RemoteTerminalState } from "../../shared/remote-protocol.js";
-import { countWaiting, groupTerminals, shortenCwd, terminalStatusKind } from "./terminals.js";
+import { countWaiting, shortenCwd, terminalStatusKind } from "./terminals.js";
 
 function terminal(overrides: Partial<RemoteTerminalState> = {}): RemoteTerminalState {
   return {
@@ -11,6 +11,8 @@ function terminal(overrides: Partial<RemoteTerminalState> = {}): RemoteTerminalS
     cwd: "/home/me/app",
     profileKey: "w1:p1",
     profileName: "Work",
+    workspaceId: "g1",
+    workspaceName: "Main",
     accentColor: null,
     alive: true,
     cols: 80,
@@ -20,36 +22,6 @@ function terminal(overrides: Partial<RemoteTerminalState> = {}): RemoteTerminalS
     ...overrides,
   };
 }
-
-describe("groupTerminals", () => {
-  it("groups by profile in first-seen order", () => {
-    const groups = groupTerminals([
-      terminal({ sessionId: "a", profileKey: "w:1", profileName: "Work" }),
-      terminal({ sessionId: "b", profileKey: "w:2", profileName: "Play", accentColor: "#f00" }),
-      terminal({ sessionId: "c", profileKey: "w:1", profileName: "Work" }),
-    ]);
-    assert.deepEqual(
-      groups.map((g) => [g.profileName, g.terminals.map((t) => t.sessionId)]),
-      [
-        ["Work", ["a", "c"]],
-        ["Play", ["b"]],
-      ],
-    );
-    assert.equal(groups[1]?.accentColor, "#f00");
-  });
-
-  it("keeps same-named profiles from different workspaces apart", () => {
-    const groups = groupTerminals([
-      terminal({ sessionId: "a", profileKey: "w1:p", profileName: "Default" }),
-      terminal({ sessionId: "b", profileKey: "w2:p", profileName: "Default" }),
-    ]);
-    assert.equal(groups.length, 2);
-  });
-
-  it("returns nothing for an empty list", () => {
-    assert.deepEqual(groupTerminals([]), []);
-  });
-});
 
 describe("terminalStatusKind", () => {
   it("reports exited over any agent status", () => {

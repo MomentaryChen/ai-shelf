@@ -419,3 +419,62 @@ connection that asked is closed (revoked, held, or dropped), so a terminal never
 starts after the phone was told it failed, and never for a device that is no
 longer allowed. When more than one window offers the profile, the request goes
 to one that is showing an app page now.
+
+## Revision 5 (normative; adds to Revision 4)
+
+A paired phone can close a terminal, and is told which workspace each terminal belongs
+to. Closing ends whatever runs in the pane, so it is held to the same rules as `create`.
+
+### R23. The workspace is part of what the desktop declares
+
+Each terminal a window declares carries `workspaceId` and `workspaceName`: the AI Shelf
+workspace (profile group) its profile sits in. Each launch profile carries `workspaceId`
+next to `group` (the name). The main process keeps them as text only, capped at 300 and
+120 characters; anything else becomes an empty string. They reach the phone inside the
+encrypted `terminals` and `launch` messages.
+
+The phone uses them to show one workspace at a time. That is a view filter on the phone:
+nothing is sent to the desktop when the user switches, and the choice is kept in the
+phone's `localStorage`. They are never an input to `create` or `close`.
+
+### R24. `close`
+
+`{ t: "close", sessionId, ack }`
+
+- An ordinary v2 frame: encrypted, `ack`-carrying and freshness-checked (R5, R14). A
+  `close` without `ack` is an invalid frame. A stale one closes nothing and is answered
+  `close_error` with code `stale` for its session.
+- The parser keeps only those three fields. `sessionId` is 1 to 200 characters. There is
+  no field for a signal, a force flag or a group of terminals, and none is read.
+- The session must be in the desktop's **current** terminal list (the list a phone is
+  shown); otherwise `unknown_session`, and no window is asked.
+- The answer is `{ t: "closed", sessionId }` or `{ t: "close_error", sessionId, code }`.
+  The terminal leaves the phone's list through the ordinary `terminals` message;
+  `closed` may arrive before that list.
+
+### R25. Limits, per device
+
+Counted per paired device, across all its sockets (as in R20):
+
+- one `close` in flight (`busy`);
+- 10 requests per 60 s on the monotonic clock, whatever their outcome, an unknown
+  session included (`rate_limited`). A stale request is refused before it is counted.
+
+### R26. Only the declaring app window acts, after a last confirmation
+
+The main process forwards the request only to the window that declared the session, and
+only if that window passes the "is one of the app's own pages" check of R13 at that
+moment; otherwise `desktop_unavailable`. No other window is tried. The window's answer
+counts only from the window that was asked.
+
+The window looks the session up again among its own panes, then asks the main process
+"is request N still wanted?" immediately before it closes the pane (R22's rule). The
+answer is no once the request has timed out (15 s) or the connection that asked is
+closed, so a pane is never closed after the phone was told it was not, and never for a
+device that is no longer allowed.
+
+The window closes the pane the way its own close control does once the "still busy?"
+question has been answered: the pane is recorded for "Reopen closed pane", its PTY is
+killed and it leaves the layout. The phone asks that question itself, from the state it
+already shows, before it sends `close`. A window that is restoring or switching profile
+answers `desktop_busy`.

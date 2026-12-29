@@ -92,6 +92,8 @@ class FakeBridge implements RemotePtyBridge {
       cwd: "/tmp",
       profileKey: "w:p",
       profileName: "P",
+      workspaceId: "g1",
+      workspaceName: "Main",
       accentColor: null,
       alive: true,
       cols: 80,

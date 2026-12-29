@@ -73,9 +73,16 @@ export interface Messages {
   listEmptyBody: string;
   listWaiting: (count: number) => string;
   listNoneWaiting: string;
-  shelfCount: (count: number) => string;
   shelfEmpty: string;
-  previewNone: string;
+  workspaceSwitcher: string;
+  workspaceAll: string;
+  /** Terminals whose window named no workspace. */
+  workspaceUnnamed: string;
+  /** For screen readers, on a switcher entry with terminals waiting. */
+  workspaceWaiting: (count: number) => string;
+  workspaceEmptyTitle: (name: string) => string;
+  workspaceEmptyBody: string;
+  waitingElsewhere: (count: number) => string;
   exitCodeShort: (code: number) => string;
   pairedAs: (name: string) => string;
 
@@ -86,9 +93,7 @@ export interface Messages {
   stateExited: string;
 
   back: string;
-  prevTerminal: string;
-  nextTerminal: string;
-  shelfPosition: (index: number, count: number) => string;
+  terminalPosition: (index: number, count: number) => string;
   fitToPhone: string;
   restoreSize: string;
   loadingTerminal: string;
@@ -124,6 +129,27 @@ export interface Messages {
   newTerminalErrFailed: string;
   newTerminalErrTimeout: string;
   newTerminalErrOffline: string;
+
+  cancel: string;
+  closeTerminal: string;
+  closeTerminalNamed: (name: string) => string;
+  closeTitle: (name: string) => string;
+  closeFailedTitle: (name: string) => string;
+  closeWarnRunning: string;
+  closeWarnWaiting: string;
+  closeWarnQuiet: string;
+  closeWarnExited: string;
+  closeReopenHint: string;
+  closeSending: string;
+  closeErrUnknown: string;
+  closeErrStale: string;
+  closeErrInFlight: string;
+  closeErrRateLimited: string;
+  closeErrUnavailable: string;
+  closeErrDesktopBusy: string;
+  closeErrFailed: string;
+  closeErrTimeout: string;
+  closeErrOffline: string;
 }
 
 const en: Messages = {
@@ -212,9 +238,18 @@ const en: Messages = {
   listWaiting: (count) =>
     count === 1 ? "1 terminal needs your input" : `${count} terminals need your input`,
   listNoneWaiting: "No terminal is waiting for you",
-  shelfCount: (count) => (count === 1 ? "1 terminal" : `${count} terminals`),
   shelfEmpty: "Nothing on this shelf yet",
-  previewNone: "No preview yet",
+  workspaceSwitcher: "Workspace",
+  workspaceAll: "All",
+  workspaceUnnamed: "No workspace",
+  workspaceWaiting: (count) =>
+    count === 1 ? "1 terminal needs your input" : `${count} terminals need your input`,
+  workspaceEmptyTitle: (name) => `No open terminals in ${name}`,
+  workspaceEmptyBody: "Start one here, or pick another workspace above.",
+  waitingElsewhere: (count) =>
+    count === 1
+      ? "1 terminal in another workspace needs your input"
+      : `${count} terminals in other workspaces need your input`,
   exitCodeShort: (code) => `code ${code}`,
   pairedAs: (name) => `Paired as ${name}`,
 
@@ -225,9 +260,7 @@ const en: Messages = {
   stateExited: "Exited",
 
   back: "Back to terminals",
-  prevTerminal: "Previous terminal on this shelf",
-  nextTerminal: "Next terminal on this shelf",
-  shelfPosition: (index, count) => `Terminal ${index} of ${count} on this shelf`,
+  terminalPosition: (index, count) => `Terminal ${index} of ${count}`,
   fitToPhone: "Fit to phone",
   restoreSize: "Desktop size",
   loadingTerminal: "Loading terminal…",
@@ -270,6 +303,33 @@ const en: Messages = {
   newTerminalErrTimeout:
     "The computer did not answer in time. Check whether the terminal appeared before trying again.",
   newTerminalErrOffline: "Not connected to the computer, so nothing was started.",
+
+  cancel: "Cancel",
+  closeTerminal: "Close terminal",
+  closeTerminalNamed: (name) => `Close ${name}`,
+  closeTitle: (name) => `Close ${name}?`,
+  closeFailedTitle: (name) => `${name} was not closed`,
+  closeWarnRunning: "A program is still running in it. Closing the terminal stops it.",
+  closeWarnWaiting:
+    "It is waiting for your input. Closing the terminal stops it without an answer.",
+  closeWarnQuiet:
+    "Nothing is reported as running in it. Anything that was started there stops when it closes.",
+  closeWarnExited: "Its program has already exited. Closing only removes it from the list.",
+  closeReopenHint: "It can be brought back on the computer with “Reopen closed pane”.",
+  closeSending: "Closing…",
+  closeErrUnknown: "That terminal is no longer open on the computer.",
+  closeErrStale: "The connection lagged, so nothing was closed. Try again.",
+  closeErrInFlight:
+    "Another terminal is still being closed from this phone. Try again in a moment.",
+  closeErrRateLimited: "Too many terminals closed in a short time. Wait a minute, then try again.",
+  closeErrUnavailable:
+    "Open AI Shelf on the computer, then try again. The window with that terminal cannot act right now.",
+  closeErrDesktopBusy:
+    "AI Shelf on the computer is busy switching or restoring terminals. Try again in a moment.",
+  closeErrFailed: "The computer did not close that terminal.",
+  closeErrTimeout:
+    "The computer did not answer in time. Check whether the terminal is still listed before trying again.",
+  closeErrOffline: "Not connected to the computer, so nothing was closed.",
 };
 
 const zh: Messages = {
@@ -351,9 +411,14 @@ const zh: Messages = {
   listEmptyBody: "在電腦的 AI Shelf 開啟終端機後，就會顯示在這裡。",
   listWaiting: (count) => `${count} 個終端機正在等你輸入`,
   listNoneWaiting: "現在沒有終端機在等你",
-  shelfCount: (count) => `${count} 個`,
   shelfEmpty: "這一層還是空的",
-  previewNone: "還沒有預覽畫面",
+  workspaceSwitcher: "工作區",
+  workspaceAll: "全部",
+  workspaceUnnamed: "未分工作區",
+  workspaceWaiting: (count) => `${count} 個終端機正在等你輸入`,
+  workspaceEmptyTitle: (name) => `「${name}」沒有開啟的終端機`,
+  workspaceEmptyBody: "可以在這裡新增一個，或從上方切換到其他工作區。",
+  waitingElsewhere: (count) => `其他工作區有 ${count} 個終端機正在等你輸入`,
   exitCodeShort: (code) => `代碼 ${code}`,
   pairedAs: (name) => `已配對：${name}`,
 
@@ -364,9 +429,7 @@ const zh: Messages = {
   stateExited: "已結束",
 
   back: "返回終端機列表",
-  prevTerminal: "同一層的上一個終端機",
-  nextTerminal: "同一層的下一個終端機",
-  shelfPosition: (index, count) => `這一層第 ${index} 個，共 ${count} 個`,
+  terminalPosition: (index, count) => `第 ${index} 個終端機，共 ${count} 個`,
   fitToPhone: "符合手機",
   restoreSize: "桌面尺寸",
   loadingTerminal: "正在載入終端機…",
@@ -403,6 +466,27 @@ const zh: Messages = {
   newTerminalErrFailed: "電腦無法啟動這個終端機。",
   newTerminalErrTimeout: "電腦沒有及時回應。再試之前，請先確認終端機是否已經出現。",
   newTerminalErrOffline: "尚未連上電腦，因此沒有啟動任何東西。",
+
+  cancel: "取消",
+  closeTerminal: "關閉終端機",
+  closeTerminalNamed: (name) => `關閉「${name}」`,
+  closeTitle: (name) => `要關閉「${name}」嗎？`,
+  closeFailedTitle: (name) => `「${name}」沒有關閉`,
+  closeWarnRunning: "裡面還有程式正在執行。關閉終端機會把它停掉。",
+  closeWarnWaiting: "它正在等你輸入。關閉終端機會讓它在沒有得到回覆的情況下停止。",
+  closeWarnQuiet: "目前沒有偵測到執行中的程式。如果裡面有啟動過的東西，關閉時會一併停止。",
+  closeWarnExited: "裡面的程式已經結束。關閉只會把它從列表移除。",
+  closeReopenHint: "之後可以在電腦上用「重新開啟已關閉的窗格」把它找回來。",
+  closeSending: "正在關閉…",
+  closeErrUnknown: "這個終端機已經不在電腦上了。",
+  closeErrStale: "連線延遲，因此沒有關閉任何東西。請再試一次。",
+  closeErrInFlight: "這支手機的上一個關閉要求還在處理中。請稍後再試。",
+  closeErrRateLimited: "短時間內關閉了太多終端機。請等一分鐘後再試。",
+  closeErrUnavailable: "請先在電腦上開啟 AI Shelf，再試一次。擁有這個終端機的視窗目前無法處理。",
+  closeErrDesktopBusy: "電腦上的 AI Shelf 正在切換或還原終端機。請稍後再試。",
+  closeErrFailed: "電腦沒有關閉這個終端機。",
+  closeErrTimeout: "電腦沒有及時回應。再試之前，請先確認終端機是否還在列表中。",
+  closeErrOffline: "尚未連上電腦，因此沒有關閉任何東西。",
 };
 
 const MESSAGES: Record<Locale, Messages> = { en, zh };

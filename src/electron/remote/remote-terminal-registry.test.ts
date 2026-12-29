@@ -15,6 +15,8 @@ function term(sessionId: string, label = sessionId) {
     cwd: "C:/work",
     profileKey: "w:p",
     profileName: "Demo",
+    workspaceId: "g1",
+    workspaceName: "Main",
     accentColor: null,
   };
 }
@@ -205,5 +207,36 @@ describe("RemoteTerminalRegistry", () => {
     reg.set(1, [term("a")]);
     assert.equal(reg.set(1, []), true);
     assert.deepEqual(reg.list(), []);
+  });
+
+  it("names the window whose declaration is listed for a session", () => {
+    const reg = new RemoteTerminalRegistry();
+    reg.set(4, [term("a")]);
+    reg.set(7, [term("a"), term("b")]);
+    assert.equal(reg.originOf("a"), 4, "the first window to declare it, as in list()");
+    assert.equal(reg.originOf("b"), 7);
+    assert.equal(reg.originOf("nope"), null);
+    reg.dropOrigin(4);
+    assert.equal(reg.originOf("a"), 7);
+  });
+});
+
+describe("workspace of a declared terminal (Revision 5)", () => {
+  it("keeps the workspace id and name a window declared", () => {
+    const out = sanitizeRemoteTerminals([term("a")]);
+    assert.equal(out[0]?.workspaceId, "g1");
+    assert.equal(out[0]?.workspaceName, "Main");
+  });
+
+  it("caps both and turns anything that is not text into an empty string", () => {
+    const out = sanitizeRemoteTerminals([
+      { ...term("a"), workspaceId: "i".repeat(999), workspaceName: "n".repeat(999) },
+      { ...term("b"), workspaceId: 7, workspaceName: { name: "x" } },
+      { sessionId: "c" },
+    ]);
+    assert.equal(out[0]?.workspaceId.length, 300);
+    assert.equal(out[0]?.workspaceName.length, 120);
+    assert.deepEqual([out[1]?.workspaceId, out[1]?.workspaceName], ["", ""]);
+    assert.deepEqual([out[2]?.workspaceId, out[2]?.workspaceName], ["", ""]);
   });
 });

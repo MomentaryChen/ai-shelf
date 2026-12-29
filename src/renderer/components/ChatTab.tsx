@@ -83,6 +83,8 @@ import {
 } from "../hooks/usePaneAgentAwareness";
 import {
   buildRemoteTerminals,
+  locateRemoteTerminal,
+  remoteWorkspaceOf,
   withRemotePreviews,
   type RemoteTerminalProfile,
 } from "../terminal/remote-terminals";
@@ -119,6 +121,9 @@ import { WeekSheetDialog } from "./WeekSheetDialog";
 import type { ConversationSummary } from "../../shared/conversation-history.js";
 import type {
   RemoteAccessState,
+  RemoteCloseTerminalReply,
+  RemoteCloseTerminalRefusal,
+  RemoteCloseTerminalRequest,
   RemoteCreateTerminalReply,
   RemoteCreateTerminalRefusal,
   RemoteCreateTerminalRequest,
@@ -2239,10 +2244,14 @@ function ChatTabInner({
     // tell an attached phone its terminal had closed.
     if (restoring || profileBusy) return;
     const profiles: RemoteTerminalProfile[] = [];
+    // The workspace (profile group) each profile sits in, for the phone's switcher.
+    const workspaces = sidebarForest?.groups ?? [];
     if (layout) {
+      const activeKey = activeProfile ? profileKeyOf(activeProfile) : "";
       profiles.push({
-        profileKey: activeProfile ? profileKeyOf(activeProfile) : "",
+        profileKey: activeKey,
         profileName: activeProfile?.name ?? "",
+        ...remoteWorkspaceOf(workspaces, activeKey),
         accentColor: activeProfile?.accentColor ?? null,
         panes: collectPanes(layout),
         labels: paneLabels,
@@ -2258,6 +2267,7 @@ function ChatTabInner({
         group = {
           profileKey: key,
           profileName: profile?.name ?? "",
+          ...remoteWorkspaceOf(workspaces, key),
           accentColor: profile?.accentColor ?? null,
           panes: [],
         };
@@ -2281,11 +2291,12 @@ function ChatTabInner({
     paneAgentStates,
     backgroundProfilePanes,
     profileByKey,
+    sidebarForest,
     restoring,
     profileBusy,
   ]);
 
-  // Thumbnails for the phone's terminal list: read from the xterms mounted here,
+  // Screen text for the phone's terminal list (it shows the last line of each): read from the xterms mounted here,
   // only while a paired device is connected, and sent outside React so typing in
   // a terminal never re-runs the effect above.
   useEffect(() => {
@@ -2393,6 +2404,63 @@ function ChatTabInner({
         void remoteCreateTerminalRef
           .current(request)
           .then((reply) => window.api.remoteCreateTerminalResult(reply));
+      }),
+    [],
+  );
+
+  /**
+   * A paired phone asked to close one of the terminals declared above. Same
+   * path as the pane's own close control once its "still busy?" question has
+   * been answered (the phone asks that itself): the pane is remembered for
+   * "reopen closed pane", then closed. Works for the profile on screen and for
+   * stashed ones, without switching profile.
+   */
+  const backgroundProfilePanesRef = useRef(backgroundProfilePanes);
+  backgroundProfilePanesRef.current = backgroundProfilePanes;
+  async function remoteCloseTerminal(
+    request: RemoteCloseTerminalRequest,
+  ): Promise<RemoteCloseTerminalReply> {
+    const { requestId } = request;
+    const refuse = (reason: RemoteCloseTerminalRefusal): RemoteCloseTerminalReply => ({
+      requestId,
+      ok: false,
+      reason,
+    });
+    if (profileBusy || isRestoring()) return refuse("busy");
+    const locate = () =>
+      locateRemoteTerminal(
+        typeof request.sessionId === "string" ? request.sessionId : "",
+        layoutRef.current ? collectPanes(layoutRef.current) : [],
+        backgroundProfilePanesRef.current,
+      );
+    if (!locate()) return refuse("unknown");
+    try {
+      // Not after the phone was told it failed, and not for a connection that is gone.
+      if (!(await window.api.remoteCloseTerminalConfirm(requestId))) return refuse("failed");
+      // Looked up again: the await let the layout move on.
+      const hit = locate();
+      if (!hit) return refuse("unknown");
+      if (isRestoring()) return refuse("busy");
+      if (hit.where === "active") {
+        closePaneAndRemember(hit.pane.id);
+      } else {
+        const entry = closedPaneEntry(hit.pane, getProfileLayoutByKey(hit.profileKey), null);
+        setClosedPanes((prev) => pushClosedPane(prev, hit.profileKey, entry));
+        closeProfilePane(hit.profileKey, hit.pane.id);
+      }
+      return { requestId, ok: true };
+    } catch {
+      return refuse("failed");
+    }
+  }
+  const remoteCloseTerminalRef = useRef(remoteCloseTerminal);
+  remoteCloseTerminalRef.current = remoteCloseTerminal;
+  useEffect(
+    () =>
+      window.api.onRemoteCloseTerminal((request) => {
+        void remoteCloseTerminalRef
+          .current(request)
+          .then((reply) => window.api.remoteCloseTerminalResult(reply));
       }),
     [],
   );

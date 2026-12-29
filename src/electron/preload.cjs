@@ -448,4 +448,12 @@ contextBridge.exposeInMainWorld("api", {
   remoteCreateTerminalConfirm: (requestId) =>
     ipcRenderer.invoke("remote-create-terminal-confirm", requestId),
   remoteCreateTerminalResult: (reply) => ipcRenderer.send("remote-create-terminal-result", reply),
+  onRemoteCloseTerminal: (cb) => {
+    const handler = (_event, request) => cb(request);
+    ipcRenderer.on("remote-close-terminal", handler);
+    return () => ipcRenderer.off("remote-close-terminal", handler);
+  },
+  remoteCloseTerminalConfirm: (requestId) =>
+    ipcRenderer.invoke("remote-close-terminal-confirm", requestId),
+  remoteCloseTerminalResult: (reply) => ipcRenderer.send("remote-close-terminal-result", reply),
 });

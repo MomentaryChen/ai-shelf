@@ -5,9 +5,8 @@ export const TERMINAL_FONT_FAMILY =
   'ui-monospace, "Cascadia Mono", "Roboto Mono", "Noto Sans Mono", "Droid Sans Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace';
 
 /**
- * Warm near-black, to sit inside the shelf look. The page has one theme: the
- * thumbnails are drawn with the desktop's own colours, which are picked for a
- * dark screen, so a light page around them would not read.
+ * Warm near-black, to sit inside the shelf look. The page has one theme,
+ * dark, like the terminal it shows.
  */
 const SHELF: ITheme = {
   background: "#0d0a08",

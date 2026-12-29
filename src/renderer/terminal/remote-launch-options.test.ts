@@ -18,7 +18,7 @@ function profile(id: string, over: Partial<RemoteLaunchSourceProfile> = {}) {
 describe("buildRemoteLaunchOptions", () => {
   it("offers every profile with the shell and the installed tools", () => {
     const out = buildRemoteLaunchOptions(
-      [{ name: "Work", profiles: [profile("api", { accentColor: "#f00" })] }],
+      [{ id: "g1", name: "Work", profiles: [profile("api", { accentColor: "#f00" })] }],
       TOOLS,
       (p) => p.defaultTool,
     );
@@ -26,6 +26,7 @@ describe("buildRemoteLaunchOptions", () => {
       {
         profileKey: "w1:api",
         profileName: "api",
+        groupId: "g1",
         groupName: "Work",
         accentColor: "#f00",
         launchers: [
@@ -38,7 +39,7 @@ describe("buildRemoteLaunchOptions", () => {
 
   it("marks the first tool when the profile's default is not on offer", () => {
     const out = buildRemoteLaunchOptions(
-      [{ name: "Work", profiles: [profile("api", { defaultTool: "codex" })] }],
+      [{ id: "g1", name: "Work", profiles: [profile("api", { defaultTool: "codex" })] }],
       TOOLS,
       (p) => p.defaultTool,
     );
@@ -50,15 +51,15 @@ describe("buildRemoteLaunchOptions", () => {
 
   it("lists a profile once and nothing without tools", () => {
     const groups = [
-      { name: "A", profiles: [profile("x")] },
-      { name: "B", profiles: [profile("x"), profile("y")] },
+      { id: "ga", name: "A", profiles: [profile("x")] },
+      { id: "gb", name: "B", profiles: [profile("x"), profile("y")] },
     ];
     const out = buildRemoteLaunchOptions(groups, TOOLS, (p) => p.defaultTool);
     assert.deepEqual(
-      out.map((p) => [p.profileKey, p.groupName]),
+      out.map((p) => [p.profileKey, p.groupId, p.groupName]),
       [
-        ["w1:x", "A"],
-        ["w1:y", "B"],
+        ["w1:x", "ga", "A"],
+        ["w1:y", "gb", "B"],
       ],
     );
     assert.deepEqual(
