@@ -101,6 +101,29 @@ export interface Messages {
   keyBar: string;
   keysExpand: string;
   keysCollapse: string;
+
+  newTerminal: string;
+  newTerminalIn: (profile: string) => string;
+  newTerminalPickProfile: string;
+  newTerminalPickLauncher: string;
+  newTerminalDefault: string;
+  newTerminalNoChoices: string;
+  newTerminalStarting: (launcher: string, profile: string) => string;
+  newTerminalOpening: string;
+  newTerminalOtherProfile: string;
+  newTerminalPickAgain: string;
+  close: string;
+  newTerminalErrUnavailable: string;
+  newTerminalErrDesktopBusy: string;
+  newTerminalErrInFlight: string;
+  newTerminalErrRateLimited: string;
+  newTerminalErrTooMany: string;
+  newTerminalErrProfileFull: string;
+  newTerminalErrUnknown: string;
+  newTerminalErrStale: string;
+  newTerminalErrFailed: string;
+  newTerminalErrTimeout: string;
+  newTerminalErrOffline: string;
 }
 
 const en: Messages = {
@@ -217,6 +240,36 @@ const en: Messages = {
   keyBar: "Terminal keys",
   keysExpand: "Show keys in two rows",
   keysCollapse: "Show keys in one row",
+
+  newTerminal: "New terminal",
+  newTerminalIn: (profile) => `New terminal in ${profile}`,
+  newTerminalPickProfile: "Where should it open?",
+  newTerminalPickLauncher: "What should it start?",
+  newTerminalDefault: "Default",
+  newTerminalNoChoices:
+    "The computer is not offering anything to start right now. Open AI Shelf there and look again.",
+  newTerminalStarting: (launcher, profile) => `Starting ${launcher} in ${profile}…`,
+  newTerminalOpening: "Started. Opening it…",
+  newTerminalOtherProfile: "Choose another profile",
+  newTerminalPickAgain: "Pick again",
+  close: "Close",
+  newTerminalErrUnavailable:
+    "Open AI Shelf on the computer, then try again. No window there can start a terminal right now.",
+  newTerminalErrDesktopBusy:
+    "AI Shelf on the computer is busy switching or restoring terminals. Try again in a moment.",
+  newTerminalErrInFlight:
+    "Another new terminal from this phone is still being started. Wait for it, then try again.",
+  newTerminalErrRateLimited:
+    "Too many new terminals in a short time. Wait a minute, then try again.",
+  newTerminalErrTooMany:
+    "This phone has started as many terminals as it may keep open. Close one on the computer first.",
+  newTerminalErrProfileFull: "That profile already holds as many terminals as it can.",
+  newTerminalErrUnknown: "That choice is no longer offered by the computer. Pick again.",
+  newTerminalErrStale: "The connection lagged, so nothing was started. Try again.",
+  newTerminalErrFailed: "The computer could not start that terminal.",
+  newTerminalErrTimeout:
+    "The computer did not answer in time. Check whether the terminal appeared before trying again.",
+  newTerminalErrOffline: "Not connected to the computer, so nothing was started.",
 };
 
 const zh: Messages = {
@@ -326,6 +379,30 @@ const zh: Messages = {
   keyBar: "終端機按鍵",
   keysExpand: "按鍵列展開成兩排",
   keysCollapse: "按鍵列收成一排",
+
+  newTerminal: "新增終端機",
+  newTerminalIn: (profile) => `在「${profile}」新增終端機`,
+  newTerminalPickProfile: "要開在哪裡？",
+  newTerminalPickLauncher: "要啟動什麼？",
+  newTerminalDefault: "預設",
+  newTerminalNoChoices: "電腦目前沒有提供可啟動的項目。請在電腦上開啟 AI Shelf 後再看一次。",
+  newTerminalStarting: (launcher, profile) => `正在「${profile}」啟動 ${launcher}…`,
+  newTerminalOpening: "已啟動，正在開啟…",
+  newTerminalOtherProfile: "改選其他 profile",
+  newTerminalPickAgain: "重新選擇",
+  close: "關閉",
+  newTerminalErrUnavailable:
+    "請先在電腦上開啟 AI Shelf，再試一次。目前電腦上沒有視窗可以啟動終端機。",
+  newTerminalErrDesktopBusy: "電腦上的 AI Shelf 正在切換或還原終端機。請稍後再試。",
+  newTerminalErrInFlight: "這支手機的上一個新終端機還在啟動中。請等它完成後再試。",
+  newTerminalErrRateLimited: "短時間內新增太多終端機。請等一分鐘後再試。",
+  newTerminalErrTooMany: "這支手機啟動的終端機已達上限。請先在電腦上關閉其中一個。",
+  newTerminalErrProfileFull: "這個 profile 的終端機數量已達上限。",
+  newTerminalErrUnknown: "電腦已不再提供這個選項。請重新選擇。",
+  newTerminalErrStale: "連線延遲，因此沒有啟動任何東西。請再試一次。",
+  newTerminalErrFailed: "電腦無法啟動這個終端機。",
+  newTerminalErrTimeout: "電腦沒有及時回應。再試之前，請先確認終端機是否已經出現。",
+  newTerminalErrOffline: "尚未連上電腦，因此沒有啟動任何東西。",
 };
 
 const MESSAGES: Record<Locale, Messages> = { en, zh };

@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import type { ConnectionStatus } from "../connection.js";
-import type { RemoteTerminalState } from "../../shared/remote-protocol.js";
+import type { RemoteLaunchProfile, RemoteTerminalState } from "../../shared/remote-protocol.js";
 import type { Messages } from "../lib/i18n.js";
 import { buildShelves, layoutShelfRows, type Shelf, type ShelfCard } from "../lib/shelves.js";
 import { countWaiting, shortenCwd, type TerminalStatusKind } from "../lib/terminals.js";
 import { ConfirmButton } from "./ConfirmButton.js";
+import { launchProfileForShelf } from "../lib/new-terminal.js";
 import { Icon, StateGlyph } from "./Icons.js";
 import { Preview } from "./Preview.js";
 import { BrandRow, EmptyShelves, Plank } from "./Shelf.js";
@@ -112,9 +113,12 @@ function ShelfSection(props: {
   shelf: Shelf;
   half?: boolean;
   messages: Messages;
+  /** The desktop's offer for this profile, when it lets a phone start a terminal here. */
+  launch: RemoteLaunchProfile | null;
   onOpen: (sessionId: string) => void;
+  onNewTerminal: (profileId: string) => void;
 }) {
-  const { shelf, messages } = props;
+  const { shelf, messages, launch } = props;
   return (
     <section className={`shelf${props.half ? " shelf-half" : ""}`} aria-label={shelf.profileName}>
       <div className="shelf-cards">
@@ -132,7 +136,18 @@ function ShelfSection(props: {
         label={shelf.profileName}
         accent={safeColor(shelf.accentColor)}
         count={props.half ? undefined : messages.shelfCount(shelf.cards.length)}
-      />
+      >
+        {launch && (
+          <button
+            type="button"
+            className="plank-add"
+            aria-label={messages.newTerminalIn(shelf.profileName)}
+            onClick={() => props.onNewTerminal(launch.id)}
+          >
+            <Icon name="plus" size={16} />
+          </button>
+        )}
+      </Plank>
     </section>
   );
 }
@@ -146,14 +161,26 @@ export interface TerminalListProps {
   /** The page was opened over plain HTTP: say what the encryption does not cover. */
   insecureContext: boolean;
   messages: Messages;
+  /** What the desktop lets this phone start. Empty hides every "new terminal" control. */
+  launchProfiles: readonly RemoteLaunchProfile[];
   onOpen: (sessionId: string) => void;
+  /** With a profile id: straight to that profile's launchers. Without: choose the profile first. */
+  onNewTerminal: (profileId?: string) => void;
   /** The user asked, twice, to unpair this phone. */
   onUnpair: () => void;
 }
 
 /** Home: every open terminal as a live thumbnail, one shelf per profile. */
 export function TerminalList(props: TerminalListProps) {
-  const { terminals, messages } = props;
+  const { terminals, messages, launchProfiles } = props;
+  const canStart = props.status === "connected";
+  const shelfProps = (shelf: Shelf) => ({
+    shelf,
+    messages,
+    launch: canStart ? launchProfileForShelf(launchProfiles, shelf.profileKey) : null,
+    onOpen: props.onOpen,
+    onNewTerminal: props.onNewTerminal,
+  });
   const rows = useMemo(() => layoutShelfRows(buildShelves(terminals)), [terminals]);
   const waiting = useMemo(() => countWaiting(terminals), [terminals]);
 
@@ -195,24 +222,27 @@ export function TerminalList(props: TerminalListProps) {
               row.kind === "pair" ? (
                 <div key={row.shelves[0].profileKey} className="shelf-pair">
                   {row.shelves.map((shelf) => (
-                    <ShelfSection
-                      key={shelf.profileKey}
-                      shelf={shelf}
-                      half
-                      messages={messages}
-                      onOpen={props.onOpen}
-                    />
+                    <ShelfSection key={shelf.profileKey} half {...shelfProps(shelf)} />
                   ))}
                 </div>
               ) : (
-                <ShelfSection
-                  key={row.shelf.profileKey}
-                  shelf={row.shelf}
-                  messages={messages}
-                  onOpen={props.onOpen}
-                />
+                <ShelfSection key={row.shelf.profileKey} {...shelfProps(row.shelf)} />
               ),
             )}
+          </div>
+        )}
+
+        {launchProfiles.length > 0 && (
+          <div className="wall-new">
+            <button
+              type="button"
+              className="outline-button outline-button-accent"
+              disabled={!canStart}
+              onClick={() => props.onNewTerminal()}
+            >
+              <Icon name="plus" size={18} />
+              {messages.newTerminal}
+            </button>
           </div>
         )}
 

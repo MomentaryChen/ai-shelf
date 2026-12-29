@@ -294,6 +294,28 @@ ol {
   color: var(--muted);
 }
 
+/* "New terminal on this shelf": a small mark with a 44px touch target around it. */
+.plank-add {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -8px;
+  color: var(--clay-hi);
+}
+
+.plank-add::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.plank-add:active {
+  color: var(--text);
+}
+
 .ghost-shelves {
   margin-top: 28px;
 }
@@ -641,6 +663,19 @@ ol {
 .outline-button-danger {
   border-color: var(--state-exited);
   color: var(--state-exited);
+}
+
+.outline-button-accent {
+  border-color: var(--line-strong);
+  color: var(--clay-hi);
+}
+
+.outline-button:disabled {
+  opacity: 0.45;
+}
+
+.wall-new {
+  padding: 26px 12px 0;
 }
 
 .primary-button {
@@ -1275,6 +1310,216 @@ ol {
   background: none;
   color: var(--muted);
   transform: none;
+}
+
+/* ── New terminal sheet ──────────────────────────────────────────────────── */
+
+.sheet-layer {
+  position: absolute;
+  z-index: 15;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  background: rgb(8 6 4 / 62%);
+}
+
+.sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: 78%;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  border-top: 1px solid var(--plank-edge);
+  border-radius: 14px 14px 0 0;
+  background: var(--surface);
+  box-shadow: 0 -14px 30px rgb(0 0 0 / 55%);
+  animation: sheet-in 0.2s ease-out;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.sheet-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 8px 10px 18px;
+}
+
+.sheet-titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-title {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sheet-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -8px;
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.sheet-close:active {
+  background: var(--raised);
+}
+
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px calc(16px + env(safe-area-inset-bottom));
+}
+
+.sheet-group + .sheet-group {
+  margin-top: 14px;
+}
+
+.sheet-group-name {
+  margin: 0;
+  padding: 6px 6px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  font-size: 16px;
+}
+
+.sheet-row:active {
+  background: var(--raised);
+}
+
+.sheet-row > .icon {
+  color: var(--muted);
+}
+
+.sheet-accent {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ghost);
+}
+
+.sheet-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-tag {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--clay-hi);
+}
+
+.sheet-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.sheet-note,
+.sheet-progress,
+.sheet-error {
+  padding: 14px 6px 18px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.sheet-note {
+  color: var(--muted);
+}
+
+.sheet-progress,
+.sheet-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sheet-error > .icon {
+  margin-top: 3px;
+  color: var(--state-stalled);
+}
+
+.sheet-spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--clay-hi);
+  border-radius: 50%;
+  animation: sheet-spin 0.8s linear infinite;
+}
+
+@keyframes sheet-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sheet-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.sheet-actions > button {
+  flex: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

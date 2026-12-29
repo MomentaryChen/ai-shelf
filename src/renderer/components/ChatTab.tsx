@@ -86,6 +86,10 @@ import {
   withRemotePreviews,
   type RemoteTerminalProfile,
 } from "../terminal/remote-terminals";
+import {
+  buildRemoteLaunchOptions,
+  resolveRemoteCreateRequest,
+} from "../terminal/remote-launch-options";
 import { remotePreviewFeed } from "../terminal/remote-preview-feed";
 import {
   enqueuePaneNotice,
@@ -113,7 +117,13 @@ import {
 } from "./ConversationHistoryDialog";
 import { WeekSheetDialog } from "./WeekSheetDialog";
 import type { ConversationSummary } from "../../shared/conversation-history.js";
-import type { RemoteAccessState, RemoteTerminalInfo } from "../../shared/remote-protocol";
+import type {
+  RemoteAccessState,
+  RemoteCreateTerminalReply,
+  RemoteCreateTerminalRefusal,
+  RemoteCreateTerminalRequest,
+  RemoteTerminalInfo,
+} from "../../shared/remote-protocol";
 import { savedCommandNameFor } from "../terminal/command-history";
 import {
   copySplitRatios,
@@ -222,6 +232,7 @@ import { agentSessionSupported } from "../../shared/agent-session-resume.js";
 import {
   PLAIN_SHELL_TOOL_ID,
   isPlainShellTool,
+  profileToolChoices,
   profileToolLabel,
   resolveEmbeddedPtyShell,
   resolveInstalledLaunchTool,
@@ -1195,6 +1206,10 @@ function ChatTabInner({
       unminimizePanes,
     ],
   );
+
+  /** The current `addPane`, for callers that outlive the render they started in. */
+  const addPaneRef = useRef(addPane);
+  addPaneRef.current = addPane;
 
   const respawnPaneWithCwd = useCallback(
     async (paneId: string, cwdOverride?: string): Promise<boolean> => {
@@ -2303,6 +2318,84 @@ function ChatTabInner({
       offFeed();
     };
   }, []);
+
+  // What a paired phone may start from here: every sidebar profile, each with the
+  // plain shell and the installed CLIs. Main hands the phone ids of its own for
+  // these and sends back only this window's own profile key and tool id.
+  const remoteLaunchTools = useMemo(
+    () =>
+      profileToolChoices(availableTools).map((tool) => ({ tool, label: profileToolLabel(tool) })),
+    [availableTools],
+  );
+  const lastRemoteLaunchSyncRef = useRef("");
+  useEffect(() => {
+    if (!sidebarForest) return;
+    const options = buildRemoteLaunchOptions(sidebarForest.groups, remoteLaunchTools, (p) =>
+      resolveInstalledLaunchTool(p.defaultTool, data),
+    );
+    const serialized = JSON.stringify(options);
+    if (serialized === lastRemoteLaunchSyncRef.current) return;
+    lastRemoteLaunchSyncRef.current = serialized;
+    window.api.remoteLaunchOptionsSync(options);
+  }, [sidebarForest, remoteLaunchTools, data]);
+
+  /**
+   * A paired phone chose a profile and a tool from the list above. Same path as
+   * the sidebar's "new terminal": show the profile, then add a pane to it.
+   */
+  const remoteCreateInFlightRef = useRef(false);
+  async function remoteCreateTerminal(
+    request: RemoteCreateTerminalRequest,
+  ): Promise<RemoteCreateTerminalReply> {
+    const { requestId } = request;
+    const refuse = (reason: RemoteCreateTerminalRefusal): RemoteCreateTerminalReply => ({
+      requestId,
+      ok: false,
+      reason,
+    });
+    if (remoteCreateInFlightRef.current || addingTerminal || profileBusy || isRestoring()) {
+      return refuse("busy");
+    }
+    // Looked up again here: only a profile and a tool this window offers now.
+    const hit = resolveRemoteCreateRequest(request, allProfiles, remoteLaunchTools);
+    if (!hit) return refuse("unknown");
+    const { profile, tool } = hit;
+    remoteCreateInFlightRef.current = true;
+    setAddingTerminal(true);
+    try {
+      const key = profileKeyOf(profile);
+      if (activeProfileKeyRef.current !== key) {
+        await handleActivateProfileRef.current(profile);
+        // `addPane` closes over the profile on screen: wait for the render that has this one.
+        const deadline = performance.now() + 5000;
+        do {
+          if (performance.now() > deadline) return refuse("failed");
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        } while (activeProfileKeyRef.current !== key || isRestoring());
+      }
+      if (getProfilePanes(profile.id).length >= maxPanes) return refuse("full");
+      // Switching profiles can take a while: do not start a terminal nobody is waiting for.
+      if (!(await window.api.remoteCreateTerminalConfirm(requestId))) return refuse("failed");
+      const created = await addPaneRef.current(tool, profile.defaultCwd?.trim() || undefined);
+      return created ? { requestId, ok: true, sessionId: created.sessionId } : refuse("failed");
+    } catch {
+      return refuse("failed");
+    } finally {
+      remoteCreateInFlightRef.current = false;
+      setAddingTerminal(false);
+    }
+  }
+  const remoteCreateTerminalRef = useRef(remoteCreateTerminal);
+  remoteCreateTerminalRef.current = remoteCreateTerminal;
+  useEffect(
+    () =>
+      window.api.onRemoteCreateTerminal((request) => {
+        void remoteCreateTerminalRef
+          .current(request)
+          .then((reply) => window.api.remoteCreateTerminalResult(reply));
+      }),
+    [],
+  );
 
   // Declare every view to main, which opens / updates / closes the windows to match.
   const lastViewSyncRef = useRef("");

@@ -2,7 +2,7 @@
 
 Status: implemented on both sides. The crypto core, the desktop (pairing endpoints, session handshake, record layer, settings UI) and the phone page (pairing, key storage, encrypted sessions) are in place; the design was revised after two independent security reviews. Branch `feat/remote-e2ee` on `develop`.
 
-**Read "Revision 2" and "Revision 3" at the end first: where they differ from the sections above they win, and Revision 3 wins over Revision 2.**
+**Read "Revision 2" and "Revision 3" at the end first: where they differ from the sections above they win, and Revision 3 wins over Revision 2. "Revision 4" adds starting a terminal from the phone.**
 
 ## Goal
 
@@ -342,3 +342,80 @@ offer's two minutes plus these 30 s.
   `GET /api/session` still answers that the cookie is known, so the phone keeps waiting
   instead of offering to pair again.
 - The hold ends when the user allows the device again, revokes it, or it is dropped.
+
+## Revision 4 (normative; adds to Revision 3)
+
+A paired phone can start a new terminal. This lets a remote device start a process on
+the desktop, so the phone chooses only among what the desktop offers and never says
+what to run.
+
+### R18. The desktop offers, the phone picks
+
+Each app window declares to the main process the profiles it can open a terminal in
+and, for each, the launchers the app itself would offer there: the plain shell and
+the installed agent CLIs, with the profile's default marked. The main process gives
+every profile and every launcher an id of its own (12 random bytes, base64url) and
+sends the list, encrypted, right after `welcome` and whenever it changes:
+
+`{ t: "launch", profiles: [{ id, profileKey, name, group, accentColor, launchers: [{ id, tool, label, isDefault }] }] }`
+
+`profileKey`, `tool` and the names are for display and for placing the choice on the
+right shelf. An id stays the same for as long as some window offers what it names and
+is forgotten, for good, once none does.
+
+### R19. `create`
+
+`{ t: "create", reqId, profileId, launcherId, ack }`
+
+- It is an ordinary v2 frame: encrypted, `ack`-carrying and freshness-checked (R5,
+  R14). A `create` without `ack` is an invalid frame. A stale one starts nothing and is
+  answered `create_error` with code `stale` under its `reqId`, in place of the generic
+  `error: stale`, so the phone knows which request did not happen.
+- The parser keeps only those five fields. Each id is 1 to 64 characters of
+  `[A-Za-z0-9_-]`; `reqId` is a non-negative safe integer. There is no field for a
+  command line, a path, an environment or a shell, and none is read.
+- The main process looks both ids up in its **current** list. Either id unknown, or a
+  launcher the chosen profile does not offer: `unknown_choice`. What it then forwards
+  is the declaring window's own profile key and tool id, never a value from the phone.
+  The window looks both up once more in what it offers at that moment.
+- The answer is `{ t: "created", reqId, sessionId }` or
+  `{ t: "create_error", reqId, code }`. The new terminal reaches the phone through the
+  existing `terminals` list; `created` may arrive before the list that contains it.
+
+### R20. Limits, per device
+
+Counted per paired device, across all its sockets, so reconnecting resets nothing:
+
+- one `create` in flight (`busy`);
+- 4 requests per 60 s on the monotonic clock (R10), whatever their outcome, so
+  guessing ids is limited as much as starting terminals (`rate_limited`);
+- 8 terminals started by the device open at once (`too_many`). One stops counting when
+  it leaves the terminal list (closed on the desktop).
+
+The profile's own pane limit still applies (`profile_full`). The counts live with the
+running server; turning remote access off and on, or restarting the app, clears them.
+
+### R21. Only an app window acts
+
+Panes belong to the renderer, so the main process forwards the resolved choice to the
+one window that declared the profile, and only if that window passes the "is one of
+the app's own pages" check of R13 at that moment. The declarations and the window's
+answer are accepted under the same check, and an answer counts only from the window
+that was asked. The window opens the terminal the way its own "new terminal" control
+does: it shows the profile, then adds a pane with the chosen tool in the profile's
+working directory.
+
+A window closed to the tray is hidden, not destroyed, and background throttling is
+off, so it still acts. When no such window exists the answer is `desktop_unavailable`
+and the phone says "open AI Shelf on the computer". A window that is restoring or
+switching profile answers `desktop_busy`; one that does not answer within 30 s is
+reported as `timeout`.
+
+### R22. A create is confirmed just before it starts
+
+The window asks the main process "is request N still wanted?" immediately before
+it starts the terminal. The answer is no once the request has timed out or the
+connection that asked is closed (revoked, held, or dropped), so a terminal never
+starts after the phone was told it failed, and never for a device that is no
+longer allowed. When more than one window offers the profile, the request goes
+to one that is showing an app page now.

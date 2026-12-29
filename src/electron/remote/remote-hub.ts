@@ -20,6 +20,8 @@ import {
   REMOTE_CLOSE_REVOKED,
   REMOTE_PROTOCOL_VERSION,
   parseRemoteClientMessage,
+  type RemoteCreateErrorCode,
+  type RemoteCreateResult,
   type RemoteErrorCode,
   type RemotePtyBridge,
   type RemotePtyEvent,
@@ -47,6 +49,16 @@ export interface RemoteHubLimits {
    * in previews. A terminal opening, closing or changing state is not held back.
    */
   previewCoalesceMs: number;
+  /** `create` requests one device may make per `createWindowMs`, whatever their outcome. */
+  createPerWindow: number;
+  createWindowMs: number;
+  /** Terminals started by one device that may be open at once. */
+  maxCreatedTerminals: number;
+  /**
+   * How long a terminal a device started counts as open before it has to be in
+   * the terminal list: the window declares it a moment after it answers.
+   */
+  createdGraceMs: number;
 }
 
 export const DEFAULT_REMOTE_HUB_LIMITS: RemoteHubLimits = {
@@ -57,6 +69,10 @@ export const DEFAULT_REMOTE_HUB_LIMITS: RemoteHubLimits = {
   terminalsCoalesceMs: 100,
   beatTimeoutMs: E2EE_BEAT_TIMEOUT_MS,
   previewCoalesceMs: 1000,
+  createPerWindow: 4,
+  createWindowMs: 60_000,
+  maxCreatedTerminals: 8,
+  createdGraceMs: 30_000,
 };
 
 /** The socket as the hub sees it. */
@@ -85,6 +101,22 @@ export interface RemoteHubConnectionHooks {
 export interface RemoteHubDevice {
   id: string;
   name: string;
+}
+
+/** A `create` that passed the freshness check, as the connection hands it to the hub. */
+export interface RemoteCreateAsk {
+  reqId: number;
+  profileId: string;
+  launcherId: string;
+}
+
+/** What one device has asked for; kept across its sockets, so reconnecting resets nothing. */
+interface DeviceCreation {
+  inFlight: boolean;
+  /** When each recent request was made. */
+  recent: number[];
+  /** Session id → when it was started, for the terminals this device opened. */
+  opened: Map<string, number>;
 }
 
 interface Attachment {
@@ -131,6 +163,7 @@ export class RemoteHubConnection {
     private readonly now: () => number,
     private readonly hooks: RemoteHubConnectionHooks,
     private readonly onDispose: (conn: RemoteHubConnection) => void,
+    private readonly onCreate: (conn: RemoteHubConnection, ask: RemoteCreateAsk) => void,
   ) {}
 
   /** `hello` was accepted. */
@@ -178,6 +211,7 @@ export class RemoteHubConnection {
       });
       this.lastShape = terminalsShape(terminals);
       this.lastTerminalsAt = this.now();
+      this.sendLaunch();
       return;
     }
 
@@ -215,10 +249,54 @@ export class RemoteHubConnection {
       case "signout":
         if (this.isFresh(msg.ack)) this.hooks.onSignOut?.();
         return;
+      case "create":
+        this.create(msg);
+        return;
       case "ping":
         this.socket.send({ t: "pong", id: msg.id });
         return;
     }
+  }
+
+  /** What this phone may start, when the bridge can start anything at all. */
+  sendLaunch(): void {
+    if (!this.ready || !this.bridge.launchOptions) return;
+    this.socket.send({ t: "launch", profiles: this.bridge.launchOptions() });
+  }
+
+  /** The answer to a `create`. Dropped when the socket has gone meanwhile. */
+  sendCreateResult(
+    reqId: number,
+    result: { sessionId: string } | { code: RemoteCreateErrorCode },
+  ): void {
+    if (!this.ready) return;
+    this.socket.send(
+      "sessionId" in result
+        ? { t: "created", reqId, sessionId: result.sessionId }
+        : { t: "create_error", reqId, code: result.code },
+    );
+  }
+
+  /**
+   * R5 applies as to any message that changes something, but a refused
+   * `create` is answered under its own `reqId`, so the phone knows which
+   * request did not happen.
+   */
+  private create(msg: RemoteCreateAsk & { ack: number }): void {
+    const verdict = this.socket.ackVerdict(msg.ack);
+    if (verdict === "invalid") {
+      this.badFrame();
+      return;
+    }
+    if (verdict !== "fresh") {
+      this.sendCreateResult(msg.reqId, { code: "stale" });
+      return;
+    }
+    this.onCreate(this, {
+      reqId: msg.reqId,
+      profileId: msg.profileId,
+      launcherId: msg.launcherId,
+    });
   }
 
   /**
@@ -238,7 +316,7 @@ export class RemoteHubConnection {
   }
 
   /** A `data`, `exit` or `meta` event from the bridge. */
-  handleEvent(event: Exclude<RemotePtyEvent, { kind: "terminals" }>): void {
+  handleEvent(event: Extract<RemotePtyEvent, { sessionId: string }>): void {
     if (!this.ready) return;
     const a = this.attached.get(event.sessionId);
     if (!a) return;
@@ -487,6 +565,8 @@ export class RemoteHub {
   private unsubscribe: (() => void) | null = null;
   private terminalsTimer: ReturnType<typeof setTimeout> | null = null;
   private lastTerminalsAt = Number.NEGATIVE_INFINITY;
+  /** Device id → what that device has asked to be started. */
+  private readonly creations = new Map<string, DeviceCreation>();
 
   constructor(
     private readonly bridge: RemotePtyBridge,
@@ -529,6 +609,9 @@ export class RemoteHub {
       (c) => {
         this.conns.delete(c);
       },
+      (c, ask) => {
+        this.create(c, ask);
+      },
     );
     this.conns.add(conn);
     return conn;
@@ -553,7 +636,77 @@ export class RemoteHub {
       this.scheduleTerminals();
       return;
     }
+    if (event.kind === "launch") {
+      // Rare (a profile or a tool was added or removed) and small.
+      for (const conn of this.conns) conn.sendLaunch();
+      return;
+    }
     for (const conn of this.conns) conn.handleEvent(event);
+  }
+
+  /**
+   * A fresh `create` from a device. Everything that bounds what a phone can
+   * start is decided here, per device and not per socket; which terminal the
+   * ids stand for is the bridge's lookup in the desktop's own list.
+   */
+  private create(conn: RemoteHubConnection, ask: RemoteCreateAsk): void {
+    const refuse = (code: RemoteCreateErrorCode): void => {
+      conn.sendCreateResult(ask.reqId, { code });
+    };
+    if (!this.bridge.createTerminal) {
+      refuse("desktop_unavailable");
+      return;
+    }
+    let state = this.creations.get(conn.device.id);
+    if (!state) {
+      state = { inFlight: false, recent: [], opened: new Map() };
+      this.creations.set(conn.device.id, state);
+    }
+    if (state.inFlight) {
+      refuse("busy");
+      return;
+    }
+    const now = this.now();
+    state.recent = state.recent.filter((at) => now - at < this.limits.createWindowMs);
+    if (state.recent.length >= this.limits.createPerWindow) {
+      refuse("rate_limited");
+      return;
+    }
+    const listed = new Set(this.bridge.listTerminals().map((t) => t.sessionId));
+    for (const [sessionId, at] of state.opened) {
+      if (!listed.has(sessionId) && now - at >= this.limits.createdGraceMs) {
+        state.opened.delete(sessionId);
+      }
+    }
+    if (state.opened.size >= this.limits.maxCreatedTerminals) {
+      refuse("too_many");
+      return;
+    }
+
+    // Counted whatever comes of it: guessing ids is as limited as starting terminals.
+    state.recent.push(now);
+    state.inFlight = true;
+    const settled = state;
+    let asked: Promise<RemoteCreateResult>;
+    try {
+      asked = this.bridge.createTerminal(ask.profileId, ask.launcherId, () => !conn.isClosed);
+    } catch {
+      asked = Promise.resolve({ ok: false, code: "failed" });
+    }
+    asked
+      .catch((): RemoteCreateResult => ({ ok: false, code: "failed" }))
+      .then((result) => {
+        settled.inFlight = false;
+        if (result.ok) {
+          settled.opened.set(result.sessionId, this.now());
+          conn.sendCreateResult(ask.reqId, { sessionId: result.sessionId });
+        } else {
+          conn.sendCreateResult(ask.reqId, { code: result.code });
+        }
+      })
+      .catch(() => {
+        settled.inFlight = false;
+      });
   }
 
   private scheduleTerminals(): void {

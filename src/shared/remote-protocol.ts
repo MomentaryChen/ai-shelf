@@ -164,6 +164,96 @@ export interface RemoteTerminalState extends RemoteTerminalInfo {
   commandRunning: boolean | null;
 }
 
+// ── Starting a terminal from the phone (Revision 4) ─────────────────────────
+
+/** Longest id of a launch choice, in characters of `[A-Za-z0-9_-]`. */
+export const REMOTE_LAUNCH_ID_MAX_CHARS = 64;
+/** Most profiles, and launchers per profile, one window may offer. */
+export const REMOTE_LAUNCH_MAX_PROFILES = 64;
+export const REMOTE_LAUNCH_MAX_LAUNCHERS = 16;
+
+/** One thing a profile can start, as a desktop window declares it to the main process. */
+export interface RemoteLauncherInfo {
+  /** The desktop's tool id (`shell`, `claude`, ...). Never leaves the desktop as something to run. */
+  tool: string;
+  label: string;
+  /** What the profile's own "new terminal" button starts. */
+  isDefault: boolean;
+}
+
+/** One profile a desktop window can open a terminal in, as it declares it. */
+export interface RemoteLaunchProfileInfo {
+  /** `${workspaceId}:${profileId}` */
+  profileKey: string;
+  profileName: string;
+  /** Name of the workspace (profile group) the profile belongs to. */
+  groupName: string;
+  accentColor: string | null;
+  launchers: RemoteLauncherInfo[];
+}
+
+/** A launcher as the phone is offered it. `id` is the only part it sends back. */
+export interface RemoteLauncherChoice {
+  id: string;
+  /** For the icon and label only. */
+  tool: string;
+  label: string;
+  isDefault: boolean;
+}
+
+/** A profile as the phone is offered it. `id` is the only part it sends back. */
+export interface RemoteLaunchProfile {
+  id: string;
+  /** Matches `RemoteTerminalInfo.profileKey`, so the choice can sit on that shelf. */
+  profileKey: string;
+  name: string;
+  group: string;
+  accentColor: string | null;
+  launchers: RemoteLauncherChoice[];
+}
+
+/** Why a `create` did not open a terminal. */
+export type RemoteCreateErrorCode =
+  /** One of the ids is not in the desktop's current list. */
+  | "unknown_choice"
+  /** The request's `ack` named a frame sent too long ago (R5); nothing was started. */
+  | "stale"
+  /** This device already has a request in flight. */
+  | "busy"
+  /** Too many requests from this device in the last minute. */
+  | "rate_limited"
+  /** This device already has as many terminals open as it may start. */
+  | "too_many"
+  /** No AI Shelf window can act: open AI Shelf on the computer. */
+  | "desktop_unavailable"
+  /** The window is restoring or switching profile; try again in a moment. */
+  | "desktop_busy"
+  /** The profile already holds as many terminals as the app allows. */
+  | "profile_full"
+  /** The window tried and the terminal did not start. */
+  | "failed"
+  /** The window did not answer in time. */
+  | "timeout";
+
+export type RemoteCreateResult =
+  | { ok: true; sessionId: string }
+  | { ok: false; code: RemoteCreateErrorCode };
+
+/** main → the app window that owns the profile. Values come from that window's own declaration. */
+export interface RemoteCreateTerminalRequest {
+  requestId: number;
+  profileKey: string;
+  tool: string;
+}
+
+/** Why a window did not open the terminal it was asked for. */
+export type RemoteCreateTerminalRefusal = "busy" | "full" | "unknown" | "failed";
+
+/** The window's answer to `RemoteCreateTerminalRequest`. */
+export type RemoteCreateTerminalReply =
+  | { requestId: number; ok: true; sessionId: string }
+  | { requestId: number; ok: false; reason: RemoteCreateTerminalRefusal };
+
 // ── WebSocket messages ──────────────────────────────────────────────────────
 
 /** Longest `input.data` accepted, in JS string units. */
@@ -214,6 +304,11 @@ export type RemoteClientMessage =
   | { t: "beat"; n: number }
   /** Unpair this device. The desktop answers `error: revoked` and closes. */
   | { t: "signout"; ack: number }
+  /**
+   * Start a terminal (Revision 4). Both ids come from the desktop's latest
+   * `launch` message; `reqId` is echoed in the `created` or `create_error` answer.
+   */
+  | { t: "create"; reqId: number; profileId: string; launcherId: string; ack: number }
   | { t: "ping"; id: number };
 
 /** A client message before the connection layer stamps `ack` on it. */
@@ -268,6 +363,11 @@ export type RemoteServerMessage =
     }
   | { t: "exit"; sessionId: string; exitCode: number }
   | { t: "error"; code: RemoteErrorCode; sessionId?: string }
+  /** What this phone may start, after `welcome` and whenever it changes (Revision 4). */
+  | { t: "launch"; profiles: RemoteLaunchProfile[] }
+  /** The terminal asked for by `create` exists; it is, or soon will be, in `terminals`. */
+  | { t: "created"; reqId: number; sessionId: string }
+  | { t: "create_error"; reqId: number; code: RemoteCreateErrorCode }
   /** Liveness (R5): sent every `E2EE_BEAT_INTERVAL_MS`; answer with the same `n`. */
   | { t: "beat"; n: number }
   | { t: "pong"; id: number };
@@ -278,6 +378,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isSessionId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 200;
+}
+
+const LAUNCH_ID = /^[A-Za-z0-9_-]+$/;
+
+/** The shape of a launch choice id; whether it names anything is the desktop's lookup. */
+export function isRemoteLaunchId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= REMOTE_LAUNCH_ID_MAX_CHARS &&
+    LAUNCH_ID.test(value)
+  );
 }
 
 function isIntIn(value: unknown, min: number, max: number): value is number {
@@ -327,6 +439,16 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
       return isIntIn(msg.n, 0, Number.MAX_SAFE_INTEGER) ? { t: "beat", n: msg.n } : null;
     case "signout":
       return isAck(msg.ack) ? { t: "signout", ack: msg.ack } : null;
+    case "create":
+      if (!isIntIn(msg.reqId, 0, Number.MAX_SAFE_INTEGER) || !isAck(msg.ack)) return null;
+      if (!isRemoteLaunchId(msg.profileId) || !isRemoteLaunchId(msg.launcherId)) return null;
+      return {
+        t: "create",
+        reqId: msg.reqId,
+        profileId: msg.profileId,
+        launcherId: msg.launcherId,
+        ack: msg.ack,
+      };
     case "ping":
       return isIntIn(msg.id, 0, Number.MAX_SAFE_INTEGER) ? { t: "ping", id: msg.id } : null;
     default:
@@ -428,7 +550,9 @@ export type RemotePtyEvent =
       commandRunning: boolean | null;
     }
   /** The list from `listTerminals()` changed. */
-  | { kind: "terminals" };
+  | { kind: "terminals" }
+  /** The list from `launchOptions()` changed. */
+  | { kind: "launch" };
 
 /**
  * What the remote server needs from the PTY layer. main.ts implements it; the
@@ -447,6 +571,18 @@ export interface RemotePtyBridge {
   resize(sessionId: string, cols: number, rows: number): boolean;
   /** Events arrive in PTY order; `data` events carry every byte exactly once. */
   subscribe(listener: (event: RemotePtyEvent) => void): () => void;
+  /** What a phone may start right now (Revision 4). Absent: nothing can be started. */
+  launchOptions?(): RemoteLaunchProfile[];
+  /**
+   * Start what the two ids name in the current `launchOptions()`. Always
+   * settles, with `unknown_choice` for ids that are not in the list.
+   */
+  createTerminal?(
+    profileId: string,
+    launcherId: string,
+    /** False once the device that asked is gone; checked just before the terminal starts. */
+    stillWanted?: () => boolean,
+  ): Promise<RemoteCreateResult>;
 }
 
 // ── Desktop IPC (settings window ↔ main) ────────────────────────────────────
@@ -478,6 +614,13 @@ export const REMOTE_IPC = {
   stateChanged: "remote-access-state",
   /** renderer → main send (terminals: RemoteTerminalInfo[]): everything this window has open */
   terminalsSync: "remote-terminals-sync",
+  /** renderer → main send (profiles: RemoteLaunchProfileInfo[]): what this window can start */
+  launchOptionsSync: "remote-launch-options-sync",
+  /** main → one app window event (request: RemoteCreateTerminalRequest) */
+  createTerminal: "remote-create-terminal",
+  /** renderer → main send (reply: RemoteCreateTerminalReply) */
+  createTerminalConfirm: "remote-create-terminal-confirm",
+  createTerminalResult: "remote-create-terminal-result",
 } as const;
 
 export interface RemoteDeviceInfo {

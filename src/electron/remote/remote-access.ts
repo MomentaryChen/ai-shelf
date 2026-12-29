@@ -35,6 +35,12 @@ import {
 } from "./remote-access-store.js";
 import { lanAddresses, pairingBaseFor } from "./lan-addresses.js";
 import { appPageWindows } from "./remote-app-windows.js";
+import {
+  RemoteLaunchCatalog,
+  RemoteLaunchDispatcher,
+  remoteLaunchTargets,
+  sanitizeRemoteLaunchOptions,
+} from "./remote-launch.js";
 import { RemoteAuth } from "./remote-pairing.js";
 import { createRemoteServer, type RemoteServer } from "./remote-server.js";
 import { RemoteTerminalRegistry, sanitizeRemoteTerminals } from "./remote-terminal-registry.js";
@@ -125,6 +131,13 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
   const prefsPath = join(app.getPath("userData"), "remote-access.json");
   const prefs: RemoteAccessPrefs = readRemoteAccessPrefs(prefsPath);
   const registry = new RemoteTerminalRegistry();
+  const launchCatalog = new RemoteLaunchCatalog();
+  const launchDispatcher = new RemoteLaunchDispatcher({
+    // Asked per request, with the page check R13 uses: a hidden window (closed
+    // to the tray) still counts, a sign-in popup never does.
+    targets: () =>
+      remoteLaunchTargets(BrowserWindow.getAllWindows(), deps.isAppPage, REMOTE_IPC.createTerminal),
+  });
   const listeners = new Set<(event: RemotePtyEvent) => void>();
   const watchedOrigins = new Set<number>();
 
@@ -238,7 +251,33 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
         listeners.delete(listener);
       };
     },
+    launchOptions: () => launchCatalog.list(),
+    createTerminal(profileId, launcherId, stillWanted) {
+      // The ids mean only what the catalog says they mean; the window is sent
+      // its own profile key and tool id back, never anything from the phone.
+      const known = launchCatalog.resolve(profileId, launcherId);
+      if (!known) return Promise.resolve({ ok: false, code: "unknown_choice" });
+      // Prefer a window that can act now when more than one offers the profile.
+      const targets = launchDispatcher.targetIds();
+      const choice = launchCatalog.resolve(profileId, launcherId, (id) => targets.has(id)) ?? known;
+      return launchDispatcher.request(choice, stillWanted);
+    },
   };
+
+  /** Forget a window's terminals and launch choices once it is destroyed. */
+  function watchOrigin(event: IpcMainEvent): number {
+    const originId = event.sender.id;
+    if (!watchedOrigins.has(originId)) {
+      watchedOrigins.add(originId);
+      event.sender.once("destroyed", () => {
+        watchedOrigins.delete(originId);
+        if (registry.dropOrigin(originId)) emit({ kind: "terminals" });
+        if (launchCatalog.dropOrigin(originId)) emit({ kind: "launch" });
+        launchDispatcher.dropOrigin(originId);
+      });
+    }
+    return originId;
+  }
 
   // `at` and `detectedAt` are monotonic times: they only measure how old a result is.
   let lanCache: { at: number; hosts: string[] } = { at: Number.NEGATIVE_INFINITY, hosts: [] };
@@ -503,15 +542,26 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
 
   ipcMain.on(REMOTE_IPC.terminalsSync, (event, payload: unknown) => {
     if (!fromApp(event)) return;
-    const originId = event.sender.id;
-    if (!watchedOrigins.has(originId)) {
-      watchedOrigins.add(originId);
-      event.sender.once("destroyed", () => {
-        watchedOrigins.delete(originId);
-        if (registry.dropOrigin(originId)) emit({ kind: "terminals" });
-      });
-    }
+    const originId = watchOrigin(event);
     if (registry.set(originId, sanitizeRemoteTerminals(payload))) emit({ kind: "terminals" });
+  });
+
+  ipcMain.on(REMOTE_IPC.launchOptionsSync, (event, payload: unknown) => {
+    if (!fromApp(event)) return;
+    const originId = watchOrigin(event);
+    if (launchCatalog.set(originId, sanitizeRemoteLaunchOptions(payload))) {
+      emit({ kind: "launch" });
+    }
+  });
+
+  ipcMain.handle(REMOTE_IPC.createTerminalConfirm, (event, requestId: unknown) => {
+    if (!fromApp(event)) return false;
+    return launchDispatcher.confirm(event.sender.id, requestId);
+  });
+
+  ipcMain.on(REMOTE_IPC.createTerminalResult, (event, payload: unknown) => {
+    if (!fromApp(event)) return;
+    launchDispatcher.settle(event.sender.id, payload);
   });
 
   if (prefs.enabled) {
