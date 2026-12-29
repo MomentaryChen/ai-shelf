@@ -2,7 +2,7 @@ import {
   REMOTE_PROTOCOL_VERSION,
   REMOTE_WS_PATH,
   parseRemoteServerMessage,
-  type RemoteClientMessage,
+  type RemoteClientMessageDraft,
   type RemoteServerMessage,
 } from "../shared/remote-protocol.js";
 import type { SessionResult } from "./api.js";
@@ -82,7 +82,7 @@ export class RemoteConnection {
   }
 
   /** False when the frame was not sent; callers drop it (the server resends state on attach). */
-  send(message: RemoteClientMessage): boolean {
+  send(message: RemoteClientMessageDraft): boolean {
     if (!this.isConnected) return false;
     return this.sendRaw(message);
   }
@@ -97,7 +97,7 @@ export class RemoteConnection {
     return () => this.statusListeners.delete(listener);
   }
 
-  private sendRaw(message: RemoteClientMessage): boolean {
+  private sendRaw(message: RemoteClientMessageDraft): boolean {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     try {

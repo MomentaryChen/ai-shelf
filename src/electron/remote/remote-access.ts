@@ -2,13 +2,22 @@
  * Remote access service: owns the local server, the paired devices and the
  * settings IPC, and adapts the PTY layer in main.ts to `RemotePtyBridge`.
  */
-import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  safeStorage,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+} from "electron";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import QRCode from "qrcode";
+import type { E2eeKeyPair } from "../../shared/remote-e2ee.js";
 import {
   REMOTE_IPC,
   type RemoteAccessState,
+  type RemotePairingConfirmResult,
   type RemotePairingOffer,
   type RemotePtyBridge,
   type RemotePtyEvent,
@@ -16,10 +25,13 @@ import {
   type RemoteTerminalState,
 } from "../../shared/remote-protocol.js";
 import {
+  loadRemoteIdentity,
   normalizeRemoteBaseUrl,
   readRemoteAccessPrefs,
+  resetRemoteIdentity,
   writeRemoteAccessPrefs,
   type RemoteAccessPrefs,
+  type RemoteKeyProtector,
 } from "./remote-access-store.js";
 import { lanAddresses } from "./lan-addresses.js";
 import { RemoteAuth } from "./remote-pairing.js";
@@ -79,6 +91,26 @@ function resolveRemotePort(): number {
   return app.isPackaged ? PROD_REMOTE_PORT : DEV_REMOTE_PORT;
 }
 
+/**
+ * R8: the OS keystore wraps the desktop key only where it is a real one. On
+ * Linux without a keyring Electron falls back to a fixed password
+ * (`basic_text`), which protects nothing; the key is then stored as it is.
+ */
+const keyProtector: RemoteKeyProtector = {
+  available() {
+    try {
+      if (!safeStorage.isEncryptionAvailable()) return false;
+      return (
+        process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"
+      );
+    } catch {
+      return false;
+    }
+  },
+  wrap: (plain) => safeStorage.encryptString(Buffer.from(plain).toString("base64")),
+  unwrap: (wrapped) => Buffer.from(safeStorage.decryptString(Buffer.from(wrapped)), "base64"),
+};
+
 function hostnameOf(origin: string | null): string | null {
   if (!origin) return null;
   try {
@@ -113,6 +145,29 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     }
   }
 
+  /**
+   * The desktop identity key `D`. A stored one is read now, so that devices
+   * paired to a key that can no longer be unwrapped are gone before anything
+   * uses them; a first one is only made when remote access is first used.
+   */
+  let identity: E2eeKeyPair | null = null;
+  if (prefs.identity) {
+    const loaded = loadRemoteIdentity(prefs, keyProtector);
+    identity = loaded.identity;
+    if (loaded.regenerated) {
+      console.warn("[remote-access] the stored key could not be read; paired devices were removed");
+    }
+    if (loaded.changed) savePrefs();
+  }
+
+  function ensureIdentity(): E2eeKeyPair {
+    if (!identity) {
+      identity = loadRemoteIdentity(prefs, keyProtector).identity;
+      savePrefs();
+    }
+    return identity;
+  }
+
   const auth = new RemoteAuth({
     load: () => prefs.devices,
     save: (devices) => {
@@ -120,9 +175,11 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       savePrefs();
       queueBroadcast();
     },
+    desktopPublicKey: () => ensureIdentity().publicKey,
     onDropped: (deviceIds) => {
       for (const id of deviceIds) server?.disconnectDevice(id);
     },
+    onPairingChanged: queueBroadcast,
   });
 
   function fromApp(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
@@ -189,7 +246,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     return lanHosts().map((host) => `http://${host}:${String(usedPort)}`);
   }
 
-  /** An encrypted address wins; the local network one is the fallback. */
+  /** An HTTPS address wins; the plain-HTTP local network one is the fallback. */
   function effectiveBaseUrl(): string | null {
     return prefs.baseUrl ?? detectedBaseUrl ?? lanUrls()[0] ?? null;
   }
@@ -211,8 +268,10 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
         createdAt: d.createdAt,
         lastSeenAt: d.lastSeenAt,
         connected: connected.has(d.id),
+        insecureContext: d.insecureContext,
       })),
       connectedCount: connected.size,
+      pairingRequest: auth.pendingPairing(),
       error,
     };
   }
@@ -254,6 +313,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       const next = createRemoteServer({
         bridge,
         auth,
+        identity: ensureIdentity,
         staticRoot: deps.staticRoot,
         port: resolveRemotePort(),
         allowedHosts: () => {
@@ -285,7 +345,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       server = null;
       port = null;
       error = null;
-      auth.cancelPairingCode();
+      await auth.cancelPairing();
       if (current) await current.stop().catch(() => {});
       queueBroadcast();
     });
@@ -342,9 +402,17 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       if (!prefs.baseUrl) await refreshTailscale();
       const base = effectiveBaseUrl();
       if (!base) return { error: "no-address" };
-      const { code, expiresAt } = auth.createPairingCode();
-      // In the fragment: it never reaches a server log or a Referer header.
-      const url = `${base}/#pair=${code}`;
+      let offer;
+      try {
+        offer = await auth.createPairingOffer();
+      } catch {
+        return { error: "no-key" };
+      }
+      const { secret, desktopKey, expiresAt } = offer;
+      // In the fragment: neither part reaches a server log or a Referer
+      // header. `dk` is the desktop's public key (R2), so the phone knows who
+      // it is pairing with before it sends anything.
+      const url = `${base}/#pair=${secret}&dk=${desktopKey}`;
       try {
         const qrDataUrl = await QRCode.toDataURL(url, {
           errorCorrectionLevel: "M",
@@ -353,15 +421,35 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
         });
         return { url, qrDataUrl, expiresAt };
       } catch {
-        auth.cancelPairingCode();
+        await auth.cancelPairing();
         return { error: "qr-failed" };
       }
     },
   );
 
-  ipcMain.handle(REMOTE_IPC.cancelPairing, (event) => {
+  ipcMain.handle(REMOTE_IPC.cancelPairing, async (event) => {
     if (!fromApp(event)) throw new Error("forbidden");
-    auth.cancelPairingCode();
+    await auth.cancelPairing();
+  });
+
+  ipcMain.handle(
+    REMOTE_IPC.confirmPairing,
+    async (event, code: unknown): Promise<RemotePairingConfirmResult> => {
+      if (!fromApp(event)) throw new Error("forbidden");
+      if (!prefs.enabled || !server) return { result: "none" };
+      return auth.confirmPairing(code);
+    },
+  );
+
+  ipcMain.handle(REMOTE_IPC.resetIdentity, async (event) => {
+    if (!fromApp(event)) throw new Error("forbidden");
+    await auth.cancelPairing();
+    // Devices first: `revokeAll` saves, and the new key must be what is on disk last.
+    for (const id of auth.revokeAll()) server?.disconnectDevice(id);
+    identity = resetRemoteIdentity(prefs, keyProtector);
+    savePrefs();
+    queueBroadcast();
+    return state();
   });
 
   ipcMain.handle(REMOTE_IPC.revokeDevice, (event, deviceId: unknown) => {

@@ -425,8 +425,10 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.invoke("remote-access-set-lan-enabled", enabled),
   remoteAccessCreatePairing: () => ipcRenderer.invoke("remote-access-create-pairing"),
   remoteAccessCancelPairing: () => ipcRenderer.invoke("remote-access-cancel-pairing"),
+  remoteAccessConfirmPairing: (code) => ipcRenderer.invoke("remote-access-confirm-pairing", code),
   remoteAccessRevokeDevice: (deviceId) =>
     ipcRenderer.invoke("remote-access-revoke-device", deviceId),
+  remoteAccessResetIdentity: () => ipcRenderer.invoke("remote-access-reset-identity"),
   onRemoteAccessState: (cb) => {
     const handler = (_e, state) => cb(state);
     ipcRenderer.on("remote-access-state", handler);

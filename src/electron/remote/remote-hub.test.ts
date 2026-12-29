@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { E2EE_STALE_ACK_MS, E2eeFreshness, type E2eeAckVerdict } from "../../shared/remote-e2ee.js";
 import {
   REMOTE_PROTOCOL_VERSION,
   type RemotePtyBridge,
@@ -9,9 +10,11 @@ import {
   type RemoteTerminalState,
 } from "../../shared/remote-protocol.js";
 import {
+  REMOTE_CLOSE_BEAT,
   REMOTE_CLOSE_POLICY,
   REMOTE_CLOSE_REVOKED,
   RemoteHub,
+  type RemoteHubConnectionHooks,
   type RemoteHubLimits,
 } from "./remote-hub.js";
 
@@ -89,15 +92,29 @@ class FakeBridge implements RemotePtyBridge {
   }
 }
 
+/**
+ * Stands in for the encrypted channel: it numbers the frames it is given and
+ * remembers when each went out, which is all the hub needs from it.
+ */
 class FakeSocket {
   sent: RemoteServerMessage[] = [];
   buffered = 0;
   closed: { code: number; reason: string } | null = null;
+  /** Frames sent so far; what an up-to-date phone would report as `ack`. */
+  count = 0;
+  private readonly freshness: E2eeFreshness;
+
+  constructor(now: () => number = Date.now) {
+    this.freshness = new E2eeFreshness({ now });
+  }
 
   send = (msg: RemoteServerMessage): void => {
+    this.freshness.noteSent(this.count);
+    this.count += 1;
     this.sent.push(msg);
   };
   bufferedAmount = (): number => this.buffered;
+  ackVerdict = (ack: number): E2eeAckVerdict => this.freshness.check(ack);
   close = (code: number, reason: string): void => {
     this.closed = { code, reason };
   };
@@ -108,18 +125,26 @@ class FakeSocket {
   }
 }
 
-function setup(limits: Partial<RemoteHubLimits> = {}) {
+/** Messages that change something and so carry `ack` (R5). */
+const ACKED = new Set(["attach", "input", "resize", "signout"]);
+
+function setup(limits: Partial<RemoteHubLimits> = {}, hooks: RemoteHubConnectionHooks = {}) {
   const bridge = new FakeBridge();
-  const hub = new RemoteHub(bridge, limits);
+  const clock = { now: 1_000_000 };
+  const hub = new RemoteHub(bridge, limits, () => clock.now);
   hub.start();
-  const socket = new FakeSocket();
-  const conn = hub.open({ id: "d1", name: "Phone" }, socket);
-  const say = (msg: unknown) => conn.handleFrame(JSON.stringify(msg));
+  const socket = new FakeSocket(() => clock.now);
+  const conn = hub.open({ id: "d1", name: "Phone" }, socket, hooks);
+  /** Like a phone that has seen every frame so far, unless the message says otherwise. */
+  const say = (msg: { t: string; ack?: number } & Record<string, unknown>) => {
+    const full = ACKED.has(msg.t) && msg.ack === undefined ? { ...msg, ack: socket.count } : msg;
+    conn.handleFrame(JSON.stringify(full));
+  };
   const hello = () => {
     say({ t: "hello", v: REMOTE_PROTOCOL_VERSION });
     socket.take();
   };
-  return { bridge, hub, socket, conn, say, hello };
+  return { bridge, hub, socket, conn, say, hello, clock };
 }
 
 describe("RemoteHubConnection size hand-back", () => {
@@ -239,7 +264,8 @@ describe("RemoteHubConnection frames", () => {
     const { socket, say, conn, hello } = setup();
     hello();
     conn.handleFrame("not json");
-    conn.handleFrame(null);
+    // v1 messages, which carried no `ack`, are not messages any more.
+    conn.handleFrame(JSON.stringify({ t: "input", sessionId: "s1", data: "x" }));
     assert.deepEqual(socket.take(), [
       { t: "error", code: "bad_message" },
       { t: "error", code: "bad_message" },
@@ -472,11 +498,222 @@ describe("RemoteHubConnection output", () => {
   });
 });
 
+describe("RemoteHubConnection freshness of input", () => {
+  function attached() {
+    const ctx = setup();
+    ctx.bridge.add("s1");
+    ctx.hello();
+    ctx.say({ t: "attach", sessionId: "s1" });
+    ctx.socket.take();
+    return ctx;
+  }
+
+  it("accepts input from a phone that has seen every frame", () => {
+    const { bridge, socket, say, clock } = attached();
+    clock.now += 60_000;
+    say({ t: "input", sessionId: "s1", data: "a", ack: socket.count });
+    assert.deepEqual(bridge.writes, [["s1", "a"]]);
+    assert.deepEqual(socket.take(), []);
+  });
+
+  it("accepts input that misses only recent frames", () => {
+    const { bridge, socket, say, clock } = attached();
+    const seen = socket.count;
+    bridge.output("s1", "newer");
+    clock.now += E2EE_STALE_ACK_MS;
+    say({ t: "input", sessionId: "s1", data: "a", ack: seen });
+    assert.deepEqual(bridge.writes, [["s1", "a"]]);
+  });
+
+  it("drops input that was held back, and says so", () => {
+    const { bridge, socket, say, clock } = attached();
+    const seen = socket.count;
+    // A frame the phone had not seen when it typed...
+    bridge.output("s1", "rm -rf? [y/N] ");
+    socket.take();
+    // ...and the keystroke arrives after someone sat on it.
+    clock.now += E2EE_STALE_ACK_MS + 1;
+    say({ t: "input", sessionId: "s1", data: "y\r", ack: seen });
+    assert.deepEqual(bridge.writes, []);
+    assert.deepEqual(socket.take(), [{ t: "error", code: "stale", sessionId: "s1" }]);
+    assert.equal(socket.closed, null);
+
+    // The same phone, caught up, types again.
+    say({ t: "input", sessionId: "s1", data: "n\r", ack: socket.count });
+    assert.deepEqual(bridge.writes, [["s1", "n\r"]]);
+  });
+
+  it("drops a stale resize, attach and sign-out too", () => {
+    let signOuts = 0;
+    const { bridge, socket, say, conn, clock, hello } = setup(
+      {},
+      {
+        onSignOut: () => {
+          signOuts += 1;
+        },
+      },
+    );
+    bridge.add("s1");
+    bridge.add("s2");
+    hello();
+    say({ t: "attach", sessionId: "s1" });
+    const seen = socket.count - 1;
+    socket.take();
+    clock.now += E2EE_STALE_ACK_MS + 1;
+
+    say({ t: "resize", sessionId: "s1", cols: 100, rows: 30, ack: seen });
+    say({ t: "attach", sessionId: "s2", ack: seen });
+    say({ t: "signout", ack: seen });
+    assert.deepEqual(socket.take(), [
+      { t: "error", code: "stale", sessionId: "s1" },
+      { t: "error", code: "stale", sessionId: "s2" },
+      { t: "error", code: "stale" },
+    ]);
+    assert.deepEqual(bridge.resizes, []);
+    assert.deepEqual(conn.attachedSessionIds(), ["s1"]);
+    assert.equal(signOuts, 0);
+
+    say({ t: "signout" });
+    assert.equal(signOuts, 1);
+  });
+
+  it("counts an ack for frames that were never sent as an invalid frame", () => {
+    const { bridge, socket, say } = attached();
+    say({ t: "input", sessionId: "s1", data: "a", ack: socket.count + 1 });
+    assert.deepEqual(bridge.writes, []);
+    assert.deepEqual(socket.take(), [{ t: "error", code: "bad_message" }]);
+    say({ t: "input", sessionId: "s1", data: "a", ack: socket.count + 5 });
+    say({ t: "input", sessionId: "s1", data: "a", ack: socket.count + 5 });
+    assert.equal(socket.closed?.code, REMOTE_CLOSE_POLICY);
+    assert.deepEqual(bridge.writes, []);
+  });
+
+  it("leaves detach and ping alone", () => {
+    const { socket, say, conn, clock } = attached();
+    clock.now += 60_000;
+    say({ t: "ping", id: 3 });
+    say({ t: "detach", sessionId: "s1" });
+    assert.deepEqual(socket.take(), [{ t: "pong", id: 3 }]);
+    assert.deepEqual(conn.attachedSessionIds(), []);
+  });
+});
+
+describe("RemoteHubConnection beat", () => {
+  it("sends a numbered beat each round, only after hello", () => {
+    const { socket, hub, hello } = setup();
+    hub.beat();
+    assert.deepEqual(socket.take(), []);
+    hello();
+    hub.beat();
+    hub.beat();
+    assert.deepEqual(socket.take(), [
+      { t: "beat", n: 1 },
+      { t: "beat", n: 2 },
+    ]);
+  });
+
+  it("stays open while beats are answered and reports the phone alive", () => {
+    let alive = 0;
+    const { socket, hub, say, hello, clock } = setup(
+      { beatTimeoutMs: 10_000 },
+      {
+        onAlive: () => {
+          alive += 1;
+        },
+      },
+    );
+    hello();
+    for (let n = 1; n <= 20; n++) {
+      clock.now += 2_000;
+      hub.beat();
+      say({ t: "beat", n });
+    }
+    assert.equal(socket.closed, null);
+    assert.equal(alive, 20);
+    // A repeated answer is not news.
+    say({ t: "beat", n: 20 });
+    assert.equal(alive, 20);
+  });
+
+  it("closes a socket that stops answering", () => {
+    const { socket, hub, say, hello, clock, conn } = setup({ beatTimeoutMs: 10_000 });
+    hello();
+    clock.now += 2_000;
+    hub.beat();
+    say({ t: "beat", n: 1 });
+    for (let i = 0; i < 5; i++) {
+      clock.now += 2_000;
+      hub.beat();
+    }
+    assert.equal(socket.closed, null, "ten seconds since the last answered beat went out");
+    clock.now += 2_000;
+    hub.beat();
+    assert.equal((socket.closed as { code: number } | null)?.code, REMOTE_CLOSE_BEAT);
+    assert.equal(conn.isClosed, true);
+    assert.equal(hub.connections().length, 0);
+  });
+
+  it("closes a socket that never answers at all", () => {
+    const { socket, hub, hello, clock } = setup({ beatTimeoutMs: 10_000 });
+    hello();
+    clock.now += 10_000;
+    hub.beat();
+    assert.equal(socket.closed, null);
+    clock.now += 1;
+    hub.beat();
+    assert.equal((socket.closed as { code: number } | null)?.code, REMOTE_CLOSE_BEAT);
+  });
+
+  it("answers that fall further and further behind do not keep the socket open", () => {
+    let alive = 0;
+    const { socket, hub, say, hello, clock } = setup(
+      { beatTimeoutMs: 10_000 },
+      {
+        onAlive: () => {
+          alive += 1;
+        },
+      },
+    );
+    hello();
+    // Beat n goes out at 2n seconds and is answered at 3n: an answer arrives
+    // every three seconds, each one staler than the last.
+    let sent = 0;
+    let elapsed = 0;
+    while (socket.closed === null && elapsed < 60_000) {
+      elapsed += 1_000;
+      clock.now += 1_000;
+      const n = elapsed / 3_000;
+      if (Number.isInteger(n) && n <= sent) say({ t: "beat", n });
+      if (elapsed % 2_000 === 0) {
+        hub.beat();
+        sent += 1;
+      }
+    }
+    assert.equal(socket.closed?.code, REMOTE_CLOSE_BEAT);
+    assert.equal(elapsed, 32_000, "closed once the newest answered beat was over ten seconds old");
+    assert.equal(alive, 10);
+  });
+
+  it("counts an answer to a beat that was never sent as an invalid frame", () => {
+    const { socket, hub, say, hello } = setup();
+    hello();
+    hub.beat();
+    socket.take();
+    say({ t: "beat", n: 2 });
+    say({ t: "beat", n: 0 });
+    assert.deepEqual(socket.take(), [
+      { t: "error", code: "bad_message" },
+      { t: "error", code: "bad_message" },
+    ]);
+  });
+});
+
 describe("RemoteHub", () => {
   it("coalesces terminals broadcasts", async () => {
     const { bridge, socket, hub, hello } = setup({ terminalsCoalesceMs: 40 });
     const idle = new FakeSocket();
     hub.open({ id: "d2", name: "No hello yet" }, idle);
+    hub.beat();
     hello();
 
     bridge.add("s1");

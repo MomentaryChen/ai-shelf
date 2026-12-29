@@ -1,6 +1,6 @@
 # Remote access: end-to-end encryption (protocol v2)
 
-Status: design revised after an independent security review; not implemented. Branch `feat/remote-e2ee` on `develop`.
+Status: design revised after an independent security review. The crypto core and the desktop side (pairing endpoints, session handshake, record layer, settings UI) are implemented; the phone page is not yet. Branch `feat/remote-e2ee` on `develop`.
 
 **Read "Revision 2" at the end first: where it differs from the sections above, Revision 2 wins.**
 

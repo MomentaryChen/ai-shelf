@@ -123,6 +123,15 @@ export function nodePrivateKeyToRaw(privateKey: E2eePrivateKey): Uint8Array {
   return bytes(d);
 }
 
+/** A fresh P-256 key pair, without the promise: the settings store is synchronous. */
+export function nodeGenerateKeyPair(): E2eeKeyPair {
+  const pair = generateKeyPairSync("ec", { namedCurve: CURVE });
+  return {
+    privateKey: wrap(pair.privateKey),
+    publicKey: rawFromJwk(pair.publicKey.export({ format: "jwk" })),
+  };
+}
+
 function requireAeadSizes(key: Uint8Array, nonce: Uint8Array): void {
   if (key.length !== E2EE_RECORD_KEY_BYTES) throw new E2eeError("bad_length", "bad AES key size");
   if (nonce.length !== E2EE_RECORD_NONCE_BYTES) {
@@ -135,11 +144,7 @@ export const nodeE2eeCrypto: E2eeCrypto = {
   name: "node",
 
   async generateKeyPair(): Promise<E2eeKeyPair> {
-    const pair = generateKeyPairSync("ec", { namedCurve: CURVE });
-    return {
-      privateKey: wrap(pair.privateKey),
-      publicKey: rawFromJwk(pair.publicKey.export({ format: "jwk" })),
-    };
+    return nodeGenerateKeyPair();
   },
 
   async ecdh(privateKey: E2eePrivateKey, peerPublicKey: Uint8Array): Promise<Uint8Array> {

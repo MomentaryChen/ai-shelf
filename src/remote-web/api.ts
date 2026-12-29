@@ -1,9 +1,14 @@
-import {
-  REMOTE_PAIR_PATH,
-  REMOTE_SESSION_PATH,
-  type RemotePairError,
-  type RemotePairRequest,
-} from "../shared/remote-protocol.js";
+import { REMOTE_SESSION_PATH } from "../shared/remote-protocol.js";
+
+// Protocol v1 pairing, kept only so this file compiles: the desktop now speaks
+// v2 (docs/design/remote-e2ee.md) and refuses this request. Replaced together
+// with the rest of the phone side.
+const REMOTE_PAIR_PATH = "/api/pair";
+type RemotePairError = "invalid_code" | "rate_limited" | "disabled" | "bad_request";
+interface RemotePairRequest {
+  code: string;
+  deviceName?: string;
+}
 
 export type PairFailure = RemotePairError | "network";
 

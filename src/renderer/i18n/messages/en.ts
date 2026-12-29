@@ -410,10 +410,11 @@ export const en = {
   "settings.remote.startFailedUnknown": "The local server did not start.",
   "settings.remote.address": "Address",
   "settings.remote.addressDetected": "Detected from Tailscale.",
-  "settings.remote.addressLan": "Local network address. This connection is not encrypted.",
+  "settings.remote.addressLan":
+    "Local network address (HTTP). What terminals show and what you type is encrypted between the phone and this computer; the page itself is not protected.",
   "settings.remote.lanEnable": "Also allow direct connections on the local network (HTTP)",
   "settings.remote.lanHint":
-    "Off by default. Without HTTPS, anyone on the same network can read what your terminals show and take over a paired session. Turn it on only on a network you trust. Windows may ask you to allow AI Shelf through the firewall.",
+    "Off by default. Over HTTP, terminal output and keystrokes are still encrypted between the phone and this computer, so someone on the same network cannot read them or take over a session by listening. It does not cover the page: without HTTPS, someone on the network who can alter traffic can change the page your phone loads and get around the encryption. Turn it on only on a network you trust. Windows may ask you to allow AI Shelf through the firewall.",
   "settings.remote.lanNoAddress": "This computer has no local network address right now.",
   "settings.remote.addressCustom": "Using the address you entered.",
   "settings.remote.addressCustomDetected":
@@ -444,6 +445,12 @@ export const en = {
     "This device is disconnected and signed out right away. To use it again, pair it with a new code.",
   "settings.remote.paired": "Phone paired",
   "settings.remote.idleNote": "A device that does not connect for {days} days must pair again.",
+  "settings.remote.insecureDevice":
+    "Paired over HTTP: eavesdropping protection only. Must pair again after {days} days without connecting.",
+  "settings.remote.resetKey": "Reset encryption key",
+  "settings.remote.resetKeyTitle": "Reset the encryption key?",
+  "settings.remote.resetKeyConfirm":
+    "This computer gets a new key. Every paired device is disconnected and has to pair again with a new code.",
   "settings.remote.pair.title": "Add device",
   "settings.remote.pair.description":
     "Scan this code with your phone's camera, or open the address below on the phone. The code works once.",
@@ -457,6 +464,20 @@ export const en = {
   "settings.remote.pair.errorQrFailed": "Could not draw the QR code. Try again.",
   "settings.remote.pair.qrAlt": "Pairing QR code",
   "settings.remote.pair.close": "Close",
+  "settings.remote.pair.errorRejected": "Pairing was cancelled after too many wrong codes. Create a new code to try again.",
+  "settings.remote.pair.confirmTitle": "Confirm this device",
+  "settings.remote.pair.confirmDescription":
+    "A device scanned the code. Type the 6 digits it shows to pair it. If you did not just scan the code yourself, cancel.",
+  "settings.remote.pair.confirmDevice": "Device",
+  "settings.remote.pair.confirmUserAgent": "Reports as (not verified)",
+  "settings.remote.pair.confirmUserAgentUnknown": "Unknown browser",
+  "settings.remote.pair.confirmInsecure":
+    "This device is pairing over HTTP: it will be protected against eavesdropping only.",
+  "settings.remote.pair.confirmCodeLabel": "Code shown on the device",
+  "settings.remote.pair.confirmAction": "Pair device",
+  "settings.remote.pair.confirmWrong": "That code does not match. Tries left: {count}.",
+  "settings.remote.pair.confirmFailed": "Could not confirm. Try again.",
+  "settings.remote.pair.reject": "Cancel pairing",
   "terminal.auto": "Auto detect",
   "terminal.label": "Terminal Console",
   "terminal.wt": "Windows Terminal",
