@@ -33,6 +33,6 @@ Desktop.ini
 *.log
 npm-debug.log*
 
-# Playwright GIF capture (regenerate via pnpm gen:terminal-demo-gif)
-tests/artifacts/terminal-demo-frames/
+# Playwright output: per-test screenshots, GIF frames (pnpm gen:terminal-demo-gif)
+tests/artifacts/*/
 tests/fixtures/docs-demo-userdata/

@@ -863,8 +863,9 @@ export function App() {
           <AppModeSwitch mode={appMode} onChange={handleModeChange} />
         </div>
 
+        {/* Wide windows only: at the default 1200px it pushes "+ Pane" under the buttons on the right. */}
         {appMode === "terminal" && (scanning || enriching) && (
-          <span className="shrink-0 px-3 text-[11px] text-text-secondary">
+          <span className="shrink-0 px-3 text-[11px] text-text-secondary max-2xl:hidden">
             {scanning && t("app.detectingShort")}
             {scanning && enriching && " · "}
             {enriching && t("app.loadingModels")}

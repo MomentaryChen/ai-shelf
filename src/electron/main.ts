@@ -270,6 +270,7 @@ import {
   startTaskRun,
 } from "./task-run-store.js";
 import type { TaskInput } from "../shared/task-types.js";
+import { isHeadless } from "./headless.js";
 import { InitialInputGate, bracketedPaste } from "../shared/pty-initial-input.js";
 import { previewMcpSync } from "../utils/mcp-sync-preview.js";
 
@@ -613,6 +614,7 @@ function createWindow() {
   );
   mainWindow = new BrowserWindow({
     ...bounds,
+    show: !isHeadless(),
     minWidth: TERMINAL_WINDOW_MIN.width,
     minHeight: TERMINAL_WINDOW_MIN.height,
     title: formatWindowTitle("AI Shelf"),
@@ -623,7 +625,8 @@ function createWindow() {
     ...mainTitleBarOptions(),
   });
 
-  if (isMaximized) mainWindow.maximize();
+  // maximize() would show a hidden window.
+  if (isMaximized && !isHeadless()) mainWindow.maximize();
   trackWindowState(mainWindow, "main");
 
   mainWindow.loadURL(getRendererPageUrl());
@@ -648,6 +651,7 @@ function createChatWindow(opener?: BrowserWindow | null) {
   );
   chatWindow = new BrowserWindow({
     ...bounds,
+    show: !isHeadless(),
     minWidth: TERMINAL_WINDOW_MIN.width,
     minHeight: TERMINAL_WINDOW_MIN.height,
     title: formatWindowTitle("AI Terminal"),
@@ -656,7 +660,8 @@ function createChatWindow(opener?: BrowserWindow | null) {
     autoHideMenuBar: true,
     backgroundColor: "#0f172a",
   });
-  if (isMaximized) chatWindow.maximize();
+  // maximize() would show a hidden window.
+  if (isMaximized && !isHeadless()) chatWindow.maximize();
   trackWindowState(chatWindow, "chat");
   chatWindow.loadURL(getRendererPageUrl("chat"));
   attachWindow(chatWindow, "AI Terminal");

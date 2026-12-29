@@ -266,7 +266,7 @@ pnpm rebuild:native          # current Electron ABI (no-op while the build stamp
 pnpm rebuild:native:all      # force a full rebuild (or AISHELF_FORCE_NATIVE_REBUILD=1)
 
 # Quality & packaging
-pnpm test:e2e                # Playwright screenshot tests (builds first)
+pnpm test:e2e                # Playwright screenshot tests (builds first; windows stay hidden, AISHELF_HEADLESS=0 shows them)
 pnpm test:e2e:nobuild        # Playwright against the existing dist/
 pnpm gen:docs-assets         # refresh README/docs PNGs + GIFs (en+zh) before release (Windows + ffmpeg)
 pnpm lint

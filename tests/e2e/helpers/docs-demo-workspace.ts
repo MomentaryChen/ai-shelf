@@ -9,7 +9,12 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 /** Profile group name shown in README terminal screenshots (not the default "Profiles"). */
 export const DOCS_DEMO_GROUP_NAME = "Demo";
 
-const DEMO_USER_DATA_DIR = join(__dirname, "../../fixtures/docs-demo-userdata");
+/** One folder per locale and Playwright worker: each launch wipes its folder, so runs can't share. */
+const DEMO_USER_DATA_DIR = join(
+  __dirname,
+  "../../fixtures/docs-demo-userdata",
+  `${DOCS_SCREENSHOT_LOCALE}-worker-${process.env.TEST_PARALLEL_INDEX ?? "0"}`,
+);
 
 /** Wipe and recreate isolated app data for reproducible docs captures. */
 export function resetDocsDemoUserData(): string {
@@ -23,6 +28,8 @@ export function docsElectronEnv(appDataDir: string): NodeJS.ProcessEnv {
     ...process.env,
     AISHELF_APP_DATA_DIR: appDataDir,
     AISHELF_DOCS_LOCALE: DOCS_SCREENSHOT_LOCALE,
+    /** Windows stay hidden by default; run with AISHELF_HEADLESS=0 to watch a test. */
+    AISHELF_HEADLESS: process.env.AISHELF_HEADLESS ?? "1",
   };
 }
 
@@ -97,6 +104,10 @@ export async function prepareDocsSession(
   page: Page,
   waitForAppReady: (page: Page) => Promise<void>,
 ): Promise<void> {
+  // Before the locale reload: the open wizard marks the app aria-hidden, so role
+  // locators in waitForAppReady would never match.
+  await page.waitForLoadState("domcontentloaded");
+  await page.evaluate(() => window.api.setOnboardingCompleted());
   await forceDocsLocale(page);
   await waitForAppReady(page);
   await completeDocsOnboarding(page);
