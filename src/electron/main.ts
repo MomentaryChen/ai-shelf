@@ -202,6 +202,7 @@ import { registerUsageHandlers } from "./usage-handlers.js";
 import { registerPortsHandlers } from "./ports-handlers.js";
 import { registerOpenInEditorHandlers } from "./open-in-editor.js";
 import { registerWslHandlers } from "./wsl-handlers.js";
+import { convertWslPath } from "../shared/wsl-paths.js";
 import { registerGitHandlers } from "./git-handlers.js";
 import { registerConversationHistoryHandlers } from "./conversation-history-handlers.js";
 import { registerWeekSheetHandlers } from "./week-sheet-handlers.js";
@@ -1987,10 +1988,20 @@ ipcMain.handle(
       }
     }
 
+    const rawDistro =
+      typeof spawnOptions?.wslDistro === "string" ? spawnOptions.wslDistro.trim() : "";
+    const wslDistro = rawDistro && isValidWslDistroName(rawDistro) ? rawDistro : "";
+    // A WSL pane may be given a Linux folder; the rest of the app needs its Windows form.
+    let localCwd = cwd;
+    if (shell === "wsl" && process.platform === "win32" && cwd?.trim().startsWith("/")) {
+      const converted = convertWslPath(cwd, { direction: "to-windows", distro: wslDistro });
+      if (converted.ok) localCwd = converted.result;
+    }
+
     // The pane cwd of a remote profile is a remote path (remote.cwd); the local ssh process starts in home.
     const workDirResult = remote
       ? { ok: true as const, dir: jumpConfig?.dir ?? homedir() }
-      : resolvePtyWorkDir(cwd);
+      : resolvePtyWorkDir(localCwd);
     if (!workDirResult.ok) {
       return { success: false, error: workDirResult.error };
     }
@@ -2010,9 +2021,6 @@ ipcMain.handle(
     // A task run is recorded only when its prompt will be typed in (never a shell fallback).
     const taskRun = initialInput ? parseTaskRunStart(spawnOptions?.taskRun) : null;
     const claudeConfigDir = claudeConfigDirForEnv(process.env);
-    const rawDistro =
-      typeof spawnOptions?.wslDistro === "string" ? spawnOptions.wslDistro.trim() : "";
-    const wslDistro = rawDistro && isValidWslDistroName(rawDistro) ? rawDistro : "";
     // Task runs also get a conversation id when resume is off, so their usage can be read;
     // it is then kept for the run record only and not returned to the pane.
     const wantsSession = !!spawnOptions?.agentSession || !!taskRun;
@@ -2953,7 +2961,7 @@ ipcMain.handle(
       defaultCwd?: string;
       defaultTool?: string;
       accentColor?: string | null;
-      remote?: import("ai-shelf").RemoteSshConfig | null;
+      remote?: import("ai-shelf").ProfileRemoteConfig | null;
       broadcastInput?: boolean;
       copyFromProfileId?: string;
     },
@@ -2977,7 +2985,7 @@ ipcMain.handle("profile-update", (
       defaultTool?: string;
       broadcastInput?: boolean;
       accentColor?: string | null;
-      remote?: import("ai-shelf").RemoteSshConfig | null;
+      remote?: import("ai-shelf").ProfileRemoteConfig | null;
       savedCommands?: { id: string; name: string; command: string; broadcast?: boolean }[];
       groupId?: string;
     },

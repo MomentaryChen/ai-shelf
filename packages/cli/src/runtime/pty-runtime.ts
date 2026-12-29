@@ -3,11 +3,11 @@ import { join } from "node:path";
 import type { IPty } from "node-pty";
 import { RuntimeError } from "../core/errors/app-error.js";
 import type { OutputBuffer } from "./output-buffer.js";
+import type { ProfileRemoteConfig } from "./profile-remote.js";
 import {
   SSH_CLIENT_NOT_FOUND_ERROR,
   prepareSshJumpConfig,
   resolveSshExecutable,
-  type RemoteSshConfig,
 } from "./ssh-remote.js";
 import {
   NO_SUITABLE_UNIX_SHELL_ERROR,
@@ -36,8 +36,8 @@ export interface PtySpawnOptions {
   command?: string;
   cols?: number;
   rows?: number;
-  /** Owning profile's SSH remote; the PTY runs over ssh with no local fallback. */
-  remote?: RemoteSshConfig | null;
+  /** Owning profile's target: WSL distro, or SSH remote (no local fallback). */
+  remote?: ProfileRemoteConfig | null;
   onData?: (data: string) => void;
   onExit?: (exitCode: number) => void;
 }
@@ -67,7 +67,8 @@ export class PtyRuntime {
     }
 
     const pty = await this.getPty();
-    const remote = options.remote ?? null;
+    const wsl = options.remote?.kind === "wsl" ? options.remote : null;
+    const remote = options.remote?.kind === "ssh" ? options.remote : null;
     let sshExecutable: string | null = null;
     if (remote) {
       sshExecutable = resolveSshExecutable();
@@ -80,7 +81,8 @@ export class PtyRuntime {
     const cmd = options.command ?? resolveLaunchCommand(options.tool);
     const plan = resolvePtySpawnPlan({
       command: cmd,
-      shell: options.shell,
+      shell: wsl ? "wsl" : options.shell,
+      wsl: wsl ? { distro: wsl.distro, cwd: workDir } : undefined,
       ssh:
         remote && sshExecutable
           ? { executable: sshExecutable, config: remote, jumpConfigFile: jumpConfig?.fileName }

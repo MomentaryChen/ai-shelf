@@ -522,6 +522,15 @@ export interface RemoteSshConfig extends SshHop {
   cwd?: string;
 }
 
+/** WSL profile (mirrors WslTargetConfig in packages/cli runtime/profile-remote). */
+export interface WslTargetConfig {
+  kind: "wsl";
+  /** Distro name; omitted = WSL default distro. */
+  distro?: string;
+}
+
+export type ProfileRemoteConfig = RemoteSshConfig | WslTargetConfig;
+
 export interface ProfileTerminal {
   tool: string;
   cwd: string;
@@ -536,8 +545,8 @@ export interface ProfileInfo {
   defaultTool: string;
   broadcastInput: boolean;
   accentColor: string | null;
-  /** SSH remote every pane connects to; null = local. */
-  remote: RemoteSshConfig | null;
+  /** WSL distro or SSH remote every pane opens in; null = this computer. */
+  remote: ProfileRemoteConfig | null;
   paneCount: number;
   terminals: ProfileTerminal[];
   savedCommands: SavedCommandSnippet[];
@@ -576,7 +585,7 @@ export interface ProfileCreateInput {
   defaultTool?: string;
   accentColor?: string | null;
   broadcastInput?: boolean;
-  remote?: RemoteSshConfig | null;
+  remote?: ProfileRemoteConfig | null;
   copyFromProfileId?: string;
 }
 
@@ -1134,7 +1143,7 @@ export interface ElectronAPI {
       accentColor?: string | null;
       savedCommands?: SavedCommandSnippet[];
       /** null clears (local); omitted keeps the stored remote. */
-      remote?: RemoteSshConfig | null;
+      remote?: ProfileRemoteConfig | null;
       groupId?: string;
     },
   ) => Promise<{ success: boolean; profile?: ProfileInfo; error?: string }>;

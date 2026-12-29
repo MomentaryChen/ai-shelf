@@ -1,4 +1,4 @@
-import { normalizeRemoteSshConfig, openDatabase, serializeRemoteJson } from "ai-shelf";
+import { normalizeProfileRemote, openDatabase, serializeRemoteJson } from "ai-shelf";
 import { SYNC_BUNDLE_VERSION, type SyncBundle } from "../shared/sync-types.js";
 import { closeWorkspaceContext, getWorkspaceContext } from "./workspace-host.js";
 
@@ -91,10 +91,10 @@ function upsertLayout(
     savedCommandsJson = existingLayout?.saved_commands_json ?? "[]";
   }
   // Bundles from older builds omit `remote` — keep the local value unless replacing.
-  // Cloud data is untrusted: re-validate so only structured ssh fields land in the DB.
+  // Cloud data is untrusted: re-validate so only structured wsl / ssh fields land in the DB.
   let remoteJson: string | null;
   if (options.replace || snapshot.remote !== undefined) {
-    remoteJson = serializeRemoteJson(normalizeRemoteSshConfig(snapshot.remote));
+    remoteJson = serializeRemoteJson(normalizeProfileRemote(snapshot.remote));
   } else {
     const existingRemote = db
       .prepare(`SELECT remote_json FROM group_layouts WHERE group_id = ?`)
