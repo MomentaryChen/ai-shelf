@@ -29,7 +29,8 @@ import {
   type ModifierKey,
   type ModifierState,
 } from "../lib/keys.js";
-import { TERMINAL_FONT_FAMILY, terminalTheme } from "./theme.js";
+import { getPalette, subscribeTheme } from "../theme-store.js";
+import { TERMINAL_FONT_FAMILY, terminalMinimumContrast, terminalTheme } from "./theme.js";
 import {
   NO_SWIPE_FEEDBACK,
   decideSwipe,
@@ -194,12 +195,12 @@ export class TerminalSession {
     this.mount = options.mount;
     this.onState = options.onState;
 
-    const lightScheme = window.matchMedia("(prefers-color-scheme: light)");
     const initial = options.initialSize;
     this.term = new Terminal({
       cols: initial && isGridSize(initial.cols, initial.rows) ? initial.cols : 80,
       rows: initial && isGridSize(initial.cols, initial.rows) ? initial.rows : 24,
-      theme: terminalTheme(lightScheme.matches),
+      theme: terminalTheme(getPalette()),
+      minimumContrastRatio: terminalMinimumContrast(getPalette()),
       fontFamily: TERMINAL_FONT_FAMILY,
       fontSize: 10,
       lineHeight: TERMINAL_LINE_HEIGHT,
@@ -222,11 +223,15 @@ export class TerminalSession {
     // slower the first time it meets CJK glyphs. `?gpu=1` turns it on to compare.
     if (new URLSearchParams(window.location.search).get("gpu") === "1") this.useGpuRenderer();
 
-    const onScheme = () => {
-      this.term.options.theme = terminalTheme(lightScheme.matches);
-    };
-    lightScheme.addEventListener("change", onScheme);
-    this.cleanups.push(() => lightScheme.removeEventListener("change", onScheme));
+    // The page's theme was changed (or the system's, when it is followed): an
+    // open terminal is repainted at once, by either renderer.
+    this.cleanups.push(
+      subscribeTheme(() => {
+        const palette = getPalette();
+        this.term.options.theme = terminalTheme(palette);
+        this.term.options.minimumContrastRatio = terminalMinimumContrast(palette);
+      }),
+    );
 
     const subscriptions = [
       this.term.onData((data) => this.handleData(data)),

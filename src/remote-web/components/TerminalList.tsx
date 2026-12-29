@@ -17,6 +17,7 @@ import { ConfirmButton } from "./ConfirmButton.js";
 import { Icon, StateGlyph } from "./Icons.js";
 import { BrandRow } from "./Shelf.js";
 import { StatusBadge } from "./StatusBadge.js";
+import { ThemePicker } from "./ThemePicker.js";
 
 export function statusLabel(kind: TerminalStatusKind, messages: Messages): string {
   switch (kind) {
@@ -318,6 +319,7 @@ export function TerminalList(props: TerminalListProps) {
         )}
 
         <footer className="home-foot">
+          <ThemePicker messages={messages} />
           {props.deviceName && <p>{messages.pairedAs(props.deviceName)}</p>}
           <ConfirmButton
             label={messages.unpair}

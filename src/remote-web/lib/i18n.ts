@@ -87,6 +87,11 @@ export interface Messages {
   waitingElsewhere: (count: number) => string;
   exitCodeShort: (code: number) => string;
   pairedAs: (name: string) => string;
+  themeLabel: string;
+  themeWarm: string;
+  themeClassicDark: string;
+  themeClassicLight: string;
+  themeSystem: string;
 
   stateWaiting: string;
   stateRunning: string;
@@ -255,6 +260,11 @@ const en: Messages = {
       : `${count} terminals in other workspaces need your input`,
   exitCodeShort: (code) => `code ${code}`,
   pairedAs: (name) => `Paired as ${name}`,
+  themeLabel: "Theme",
+  themeWarm: "Warm dark",
+  themeClassicDark: "Classic dark",
+  themeClassicLight: "Classic light",
+  themeSystem: "Match system",
 
   stateWaiting: "Needs input",
   stateRunning: "Running",
@@ -425,6 +435,11 @@ const zh: Messages = {
   waitingElsewhere: (count) => `其他工作區有 ${count} 個終端機正在等你輸入`,
   exitCodeShort: (code) => `代碼 ${code}`,
   pairedAs: (name) => `已配對：${name}`,
+  themeLabel: "主題",
+  themeWarm: "暖色深色",
+  themeClassicDark: "經典深色",
+  themeClassicLight: "經典淺色",
+  themeSystem: "跟隨系統",
 
   stateWaiting: "等待輸入",
   stateRunning: "執行中",
