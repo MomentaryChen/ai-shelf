@@ -189,6 +189,33 @@ describe("buildHomeSections", () => {
     assert.deepEqual(ids(one("nope")), []);
   });
 
+  it("lists every profile of the workspace, the ones with nothing open too", () => {
+    // Sidebar order: ops, db, web, api; another workspace's profile is left out.
+    const offers = [
+      offer("ops", "g1", "Work"),
+      offer("db", "g1", "Work"),
+      offer("web", "g1", "Work"),
+      offer("api", "g1", "Work"),
+      offer("blog", "g2", "Home"),
+    ];
+    const sections = buildHomeSections(terminals, one("g1"), offers);
+    assert.deepEqual(
+      sections.map((s) => [s.profileKey, s.rows.length]),
+      // Waiting first (web, api in sidebar order), then the rest in sidebar order.
+      [
+        ["w:web", 2],
+        ["w:api", 3],
+        ["w:ops", 1],
+        ["w:db", 0],
+      ],
+    );
+    assert.equal(sections[3]?.workspaceName, "Work");
+    assert.deepEqual(
+      buildHomeSections([], one("g2"), offers).map((s) => s.profileKey),
+      ["w:blog"],
+    );
+  });
+
   it("puts waiting terminals first in a profile and keeps the desktop's order otherwise", () => {
     assert.deepEqual(ids(one("g1"))[0], ["api", ["a2", "a1", "a3"]]);
   });

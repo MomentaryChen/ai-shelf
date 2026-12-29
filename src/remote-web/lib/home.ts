@@ -178,13 +178,16 @@ export function rowSecondaryText(terminal: RemoteTerminalState): string {
 }
 
 /**
- * The list: the selected workspace's terminals under their profile. Within a
- * profile the terminals that wait for input come first, the rest keep the
- * desktop's order; profiles with a waiting terminal come before the others.
+ * The list: every profile of the selected workspace, with its terminals. A
+ * profile with nothing open is listed too, so a terminal can be started in
+ * it. Within a profile the terminals that wait for input come first, the rest
+ * keep the desktop's order; profiles with a waiting terminal come before the
+ * others, which keep the sidebar's order.
  */
 export function buildHomeSections(
   terminals: readonly RemoteTerminalState[],
   selection: WorkspaceSelection,
+  launchProfiles: readonly RemoteLaunchProfile[] = [],
 ): HomeSection[] {
   const sections = new Map<string, HomeSection>();
   for (const terminal of terminals) {
@@ -207,13 +210,28 @@ export function buildHomeSections(
     if (kind === "waiting") section.waiting += 1;
     section.rows.push({ terminal, kind, secondary: rowSecondaryText(terminal) });
   }
-  const waitingFirst = (a: { waiting: number }, b: { waiting: number }) =>
-    Number(b.waiting > 0) - Number(a.waiting > 0);
+  // The sidebar's order; a profile the desktop no longer offers goes last.
+  const order = new Map<string, number>();
+  for (const profile of launchProfiles) {
+    if (!order.has(profile.profileKey)) order.set(profile.profileKey, order.size);
+    if (!inSelection(profile.workspaceId, selection) || sections.has(profile.profileKey)) continue;
+    sections.set(profile.profileKey, {
+      profileKey: profile.profileKey,
+      profileName: profile.name,
+      workspaceName: profile.group,
+      accentColor: profile.accentColor,
+      rows: [],
+      waiting: 0,
+    });
+  }
+  const place = (section: HomeSection) => order.get(section.profileKey) ?? order.size;
   // Array.prototype.sort is stable, so equals keep the desktop's order.
   for (const section of sections.values()) {
     section.rows.sort((a, b) => Number(b.kind === "waiting") - Number(a.kind === "waiting"));
   }
-  return [...sections.values()].sort(waitingFirst);
+  return [...sections.values()].sort(
+    (a, b) => Number(b.waiting > 0) - Number(a.waiting > 0) || place(a) - place(b),
+  );
 }
 
 // ── Moving between terminals ────────────────────────────────────────────────

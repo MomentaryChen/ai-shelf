@@ -122,6 +122,7 @@ function Section(props: {
           </button>
         )}
       </div>
+      {section.rows.length === 0 && <p className="group-empty">{messages.profileEmpty}</p>}
       <ul className="rows">
         {section.rows.map((row) => (
           <Row
@@ -221,7 +222,10 @@ export interface TerminalListProps {
 export function TerminalList(props: TerminalListProps) {
   const { terminals, messages, launchProfiles, workspaces, selection } = props;
   const connected = props.status === "connected";
-  const sections = useMemo(() => buildHomeSections(terminals, selection), [terminals, selection]);
+  const sections = useMemo(
+    () => buildHomeSections(terminals, selection, launchProfiles),
+    [terminals, selection, launchProfiles],
+  );
   const waiting = sections.reduce((sum, section) => sum + section.waiting, 0);
   const elsewhere = waitingElsewhere(workspaces, selection);
   const several = workspaces.length > 1;

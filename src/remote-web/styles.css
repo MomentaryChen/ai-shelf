@@ -637,6 +637,12 @@ ol {
   line-height: 1.35;
 }
 
+.group-empty {
+  padding: 10px 12px 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 .home-empty p {
   margin-top: 4px;
   font-size: 14px;

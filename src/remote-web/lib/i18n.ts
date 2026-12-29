@@ -74,6 +74,8 @@ export interface Messages {
   listWaiting: (count: number) => string;
   listNoneWaiting: string;
   shelfEmpty: string;
+  /** Under a profile heading that has no terminal. */
+  profileEmpty: string;
   workspaceSwitcher: string;
   workspaceAll: string;
   /** Terminals whose window named no workspace. */
@@ -239,6 +241,7 @@ const en: Messages = {
     count === 1 ? "1 terminal needs your input" : `${count} terminals need your input`,
   listNoneWaiting: "No terminal is waiting for you",
   shelfEmpty: "Nothing on this shelf yet",
+  profileEmpty: "No terminal open",
   workspaceSwitcher: "Workspace",
   workspaceAll: "All",
   workspaceUnnamed: "No workspace",
@@ -412,6 +415,7 @@ const zh: Messages = {
   listWaiting: (count) => `${count} 個終端機正在等你輸入`,
   listNoneWaiting: "現在沒有終端機在等你",
   shelfEmpty: "這一層還是空的",
+  profileEmpty: "尚未開啟終端機",
   workspaceSwitcher: "工作區",
   workspaceAll: "全部",
   workspaceUnnamed: "未分工作區",
