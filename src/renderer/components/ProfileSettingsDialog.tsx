@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ProfileInfo, RemoteSshConfig, SavedCommandSnippet } from "../types";
+import type { ProfileInfo, ProfileRemoteConfig, SavedCommandSnippet } from "../types";
 import { ProfileRemoteSshSection } from "./ProfileRemoteSshSection";
 import { ProfileDialogTabs, type ProfileDialogTab } from "./ProfileDialogTabs";
 import {
@@ -38,7 +38,7 @@ export interface ProfileSettingsPatch {
   savedCommands: SavedCommandSnippet[];
   groupId: string;
   /** null = local profile. */
-  remote: RemoteSshConfig | null;
+  remote: ProfileRemoteConfig | null;
 }
 
 interface Props {
@@ -149,7 +149,7 @@ export function ProfileSettingsDialog({
           <ProfileDialogTabs
             value={tab}
             onChange={setTab}
-            remoteEnabled={remoteDraft.enabled}
+            remoteEnabled={remoteDraft.enabled || remoteDraft.wsl}
             remoteInvalid={remoteTouched && remoteInvalid !== null}
           />
         </div>
@@ -218,6 +218,9 @@ export function ProfileSettingsDialog({
               {t("profile.dialog.browse")}
             </button>
           </div>
+          {remoteDraft.wsl ? (
+            <p className="mt-1.5 text-[10px] font-normal text-chrome-text-dim">{t("profile.wsl.cwdHint")}</p>
+          ) : null}
         </Label>
         )}
 

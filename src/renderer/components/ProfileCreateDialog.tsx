@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ProfileInfo, RemoteSshConfig } from "../types";
+import type { ProfileInfo, ProfileRemoteConfig } from "../types";
 import { ProfileRemoteSshSection } from "./ProfileRemoteSshSection";
 import { ProfileDialogTabs, type ProfileDialogTab } from "./ProfileDialogTabs";
 import {
@@ -48,7 +48,7 @@ interface Props {
     accentColor: string | null;
     broadcastInput: boolean;
     /** null = local profile. */
-    remote: RemoteSshConfig | null;
+    remote: ProfileRemoteConfig | null;
     copyFromProfileId?: string;
   }) => string | void | Promise<string | void>;
   onQuickCreateGroup?: (name: string) => Promise<{ ok: boolean; groupId?: string; error?: string }>;
@@ -259,7 +259,7 @@ export function ProfileCreateDialog({
           <ProfileDialogTabs
             value={tab}
             onChange={setTab}
-            remoteEnabled={remoteDraft.enabled}
+            remoteEnabled={remoteDraft.enabled || remoteDraft.wsl}
             remoteInvalid={remoteTouched && remoteInvalid !== null}
           />
         </div>
@@ -397,6 +397,9 @@ export function ProfileCreateDialog({
               {t("profile.dialog.browse")}
             </button>
           </div>
+          {remoteDraft.wsl ? (
+            <p className="mt-1.5 text-[10px] font-normal text-chrome-text-dim">{t("profile.wsl.cwdHint")}</p>
+          ) : null}
         </Label>
         )}
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
+## [Unreleased]
+
+### Added
+
+- **WSL per profile** — On Windows, Profile settings → **Connection (WSL / SSH)** can open every terminal of that profile in a chosen WSL distro. The shell in Settings and other profiles are not changed. The profile folder can be a Linux path such as `/home/you/project`.
+
 ## [5.6.1] - 2026-12-07
 
 Stay on the cost page when a saved token or session can no longer be queried.

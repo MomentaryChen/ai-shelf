@@ -14,6 +14,7 @@ import {
   Plug,
   Plus,
   Server,
+  SquareTerminal,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -24,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
   MAX_SSH_JUMP_HOSTS,
-  draftToRemote,
+  draftToSsh,
   emptyHopDraft,
   type RemoteSshDraft,
   type RemoteSshField,
@@ -33,6 +34,8 @@ import {
   type SshHopField,
 } from "../utils/remote-ssh";
 import { classifySshFailure } from "../utils/ssh-failure";
+import { installPlatform } from "../utils/install-platform";
+import { WslDistroPicker } from "./WslDistroPicker";
 
 interface Props {
   value: RemoteSshDraft;
@@ -253,7 +256,7 @@ function RouteStop({
   );
 }
 
-/** Remote (SSH) tab: route timeline (this computer → jump hosts → target) + connection test. */
+/** Connection tab: WSL distro, or SSH route timeline (this computer → jump hosts → target) + connection test. */
 export function ProfileRemoteSshSection({ value, onChange, invalid, disabled = false }: Props) {
   const { t } = useLocale();
   const [client, setClient] = useState<{ found: boolean; path: string | null } | null>(null);
@@ -317,7 +320,7 @@ export function ProfileRemoteSshSection({ value, onChange, invalid, disabled = f
     invalid && invalid.hop === hop && invalid.field !== "cwd" ? invalid.field : null;
 
   async function runTest() {
-    const remote = draftToRemote(value);
+    const remote = draftToSsh(value);
     if (!remote || invalid) return;
     setShowOutput(false);
     setTest({ status: "testing" });
@@ -357,6 +360,48 @@ export function ProfileRemoteSshSection({ value, onChange, invalid, disabled = f
 
   return (
     <div role="tabpanel" id="profile-tabpanel-remote" aria-labelledby="profile-tab-remote" className="ui-view-rise mb-2 space-y-3">
+      {installPlatform() === "win32" || value.wsl ? (
+        <div
+          className={cn(
+            "rounded-lg border p-3 transition-colors",
+            value.wsl ? "border-accent/40 bg-accent/5" : "border-chrome-border-subtle hover:border-chrome-border-hover",
+          )}
+        >
+          <label className="flex cursor-pointer items-start gap-3">
+            <span
+              className={cn(
+                "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
+                value.wsl ? "bg-accent/15 text-accent" : "bg-chrome-surface text-chrome-text-subtle",
+              )}
+            >
+              <SquareTerminal className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-medium text-chrome-text">{t("profile.wsl.enable")}</span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-chrome-text-dim">{t("profile.wsl.hint")}</span>
+            </span>
+            <Checkbox
+              className="mt-1"
+              checked={value.wsl}
+              onCheckedChange={(v) => set({ wsl: v === true, enabled: false })}
+              disabled={disabled}
+            />
+          </label>
+          {value.wsl ? (
+            <>
+              <WslDistroPicker
+                value={value.wslDistro}
+                onChange={(wslDistro) => set({ wslDistro })}
+                disabled={disabled}
+              />
+              <p className="mt-1.5 text-[10.5px] leading-snug text-chrome-text-dim">
+                {t("profile.remote.appliesOnRestart")}
+              </p>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
       <label
         className={cn(
           "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
@@ -378,7 +423,7 @@ export function ProfileRemoteSshSection({ value, onChange, invalid, disabled = f
         <Checkbox
           className="mt-1"
           checked={value.enabled}
-          onCheckedChange={(v) => set({ enabled: v === true })}
+          onCheckedChange={(v) => set({ enabled: v === true, wsl: false })}
           disabled={disabled}
         />
       </label>

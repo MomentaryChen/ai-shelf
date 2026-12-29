@@ -558,8 +558,11 @@ export const zh: Record<MessageKey, string> = {
   "profile.remote.legend": "遠端（SSH）",
   "profile.tab.label": "Profile 設定分頁",
   "profile.tab.general": "一般",
-  "profile.tab.remote": "遠端（SSH）",
-  "profile.remote.cwdReplacesLocal": "此 profile 透過 SSH 連線，起始目錄請在「遠端（SSH）」分頁設定。",
+  "profile.tab.remote": "連線（WSL／SSH）",
+  "profile.wsl.enable": "所有 terminal 在 WSL 中開啟",
+  "profile.wsl.hint": "只有這個 profile 使用下方的發行版，不影響「設定」裡的全域 shell。",
+  "profile.wsl.cwdHint": "此 profile 會在 WSL 中開啟。選定發行版後可直接填 Linux 路徑，例如 /home/you/project。放在 Windows 磁碟的資料夾會比較慢。",
+  "profile.remote.cwdReplacesLocal": "此 profile 透過 SSH 連線，起始目錄請在「連線（WSL／SSH）」分頁設定。",
   "profile.remote.enable": "所有 terminal 透過 SSH 連線",
   "profile.remote.hint": "此 profile 的所有 terminal 都會開在遠端主機上，使用本機的 ssh 與 ~/.ssh/config。密碼在 terminal 內輸入，不會儲存。",
   "profile.remote.host": "主機",
@@ -949,7 +952,7 @@ export const zh: Record<MessageKey, string> = {
   "terminal.newOutput": "新輸出",
   "terminal.ssh.exitedPrompt": "[SSH 連線已結束 — 按 R 重新連線，其他鍵關閉]",
   "terminal.ssh.fail.keyfile":
-    "SSH：無法使用私鑰（檔案不存在、格式錯誤、權限或密碼不對）。請檢查 Profile 設定 → 遠端（SSH）的私鑰路徑。",
+    "SSH：無法使用私鑰（檔案不存在、格式錯誤、權限或密碼不對）。請檢查 Profile 設定 → 連線（WSL／SSH）的私鑰路徑。",
   "terminal.ssh.fail.auth": "SSH：認證失敗。請確認使用者名稱，以及金鑰已加入 ssh-agent 或 ~/.ssh/config（或指定私鑰檔案）。",
   "terminal.ssh.fail.hostkey":
     "SSH：主機金鑰與 known_hosts 不符。若伺服器重裝過，請移除舊紀錄（ssh-keygen -R <主機>）後重新連線。",
