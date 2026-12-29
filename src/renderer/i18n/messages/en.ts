@@ -410,6 +410,11 @@ export const en = {
   "settings.remote.startFailedUnknown": "The local server did not start.",
   "settings.remote.address": "Address",
   "settings.remote.addressDetected": "Detected from Tailscale.",
+  "settings.remote.addressLan": "Local network address. This connection is not encrypted.",
+  "settings.remote.lanEnable": "Also allow direct connections on the local network (HTTP)",
+  "settings.remote.lanHint":
+    "Off by default. Without HTTPS, anyone on the same network can read what your terminals show and take over a paired session. Turn it on only on a network you trust. Windows may ask you to allow AI Shelf through the firewall.",
+  "settings.remote.lanNoAddress": "This computer has no local network address right now.",
   "settings.remote.addressCustom": "Using the address you entered.",
   "settings.remote.addressCustomDetected":
     "Using the address you entered. Tailscale reports {url}.",
@@ -424,7 +429,7 @@ export const en = {
   "settings.remote.addressInvalid":
     "Enter an address that starts with https://, for example https://pc.tail1234.ts.net.",
   "settings.remote.publishHint":
-    "The server only accepts connections from this computer (127.0.0.1:{port}). To open it from your phone, publish it to your tailnet over HTTPS. Run this once in a terminal:",
+    "The server only accepts connections from this computer (127.0.0.1:{port}). To open it from your phone, put an HTTPS address in front of it: Tailscale, Cloudflare Tunnel, ngrok, or your own reverse proxy all work. Enter that address above. With Tailscale the address is detected for you after running this once:",
   "settings.remote.copy": "Copy",
   "settings.remote.copied": "Copied",
   "settings.remote.devices": "Devices",

@@ -473,6 +473,37 @@ describe("remote server", () => {
     assert.match(res.headers["set-cookie"]![0], /HttpOnly; SameSite=Strict; Path=\//);
   });
 
+  it("serves a local network address over plain HTTP only when allowed", async () => {
+    const lanHost = "192.168.1.20";
+    const lanPair = () =>
+      http("POST", "/api/pair", {
+        host: `${lanHost}:${port}`,
+        headers: { "Content-Type": "application/json", Origin: `http://${lanHost}:${port}` },
+        body: JSON.stringify({ code: "good-code" }),
+      });
+
+    await boot();
+    assert.equal((await http("GET", "/", { host: `${lanHost}:${port}` })).status, 421);
+    assert.equal((await lanPair()).status, 421);
+    await server.stop();
+
+    await boot({ lanHosts: () => [lanHost] });
+    const paired = await lanPair();
+    assert.equal(paired.status, 200);
+    const cookie = String(paired.headers["set-cookie"]);
+    assert.match(cookie, /HttpOnly/);
+    assert.doesNotMatch(cookie, /Secure/);
+    // The public name still has to be HTTPS.
+    const plainPublic = await http("POST", "/api/pair", {
+      headers: {
+        "Content-Type": "application/json",
+        Origin: PUBLIC_ORIGIN.replace("https:", "http:"),
+      },
+      body: JSON.stringify({ code: "good-code" }),
+    });
+    assert.equal(plainPublic.status, 403);
+  });
+
   it("refuses to pair without an allowed Origin", async () => {
     await boot();
     const noOrigin = await http("POST", "/api/pair", {

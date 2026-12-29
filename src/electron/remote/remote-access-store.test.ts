@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -29,7 +29,7 @@ const device: RemoteDeviceRecord = {
   createdAt: 1000,
   lastSeenAt: 2000,
 };
-const DEFAULTS = { enabled: false, baseUrl: null, devices: [] };
+const DEFAULTS = { enabled: false, baseUrl: null, lan: false, devices: [] };
 
 describe("readRemoteAccessPrefs", () => {
   it("returns defaults for a missing file", () => {
@@ -53,7 +53,7 @@ describe("readRemoteAccessPrefs", () => {
     const prefs = readRemoteAccessPrefs(
       fileWith(JSON.stringify({ enabled: true, baseUrl: "ftp://x", devices: "nope" })),
     );
-    assert.deepEqual(prefs, { enabled: true, baseUrl: null, devices: [] });
+    assert.deepEqual(prefs, { enabled: true, baseUrl: null, lan: false, devices: [] });
     assert.equal(
       readRemoteAccessPrefs(fileWith('{"baseUrl":"https://PC.tail1.ts.net/"}')).baseUrl,
       "https://pc.tail1.ts.net",
@@ -89,7 +89,12 @@ describe("readRemoteAccessPrefs", () => {
 describe("writeRemoteAccessPrefs", () => {
   it("round-trips, creating the folder and leaving no temp file", () => {
     const path = freshPath();
-    const prefs = { enabled: true, baseUrl: "https://pc.tail1.ts.net", devices: [device] };
+    const prefs = {
+      enabled: true,
+      baseUrl: "https://pc.tail1.ts.net",
+      lan: true,
+      devices: [device],
+    };
     writeRemoteAccessPrefs(path, prefs);
     assert.deepEqual(readRemoteAccessPrefs(path), prefs);
     assert.deepEqual(readdirSync(join(path, "..")), ["remote-access.json"]);
@@ -97,8 +102,8 @@ describe("writeRemoteAccessPrefs", () => {
 
   it("replaces an existing file", () => {
     const path = freshPath();
-    writeRemoteAccessPrefs(path, { enabled: true, baseUrl: null, devices: [device] });
-    writeRemoteAccessPrefs(path, { enabled: false, baseUrl: null, devices: [] });
+    writeRemoteAccessPrefs(path, { enabled: true, baseUrl: null, lan: false, devices: [device] });
+    writeRemoteAccessPrefs(path, { enabled: false, baseUrl: null, lan: false, devices: [] });
     assert.deepEqual(readRemoteAccessPrefs(path), DEFAULTS);
     assert.deepEqual(readdirSync(join(path, "..")), ["remote-access.json"]);
   });
@@ -108,21 +113,28 @@ describe("writeRemoteAccessPrefs", () => {
     writeRemoteAccessPrefs(path, {
       enabled: true,
       baseUrl: "https://pc.tail1.ts.net/path?q=1",
+      lan: false,
       devices: [{ ...device, token: "secret" } as RemoteDeviceRecord],
     });
     const raw = JSON.parse(readFileSync(path, "utf8"));
-    assert.deepEqual(raw, { enabled: true, baseUrl: "https://pc.tail1.ts.net", devices: [device] });
+    assert.deepEqual(raw, {
+      enabled: true,
+      baseUrl: "https://pc.tail1.ts.net",
+      lan: false,
+      devices: [device],
+    });
   });
 
   it("keeps the old file and cleans up when the write fails", () => {
     const path = freshPath();
-    writeRemoteAccessPrefs(path, { enabled: true, baseUrl: null, devices: [device] });
+    writeRemoteAccessPrefs(path, { enabled: true, baseUrl: null, lan: false, devices: [device] });
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     assert.throws(() =>
       writeRemoteAccessPrefs(path, {
         enabled: true,
         baseUrl: null,
+        lan: false,
         devices: [{ ...device, name: cyclic as unknown as string }],
       }),
     );
@@ -181,5 +193,16 @@ describe("normalizeRemoteBaseUrl", () => {
     for (const input of rejected) {
       assert.equal(normalizeRemoteBaseUrl(input), null, String(input));
     }
+  });
+});
+
+describe("readRemoteAccessPrefs lan flag", () => {
+  it("is on only for a literal true", () => {
+    const path = freshPath();
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, JSON.stringify({ enabled: true, lan: "yes" }));
+    assert.equal(readRemoteAccessPrefs(path).lan, false);
+    writeFileSync(path, JSON.stringify({ enabled: true, lan: true }));
+    assert.equal(readRemoteAccessPrefs(path).lan, true);
   });
 });

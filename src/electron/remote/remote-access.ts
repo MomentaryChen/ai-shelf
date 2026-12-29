@@ -3,6 +3,7 @@
  * settings IPC, and adapts the PTY layer in main.ts to `RemotePtyBridge`.
  */
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import QRCode from "qrcode";
 import {
@@ -20,6 +21,7 @@ import {
   writeRemoteAccessPrefs,
   type RemoteAccessPrefs,
 } from "./remote-access-store.js";
+import { lanAddresses } from "./lan-addresses.js";
 import { RemoteAuth } from "./remote-pairing.js";
 import { createRemoteServer, type RemoteServer } from "./remote-server.js";
 import { RemoteTerminalRegistry, sanitizeRemoteTerminals } from "./remote-terminal-registry.js";
@@ -170,8 +172,26 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     },
   };
 
+  let lanCache: { at: number; hosts: string[] } = { at: 0, hosts: [] };
+
+  /** This machine's local network addresses; empty unless the user allowed plain HTTP. */
+  function lanHosts(): string[] {
+    if (!prefs.lan) return [];
+    // Asked on every request, and the list only changes when a network does.
+    if (Date.now() - lanCache.at > 5_000) {
+      lanCache = { at: Date.now(), hosts: lanAddresses(networkInterfaces()) };
+    }
+    return lanCache.hosts;
+  }
+
+  function lanUrls(): string[] {
+    const usedPort = port ?? resolveRemotePort();
+    return lanHosts().map((host) => `http://${host}:${String(usedPort)}`);
+  }
+
+  /** An encrypted address wins; the local network one is the fallback. */
   function effectiveBaseUrl(): string | null {
-    return prefs.baseUrl ?? detectedBaseUrl;
+    return prefs.baseUrl ?? detectedBaseUrl ?? lanUrls()[0] ?? null;
   }
 
   function state(): RemoteAccessState {
@@ -182,6 +202,8 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       port: port ?? resolveRemotePort(),
       baseUrl: prefs.baseUrl,
       detectedBaseUrl,
+      lanEnabled: prefs.lan,
+      lanUrls: lanUrls(),
       devices: auth.listDevices().map((d) => ({
         id: d.id,
         name: d.name,
@@ -241,6 +263,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
             (h): h is string => h !== null,
           );
         },
+        lanHosts: prefs.lan ? lanHosts : undefined,
         onConnectionsChanged: queueBroadcast,
       });
       try {
@@ -283,6 +306,22 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
       await Promise.all([startServer(), refreshTailscale(true)]);
     } else {
       await stopServer();
+    }
+    return state();
+  });
+
+  ipcMain.handle(REMOTE_IPC.setLanEnabled, async (event, enabled: unknown) => {
+    if (!fromApp(event)) throw new Error("forbidden");
+    const next = enabled === true;
+    if (next !== prefs.lan) {
+      prefs.lan = next;
+      lanCache = { at: 0, hosts: [] };
+      savePrefs();
+      if (prefs.enabled) {
+        // The listening address changes, so the server has to come up again.
+        await stopServer();
+        await startServer();
+      }
     }
     return state();
   });

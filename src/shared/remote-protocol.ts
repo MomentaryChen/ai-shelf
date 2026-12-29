@@ -244,6 +244,8 @@ export const REMOTE_IPC = {
   setEnabled: "remote-access-set-enabled",
   /** invoke (baseUrl: string | null) → RemoteAccessState; null means "use the detected one" */
   setBaseUrl: "remote-access-set-base-url",
+  /** invoke (enabled: boolean) → RemoteAccessState; restarts the server on the other interface set */
+  setLanEnabled: "remote-access-set-lan-enabled",
   /** invoke () → RemotePairingOffer | { error: string }; replaces any earlier offer */
   createPairing: "remote-access-create-pairing",
   /** invoke () → void; kills the offer on screen */
@@ -275,6 +277,10 @@ export interface RemoteAccessState {
   baseUrl: string | null;
   /** Origin worked out from `tailscale status`, when Tailscale is running. */
   detectedBaseUrl: string | null;
+  /** Plain-HTTP access from the local network is switched on. Off by default. */
+  lanEnabled: boolean;
+  /** `http://<address>:<port>` for each local network address, when `lanEnabled`. */
+  lanUrls: string[];
   devices: RemoteDeviceInfo[];
   connectedCount: number;
   error: string | null;

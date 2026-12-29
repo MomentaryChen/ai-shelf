@@ -1412,6 +1412,7 @@ export interface ElectronAPI {
   remoteAccessSetEnabled: (enabled: boolean) => Promise<RemoteAccessState>;
   /** Null goes back to the address detected from Tailscale. */
   remoteAccessSetBaseUrl: (baseUrl: string | null) => Promise<RemoteAccessState>;
+  remoteAccessSetLanEnabled: (enabled: boolean) => Promise<RemoteAccessState>;
   /** Replaces any pairing code already on screen. */
   remoteAccessCreatePairing: () => Promise<RemotePairingOffer | { error: string }>;
   remoteAccessCancelPairing: () => Promise<void>;

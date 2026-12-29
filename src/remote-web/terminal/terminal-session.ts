@@ -19,6 +19,7 @@ import {
   type GridSize,
 } from "../lib/font-fit.js";
 import { isTerminalReply, splitInput } from "../lib/input.js";
+import { nextSgrMouseMode, wheelReport } from "../lib/wheel.js";
 import {
   NO_MODIFIERS,
   applyStickyModifiers,
@@ -69,6 +70,24 @@ export interface TerminalSessionOptions {
 }
 
 const FIT_DEBOUNCE_MS = 250;
+const FIT_PREFERENCE_KEY = "aishelf.remote.fit";
+
+/** Fit is the default; only an explicit "off" is remembered as mirror. */
+function readFitPreference(): boolean {
+  try {
+    return window.localStorage.getItem(FIT_PREFERENCE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function writeFitPreference(fit: boolean): void {
+  try {
+    window.localStorage.setItem(FIT_PREFERENCE_KEY, fit ? "1" : "0");
+  } catch {
+    /* private mode: the choice lasts for this page only */
+  }
+}
 /** Arrow keys sent per drag step in a full-screen program; keeps a fling from flooding it. */
 const MAX_ARROWS_PER_STEP = 5;
 
@@ -124,6 +143,10 @@ export class TerminalSession {
   /** Keep the cursor row in view; off while the user is panning around. */
   private followCursor = true;
   private lineRemainder = 0;
+  /** The program asked for SGR mouse reports (DECSET 1006). */
+  private sgrMouse = false;
+  /** Size each terminal to this phone on opening it, until the user says otherwise. */
+  private wantFit = readFitPreference();
   private pasting = false;
   private disposed = false;
 
@@ -176,6 +199,15 @@ export class TerminalSession {
 
     const subscriptions = [
       this.term.onData((data) => this.handleData(data)),
+      // Returning false leaves the sequence to xterm.js; this only listens in.
+      this.term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
+        this.sgrMouse = nextSgrMouseMode(this.sgrMouse, params.flat(), true);
+        return false;
+      }),
+      this.term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (params) => {
+        this.sgrMouse = nextSgrMouseMode(this.sgrMouse, params.flat(), false);
+        return false;
+      }),
       this.term.onWriteParsed(() => this.scheduleFollow()),
       this.term.onScroll(() => this.syncScrolledUp()),
     ];
@@ -267,6 +299,8 @@ export class TerminalSession {
 
   /** Switch between drawing the desktop's size and resizing the PTY to this phone. */
   toggleFit(): void {
+    this.wantFit = this.state.mode === "mirror";
+    writeFitPreference(this.wantFit);
     if (this.state.mode === "mirror") {
       if (!this.canSendInput()) return;
       this.restoreSize = { cols: this.term.cols, rows: this.term.rows };
@@ -399,9 +433,19 @@ export class TerminalSession {
       case "snapshot": {
         if (message.sessionId !== this.sessionId) return;
         // A second snapshot on the same attach replaces what was drawn.
+        const firstOfAttach = !this.gate.attached;
         if (this.gate.attached) this.gate = createPtyReplayGate();
+        if (firstOfAttach) {
+          // A new attach starts from the desktop's size: the server put it back
+          // when the last connection ended, so an earlier fit no longer holds.
+          window.clearTimeout(this.fitTimer);
+          this.restoreSize = null;
+          this.lastRequest = null;
+          if (this.state.mode !== "mirror") this.patch({ mode: "mirror" });
+        }
         // In band, not `term.reset()`: that leaves xterm's queued writes alone, and
         // they would then be parsed onto the fresh screen ahead of the snapshot.
+        this.sgrMouse = false;
         this.term.write("\x1bc");
         this.applyPtySize(message.cols, message.rows);
         for (const chunk of completePtyReplay(this.gate, message.buffer, message.endSeq)) {
@@ -416,6 +460,17 @@ export class TerminalSession {
           scrolledUp: false,
         });
         this.scheduleFollow();
+        if (
+          firstOfAttach &&
+          this.wantFit &&
+          message.alive &&
+          isGridSize(message.cols, message.rows)
+        ) {
+          this.restoreSize = { cols: message.cols, rows: message.rows };
+          this.patch({ mode: "fit" });
+          this.layout();
+          this.requestFit();
+        }
         return;
       }
       case "data": {
@@ -520,6 +575,22 @@ export class TerminalSession {
     if (lines === 0) return;
     this.lineRemainder -= lines;
 
+    const mouse = this.term.modes.mouseTrackingMode;
+    if (mouse !== "none" && mouse !== "x10") {
+      // The program scrolls its own view (Claude Code, vim, less with mouse on).
+      // Arrow keys here would walk its input history instead of the transcript.
+      if (!this.canSendInput()) return;
+      const report = wheelReport(
+        lines < 0 ? "up" : "down",
+        Math.ceil(this.term.cols / 2),
+        Math.ceil(this.term.rows / 2),
+        this.sgrMouse,
+      );
+      if (!report) return;
+      const count = Math.min(Math.abs(lines), MAX_ARROWS_PER_STEP);
+      this.connection.send({ t: "input", sessionId: this.sessionId, data: report.repeat(count) });
+      return;
+    }
     if (this.term.buffer.active.type === "alternate") {
       // Full-screen programs have no scrollback; xterm.js sends arrows for the wheel too.
       if (!this.canSendInput()) return;

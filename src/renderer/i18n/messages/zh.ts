@@ -392,6 +392,11 @@ export const zh: Record<MessageKey, string> = {
   "settings.remote.startFailedUnknown": "本機伺服器未能啟動。",
   "settings.remote.address": "位址",
   "settings.remote.addressDetected": "由 Tailscale 偵測。",
+  "settings.remote.addressLan": "區域網路位址。這個連線沒有加密。",
+  "settings.remote.lanEnable": "同時允許區域網路直接連線（HTTP）",
+  "settings.remote.lanHint":
+    "預設關閉。沒有 HTTPS 時，同一個網路上的任何人都能看到終端機的內容，並接管已配對的工作階段。只在你信任的網路上開啟。Windows 可能會詢問是否允許 AI Shelf 通過防火牆。",
+  "settings.remote.lanNoAddress": "這台電腦目前沒有區域網路位址。",
   "settings.remote.addressCustom": "使用你輸入的位址。",
   "settings.remote.addressCustomDetected": "使用你輸入的位址。Tailscale 回報的位址是 {url}。",
   "settings.remote.addressMissing":
@@ -404,7 +409,7 @@ export const zh: Record<MessageKey, string> = {
   "settings.remote.addressClear": "移除",
   "settings.remote.addressInvalid": "請輸入以 https:// 開頭的位址，例如 https://pc.tail1234.ts.net。",
   "settings.remote.publishHint":
-    "伺服器只接受這台電腦本機的連線（127.0.0.1:{port}）。要從手機開啟，需透過 HTTPS 發布到你的 tailnet。在終端機執行一次：",
+    "伺服器只接受這台電腦本機的連線（127.0.0.1:{port}）。要從手機開啟，需要在它前面放一個 HTTPS 位址：Tailscale、Cloudflare Tunnel、ngrok 或你自己的反向代理都可以，再把該位址填在上方。使用 Tailscale 時，執行一次下列指令後位址會自動偵測：",
   "settings.remote.copy": "複製",
   "settings.remote.copied": "已複製",
   "settings.remote.devices": "裝置",

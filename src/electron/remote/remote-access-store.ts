@@ -5,6 +5,8 @@ import type { RemoteDeviceRecord } from "./remote-pairing.js";
 export interface RemoteAccessPrefs {
   enabled: boolean;
   baseUrl: string | null;
+  /** Also serve the local network over plain HTTP. */
+  lan: boolean;
   devices: RemoteDeviceRecord[];
 }
 
@@ -17,7 +19,7 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 const DEV_HTTP_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 function defaults(): RemoteAccessPrefs {
-  return { enabled: false, baseUrl: null, devices: [] };
+  return { enabled: false, baseUrl: null, lan: false, devices: [] };
 }
 
 /**
@@ -97,6 +99,8 @@ export function readRemoteAccessPrefs(filePath: string): RemoteAccessPrefs {
     // Strictly `true`: a damaged file must never switch remote access on.
     enabled: raw.enabled === true,
     baseUrl: normalizeRemoteBaseUrl(raw.baseUrl),
+    // Strictly `true`, like `enabled`: this one drops the encryption.
+    lan: raw.lan === true,
     devices,
   };
 }
@@ -106,6 +110,7 @@ export function writeRemoteAccessPrefs(filePath: string, prefs: RemoteAccessPref
   const body: RemoteAccessPrefs = {
     enabled: prefs.enabled,
     baseUrl: normalizeRemoteBaseUrl(prefs.baseUrl),
+    lan: prefs.lan,
     devices: prefs.devices.map((d) => ({
       id: d.id,
       name: d.name,

@@ -63,13 +63,19 @@ export interface RemoteServerOptions {
   port: number;
   /** Hostnames (no scheme/port) allowed in Host and Origin besides localhost/127.0.0.1. Called per request. */
   allowedHosts: () => string[];
+  /**
+   * Direct access from the local network, without TLS. When set, the server
+   * listens on every interface and these addresses (this machine's own) may be
+   * used over plain HTTP, with a cookie that is not marked Secure.
+   */
+  lanHosts?: () => string[];
   /** Fired when a device's socket opens or closes. */
   onConnectionsChanged?: () => void;
   tuning?: Partial<RemoteServerTuning>;
 }
 
 export interface RemoteServer {
-  /** Listens on 127.0.0.1 only. */
+  /** Listens on 127.0.0.1, or on every interface when `lanHosts` is set. */
   start(): Promise<{ port: number }>;
   /** Closes every socket and keep-alive connection, then resolves. */
   stop(): Promise<void>;
@@ -195,9 +201,15 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
 
   // ── Request gating ────────────────────────────────────────────────────────
 
+  /** Reached without TLS: loopback always, this machine's LAN addresses when allowed. */
+  function isPlainHttpHost(hostname: string): boolean {
+    if (LOCAL_HOSTS.has(hostname)) return true;
+    return options.lanHosts?.().includes(hostname) ?? false;
+  }
+
   function isAllowedHostname(hostname: string | null): hostname is string {
     if (!hostname) return false;
-    if (LOCAL_HOSTS.has(hostname)) return true;
+    if (isPlainHttpHost(hostname)) return true;
     return options.allowedHosts().some((h) => normalizeHostname(h.trim()) === hostname);
   }
 
@@ -227,7 +239,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
     }
     const hostname = normalizeHostname(from.hostname);
     if (!isAllowedHostname(hostname)) return false;
-    if (from.protocol !== "https:" && !(from.protocol === "http:" && LOCAL_HOSTS.has(hostname))) {
+    if (from.protocol !== "https:" && !(from.protocol === "http:" && isPlainHttpHost(hostname))) {
       return false;
     }
     return hostname === normalizeHostname(to.hostname) && from.port === to.port;
@@ -244,7 +256,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
 
   function cookie(value: string, maxAgeSeconds: number, host: string): string {
     // tailscale serve terminates TLS, so only a direct loopback visit is plain HTTP.
-    const secure = LOCAL_HOSTS.has(host) ? "" : "; Secure";
+    const secure = isPlainHttpHost(host) ? "" : "; Secure";
     return `${REMOTE_COOKIE_NAME}=${encodeURIComponent(value)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${String(maxAgeSeconds)}${secure}`;
   }
 
@@ -623,7 +635,7 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       };
       httpServer.once("error", onError);
       httpServer.once("listening", onListening);
-      httpServer.listen(options.port, "127.0.0.1");
+      httpServer.listen(options.port, options.lanHosts ? "0.0.0.0" : "127.0.0.1");
     });
 
     const addr = httpServer.address();
