@@ -17,6 +17,7 @@
     "build:desktop": "pnpm run build",
     "typecheck": "node scripts/typecheck.mjs",
     "test": "tsx --test \"src/**/*.test.ts\" \"packages/cli/src/**/*.test.ts\"",
+    "test:related": "node scripts/test-related.mjs",
     "dev": "tsc --watch",
     "dev:cli": "pnpm --filter ai-shelf run dev",
     "dev:renderer": "vite",

@@ -26,6 +26,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The related-tests step compares against the base branch.
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -52,5 +55,15 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Unit tests
+      # A feature PR runs the tests its change can affect: the test files it
+      # touches and every test that imports a changed file. The script falls back
+      # to the whole suite when the change is one that can affect any test
+      # (dependencies, tsconfig, this workflow).
+      - name: Unit tests (related to the change)
+        if: github.base_ref != 'main'
+        run: node scripts/test-related.mjs --base "origin/${{ github.base_ref }}"
+
+      # Only `release/*` merges into main, so this is the release run.
+      - name: Unit tests (all, release)
+        if: github.base_ref == 'main'
         run: pnpm test

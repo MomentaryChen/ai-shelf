@@ -25,6 +25,8 @@ AI Shelf is a pnpm monorepo with two workspaces:
 | Lint | `pnpm lint` (recursive ESLint across workspaces) |
 | Format check | `pnpm format:check` (Prettier) |
 | Run Electron | `pnpm electron` (builds first) or `pnpm electron:dev` (skips build) |
+| Unit tests for a change | `pnpm test:related` (tests the current branch's changes can affect, against `origin/develop`; `--list` to preview) |
+| All unit tests | `pnpm test` (releases; CI runs it only on PRs into `main`) |
 | E2E tests | `pnpm test:e2e` (Playwright + Electron; requires display server) |
 | Docs screenshots | `pnpm gen:docs-assets` (Windows + ffmpeg; before release — see `docs/RELEASE.md`) |
 
