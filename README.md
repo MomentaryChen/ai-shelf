@@ -57,6 +57,7 @@ The desktop app and `ai-shelf` share one SQLite database. **Profile Groups** spl
 - **Tasks** — saved prompts: pick a profile, click the card, and a new pane starts its agent CLI and sends the prompt; a task keeps one terminal, so a second click switches to it. Prompts can use `{{name}}` placeholders, and each run is kept with its output (built-in templates)
 - **Profiles sidebar** — create/rename/delete profiles; each profile stores split-pane layout in SQLite
 - **External launch** — Windows Terminal / PowerShell / CMD on Windows; `$SHELL` (bash / zsh / fish / sh) on macOS and Linux
+- **Remote access** — a paired phone browser can see and type into the open terminals; off by default, end-to-end encrypted, reached through Tailscale or another HTTPS address → [docs/remote-access.md](docs/remote-access.md) · [繁體中文版](docs/remote-access.zh-TW.md)
 - **Cloud backup** — optional Google sign-in to back up profiles (manual sync; see in-app Account settings)
 - **Detached windows** — optional pop-out chat and settings windows
 - **Themes** — light / dark / follow system (React + Tailwind CSS v4)
@@ -301,6 +302,8 @@ ai-shelf/                 # root workspace (Electron app + inventory CLI)
 │       └── tui/                  # neo-blessed terminal UI
 ├── docs/pages.md                 # Desktop UI walkthrough (EN)
 ├── docs/pages.zh-TW.md           # Desktop UI walkthrough (zh-TW)
+├── docs/remote-access.md         # Remote access guide (EN)
+├── docs/remote-access.zh-TW.md   # Remote access guide (zh-TW)
 ├── tests/e2e/                    # Playwright tests
 └── scripts/                      # gen-icon, rebuild-native
 ```
