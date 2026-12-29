@@ -79,6 +79,7 @@ import {
   type BackgroundAgentOptions,
   type BackgroundAgentPane,
 } from "../hooks/usePaneAgentAwareness";
+import { buildRemoteTerminals, type RemoteTerminalProfile } from "../terminal/remote-terminals";
 import {
   enqueuePaneNotice,
   strongestAttention,
@@ -2197,6 +2198,44 @@ function ChatTabInner({
     const hidden = new Set([...minimizedPaneIds, ...poppedOutPaneIds]);
     setFocusedPaneId(focusAfterPopOut(layoutRef.current, hidden, focusedPaneId, focusedPaneId));
   }, [focusedPaneId, poppedOutPaneIds, minimizedPaneIds]);
+
+  // Tell main which terminals are open here, so a paired phone can list and attach to them.
+  const lastRemoteSyncRef = useRef("");
+  useEffect(() => {
+    const profiles: RemoteTerminalProfile[] = [];
+    if (layout) {
+      profiles.push({
+        profileKey: activeProfile ? profileKeyOf(activeProfile) : "",
+        profileName: activeProfile?.name ?? "",
+        accentColor: activeProfile?.accentColor ?? null,
+        panes: collectPanes(layout),
+        labels: paneLabels,
+        agentStates: paneAgentStates,
+      });
+    }
+    const background = new Map<string, RemoteTerminalProfile & { panes: PaneInfo[] }>();
+    for (const entry of backgroundProfilePanes) {
+      const key = `${entry.workspaceId}:${entry.profileId}`;
+      let group = background.get(key);
+      if (!group) {
+        const profile = profileByKey(key);
+        group = {
+          profileKey: key,
+          profileName: profile?.name ?? "",
+          accentColor: profile?.accentColor ?? null,
+          panes: [],
+        };
+        background.set(key, group);
+      }
+      group.panes.push(entry.pane);
+    }
+    profiles.push(...background.values());
+    const terminals = buildRemoteTerminals(profiles, paneDisplayLabels);
+    const serialized = JSON.stringify(terminals);
+    if (serialized === lastRemoteSyncRef.current) return;
+    lastRemoteSyncRef.current = serialized;
+    window.api.remoteTerminalsSync(terminals);
+  }, [activeProfile, layout, paneLabels, paneAgentStates, backgroundProfilePanes, profileByKey]);
 
   // Declare every view to main, which opens / updates / closes the windows to match.
   const lastViewSyncRef = useRef("");

@@ -20,6 +20,7 @@
     "dev": "tsc --watch",
     "dev:cli": "pnpm --filter ai-shelf run dev",
     "dev:renderer": "vite",
+    "dev:remote": "vite --config vite.remote.config.ts",
     "start": "node dist/cli.js",
     "electron": "pnpm build && electron .",
     "electron:dev": "electron .",

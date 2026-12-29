@@ -196,6 +196,7 @@ import { registerSettingsHandlers } from "./settings-handlers.js";
 import { registerClaudeSettingsHandlers } from "./claude-settings-handlers.js";
 import { registerSyncHandlers } from "./sync-handlers.js";
 import { getRendererPageUrl, startRendererServer, stopRendererServer } from "./renderer-server.js";
+import { initRemoteAccess, type RemoteAccessTap } from "./remote/remote-access.js";
 import { RENDERER_SESSION_PARTITION } from "./session-partition.js";
 import { registerUsageHandlers } from "./usage-handlers.js";
 import { registerPortsHandlers } from "./ports-handlers.js";
@@ -312,6 +313,8 @@ function getTrayDeps(): TrayDeps {
 }
 
 const RENDERER_DIR = join(import.meta.dirname, "..", "renderer");
+/** Phone bundle for remote access (vite.remote.config.ts). */
+const REMOTE_WEB_DIR = join(import.meta.dirname, "..", "remote");
 /** Windows prefers .ico; macOS/Linux use PNG (also used by electron-builder). */
 const APP_ICON = join(
   import.meta.dirname,
@@ -1500,6 +1503,9 @@ type PtySessionMeta = {
 };
 const PTY_META = new Map<string, PtySessionMeta>();
 
+/** Paired phones watching PTY output; null until the app is ready. */
+let remoteAccess: RemoteAccessTap | null = null;
+
 const DEFAULT_PTY_BUFFER_MAX_CHARS = 4 * 1024 * 1024;
 const MIN_PTY_BUFFER_MAX_CHARS = 256 * 1024;
 const MAX_PTY_BUFFER_MAX_CHARS = 64 * 1024 * 1024;
@@ -1802,9 +1808,12 @@ function clearPtyBuffer(sessionId: string) {
 function broadcastPtyData(sessionId: string, data: string) {
   appendPtyBuffer(sessionId, data);
   queuePtyDataPending(PTY_DATA_STATE, sessionId, data, PTY_DATA_COALESCE_MS, flushPtyDataBroadcast);
+  // Remote sockets do their own pacing, so they take the chunk as it arrives.
+  remoteAccess?.data(sessionId, data, ptyDataEndSeq(PTY_DATA_STATE, sessionId));
 }
 
 function broadcastPtyExit(sessionId: string, exitCode: number) {
+  remoteAccess?.exit(sessionId, exitCode);
   // Finish the output slices before the exit event so the banner stays at the tail.
   flushPtyDataBroadcast(sessionId, () => {
     for (const win of ptyBroadcastTargets()) {
@@ -1842,6 +1851,7 @@ function wakePtySessions(): void {
 }
 
 function broadcastPtyMeta(sessionId: string) {
+  remoteAccess?.meta(sessionId);
   const payload = ptyMetaPayload(sessionId);
   if (!payload) return;
   for (const win of ptyBroadcastTargets()) {
@@ -2531,6 +2541,54 @@ ipcMain.handle("pty-resize", (e, sessionId: string, cols: number, rows: number) 
     return { success: false as const, error: (err as Error).message || "PTY resize failed" };
   }
 });
+
+/**
+ * Input from a paired phone. It skips `canControlPty`: that gate is keyed by
+ * window, and the remote server has already checked the device and that the
+ * session is one a desktop window declared.
+ */
+function remotePtyWrite(sessionId: string, data: string): boolean {
+  const proc = PTY_SESSIONS.get(sessionId);
+  if (!proc) return false;
+  try {
+    proc.write(data);
+    return true;
+  } catch {
+    markPtySessionDead(sessionId, -1);
+    return false;
+  }
+}
+
+function remotePtyResize(sessionId: string, cols: number, rows: number): boolean {
+  const proc = PTY_SESSIONS.get(sessionId);
+  if (!proc) return false;
+  try {
+    proc.resize(cols, rows);
+    resizeTaskRun(sessionId, cols, rows);
+    const meta = PTY_META.get(sessionId);
+    if (meta) {
+      meta.cols = cols;
+      meta.rows = rows;
+      broadcastPtyMeta(sessionId);
+    }
+    return true;
+  } catch {
+    markPtySessionDead(sessionId, -1);
+    return false;
+  }
+}
+
+function remotePtyMeta(sessionId: string) {
+  const meta = PTY_META.get(sessionId);
+  if (!meta) return null;
+  return {
+    cols: meta.cols,
+    rows: meta.rows,
+    alive: PTY_SESSIONS.has(sessionId),
+    exitCode: meta.exitCode,
+    commandRunning: meta.osc133.running,
+  };
+}
 
 /** OSC 133 command state for live sessions (seeds a fresh renderer-side tracker). */
 ipcMain.handle("pty-command-states", (_event, sessionIds: unknown) => {
@@ -3226,6 +3284,25 @@ app.whenReady().then(async () => {
   setMinimizeToTrayEnabled(trayEnabled);
 
   setupAppMenu();
+  // Before the first window: its settings and terminal list talk to these handlers.
+  remoteAccess = initRemoteAccess({
+    staticRoot: REMOTE_WEB_DIR,
+    pty: {
+      meta: remotePtyMeta,
+      snapshot: (sessionId) => {
+        const meta = remotePtyMeta(sessionId);
+        if (!meta) return null;
+        // Same tick for both reads, and the pending tail stays for desktop windows.
+        return {
+          ...meta,
+          buffer: readPtyOutput(sessionId),
+          endSeq: ptyDataEndSeq(PTY_DATA_STATE, sessionId),
+        };
+      },
+      write: remotePtyWrite,
+      resize: remotePtyResize,
+    },
+  });
   createWindow();
   initDisplayWatcher();
   initSystemResume({ wakePtys: wakePtySessions });
@@ -3247,6 +3324,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("will-quit", () => {
+  void remoteAccess?.stop();
   stopRendererServer();
 });
 

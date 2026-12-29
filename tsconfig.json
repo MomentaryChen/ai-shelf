@@ -14,5 +14,5 @@
     "types": ["node"]
   },
   "include": ["src/**/*"],
-  "exclude": ["src/renderer/**/*", "src/**/*.test.ts"]
+  "exclude": ["src/renderer/**/*", "src/remote-web/**/*", "src/**/*.test.ts"]
 }

@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, Bell, Keyboard, Palette, Settings, Terminal, X } from "lucide-react";
+import {
+  Archive,
+  Bell,
+  Keyboard,
+  Palette,
+  Settings,
+  Smartphone,
+  Terminal,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   ChatSettingsPanel,
@@ -16,6 +25,7 @@ const CATEGORY_ICONS = {
   shortcuts: Keyboard,
   alerts: Bell,
   backup: Archive,
+  remote: Smartphone,
 } as const;
 
 function isTextEntryTarget(target: EventTarget | null): boolean {

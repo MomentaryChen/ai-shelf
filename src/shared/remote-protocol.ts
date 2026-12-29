@@ -97,6 +97,8 @@ export type RemoteErrorCode =
   | "unsupported_version"
   | "unknown_session"
   | "not_attached"
+  /** This socket already has as many sessions attached as the server allows. */
+  | "too_many_sessions"
   | "revoked";
 
 export type RemoteServerMessage =

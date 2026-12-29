@@ -31,5 +31,6 @@ await runParallel([
   tscStep("main", ROOT, "tsconfig.json"),
   tscStep("test", ROOT, "tsconfig.test.json"),
   tscStep("renderer", ROOT, "src/renderer/tsconfig.json"),
+  tscStep("remote-web", ROOT, "src/remote-web/tsconfig.json"),
   tscStep("cli", CLI, "tsconfig.json"),
 ]);

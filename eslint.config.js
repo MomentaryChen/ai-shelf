@@ -5,7 +5,13 @@ export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {
-    ignores: ["**/dist/**", "**/node_modules/**", "**/release/**", "src/renderer/**"],
+    ignores: [
+      "**/dist/**",
+      "**/node_modules/**",
+      "**/release/**",
+      "src/renderer/**",
+      "src/remote-web/**",
+    ],
   },
   {
     languageOptions: {

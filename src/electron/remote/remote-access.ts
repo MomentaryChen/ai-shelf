@@ -1,0 +1,342 @@
+/**
+ * Remote access service: owns the local server, the paired devices and the
+ * settings IPC, and adapts the PTY layer in main.ts to `RemotePtyBridge`.
+ */
+import { app, BrowserWindow, ipcMain } from "electron";
+import { join } from "node:path";
+import QRCode from "qrcode";
+import {
+  REMOTE_IPC,
+  type RemoteAccessState,
+  type RemotePairingOffer,
+  type RemotePtyBridge,
+  type RemotePtyEvent,
+  type RemotePtySnapshot,
+  type RemoteTerminalState,
+} from "../../shared/remote-protocol.js";
+import {
+  normalizeRemoteBaseUrl,
+  readRemoteAccessPrefs,
+  writeRemoteAccessPrefs,
+  type RemoteAccessPrefs,
+} from "./remote-access-store.js";
+import { RemoteAuth } from "./remote-pairing.js";
+import { createRemoteServer, type RemoteServer } from "./remote-server.js";
+import { RemoteTerminalRegistry, sanitizeRemoteTerminals } from "./remote-terminal-registry.js";
+import { detectTailscaleBaseUrl } from "./tailscale-detect.js";
+
+export type RemotePtyMeta = Omit<RemotePtySnapshot, "buffer" | "endSeq">;
+
+/** What main.ts lends this module. */
+export interface RemotePtyAccess {
+  /** Null for a session main has never seen. Must not materialize the buffer. */
+  meta(sessionId: string): RemotePtyMeta | null;
+  /** Buffer and endSeq read in one synchronous step, pending tail left alone. */
+  snapshot(sessionId: string): RemotePtySnapshot | null;
+  write(sessionId: string, data: string): boolean;
+  resize(sessionId: string, cols: number, rows: number): boolean;
+}
+
+export interface RemoteAccessDeps {
+  pty: RemotePtyAccess;
+  /** Built phone bundle (dist/remote). */
+  staticRoot: string;
+}
+
+/** Hooks main.ts calls from its PTY broadcast functions. */
+export interface RemoteAccessTap {
+  data(sessionId: string, data: string, endSeq: number): void;
+  exit(sessionId: string, exitCode: number): void;
+  meta(sessionId: string): void;
+  stop(): Promise<void>;
+}
+
+/** Fixed, so the `tailscale serve` mapping the user set up keeps working. */
+const PROD_REMOTE_PORT = 47_834;
+const DEV_REMOTE_PORT = 47_835;
+
+/**
+ * A phone does not need megabytes of scrollback to draw the current screen, and
+ * parsing them stalls the page. Cut on the raw string, as the buffer trim does.
+ */
+const SNAPSHOT_MAX_CHARS = 1024 * 1024;
+
+const TAILSCALE_RECHECK_MS = 30_000;
+
+function resolveRemotePort(): number {
+  const raw = process.env.AI_SHELF_REMOTE_PORT?.trim();
+  if (raw) {
+    const port = Number(raw);
+    if (Number.isInteger(port) && port > 0 && port <= 65_535) return port;
+  }
+  return app.isPackaged ? PROD_REMOTE_PORT : DEV_REMOTE_PORT;
+}
+
+function hostnameOf(origin: string | null): string | null {
+  if (!origin) return null;
+  try {
+    return new URL(origin).hostname;
+  } catch {
+    return null;
+  }
+}
+
+export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
+  const prefsPath = join(app.getPath("userData"), "remote-access.json");
+  const prefs: RemoteAccessPrefs = readRemoteAccessPrefs(prefsPath);
+  const registry = new RemoteTerminalRegistry();
+  const listeners = new Set<(event: RemotePtyEvent) => void>();
+  const watchedOrigins = new Set<number>();
+
+  let server: RemoteServer | null = null;
+  let port: number | null = null;
+  let error: string | null = null;
+  let detectedBaseUrl: string | null = null;
+  let detectedAt = 0;
+  let detecting: Promise<void> | null = null;
+  /** Start and stop never overlap. */
+  let serverQueue: Promise<void> = Promise.resolve();
+  let broadcastQueued = false;
+
+  function savePrefs(): void {
+    try {
+      writeRemoteAccessPrefs(prefsPath, prefs);
+    } catch (err) {
+      console.warn("[remote-access] could not save", err instanceof Error ? err.message : err);
+    }
+  }
+
+  const auth = new RemoteAuth({
+    load: () => prefs.devices,
+    save: (devices) => {
+      prefs.devices = devices;
+      savePrefs();
+      queueBroadcast();
+    },
+  });
+
+  function emit(event: RemotePtyEvent): void {
+    for (const listener of listeners) listener(event);
+  }
+
+  const bridge: RemotePtyBridge = {
+    listTerminals(): RemoteTerminalState[] {
+      const out: RemoteTerminalState[] = [];
+      for (const info of registry.list()) {
+        const meta = deps.pty.meta(info.sessionId);
+        if (meta) out.push({ ...info, ...meta });
+      }
+      return out;
+    },
+    snapshot(sessionId) {
+      // Only what a desktop window has open, never an arbitrary session id.
+      if (!registry.get(sessionId)) return null;
+      const snap = deps.pty.snapshot(sessionId);
+      if (!snap || snap.buffer.length <= SNAPSHOT_MAX_CHARS) return snap;
+      return { ...snap, buffer: snap.buffer.slice(-SNAPSHOT_MAX_CHARS) };
+    },
+    write(sessionId, data) {
+      return registry.get(sessionId) ? deps.pty.write(sessionId, data) : false;
+    },
+    resize(sessionId, cols, rows) {
+      return registry.get(sessionId) ? deps.pty.resize(sessionId, cols, rows) : false;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+
+  function effectiveBaseUrl(): string | null {
+    return prefs.baseUrl ?? detectedBaseUrl;
+  }
+
+  function state(): RemoteAccessState {
+    const connected = new Set(server?.connectedDeviceIds() ?? []);
+    return {
+      enabled: prefs.enabled,
+      listening: server !== null,
+      port: port ?? resolveRemotePort(),
+      baseUrl: prefs.baseUrl,
+      detectedBaseUrl,
+      devices: auth.listDevices().map((d) => ({
+        id: d.id,
+        name: d.name,
+        userAgent: d.userAgent,
+        createdAt: d.createdAt,
+        lastSeenAt: d.lastSeenAt,
+        connected: connected.has(d.id),
+      })),
+      connectedCount: connected.size,
+      error,
+    };
+  }
+
+  function queueBroadcast(): void {
+    if (broadcastQueued) return;
+    broadcastQueued = true;
+    setImmediate(() => {
+      broadcastQueued = false;
+      const payload = state();
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (win.isDestroyed() || win.webContents.isDestroyed()) continue;
+        win.webContents.send(REMOTE_IPC.stateChanged, payload);
+      }
+    });
+  }
+
+  function refreshTailscale(force = false): Promise<void> {
+    if (detecting) return detecting;
+    if (!force && Date.now() - detectedAt < TAILSCALE_RECHECK_MS) return Promise.resolve();
+    detecting = detectTailscaleBaseUrl()
+      .then((url) => {
+        if (url !== detectedBaseUrl) {
+          detectedBaseUrl = url;
+          queueBroadcast();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        detectedAt = Date.now();
+        detecting = null;
+      });
+    return detecting;
+  }
+
+  function startServer(): Promise<void> {
+    serverQueue = serverQueue.then(async () => {
+      if (server || !prefs.enabled) return;
+      const next = createRemoteServer({
+        bridge,
+        auth,
+        staticRoot: deps.staticRoot,
+        port: resolveRemotePort(),
+        allowedHosts: () =>
+          [hostnameOf(prefs.baseUrl), hostnameOf(detectedBaseUrl)].filter(
+            (h): h is string => h !== null,
+          ),
+        onConnectionsChanged: queueBroadcast,
+      });
+      try {
+        const started = await next.start();
+        server = next;
+        port = started.port;
+        error = null;
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err);
+      }
+      queueBroadcast();
+    });
+    return serverQueue;
+  }
+
+  function stopServer(): Promise<void> {
+    serverQueue = serverQueue.then(async () => {
+      const current = server;
+      server = null;
+      port = null;
+      error = null;
+      auth.cancelPairingCode();
+      if (current) await current.stop().catch(() => {});
+      queueBroadcast();
+    });
+    return serverQueue;
+  }
+
+  ipcMain.handle(REMOTE_IPC.getState, () => {
+    if (prefs.enabled) void refreshTailscale();
+    return state();
+  });
+
+  ipcMain.handle(REMOTE_IPC.setEnabled, async (_event, enabled: unknown) => {
+    prefs.enabled = enabled === true;
+    savePrefs();
+    if (prefs.enabled) {
+      await Promise.all([startServer(), refreshTailscale(true)]);
+    } else {
+      await stopServer();
+    }
+    return state();
+  });
+
+  ipcMain.handle(REMOTE_IPC.setBaseUrl, (_event, baseUrl: unknown) => {
+    prefs.baseUrl = normalizeRemoteBaseUrl(baseUrl);
+    savePrefs();
+    queueBroadcast();
+    return state();
+  });
+
+  ipcMain.handle(
+    REMOTE_IPC.createPairing,
+    async (): Promise<RemotePairingOffer | { error: string }> => {
+      if (!prefs.enabled || !server) return { error: "not-enabled" };
+      if (!prefs.baseUrl) await refreshTailscale();
+      const base = effectiveBaseUrl();
+      if (!base) return { error: "no-address" };
+      const { code, expiresAt } = auth.createPairingCode();
+      // In the fragment: it never reaches a server log or a Referer header.
+      const url = `${base}/#pair=${code}`;
+      try {
+        const qrDataUrl = await QRCode.toDataURL(url, {
+          errorCorrectionLevel: "M",
+          margin: 2,
+          width: 360,
+        });
+        return { url, qrDataUrl, expiresAt };
+      } catch {
+        auth.cancelPairingCode();
+        return { error: "qr-failed" };
+      }
+    },
+  );
+
+  ipcMain.handle(REMOTE_IPC.cancelPairing, () => {
+    auth.cancelPairingCode();
+  });
+
+  ipcMain.handle(REMOTE_IPC.revokeDevice, (_event, deviceId: unknown) => {
+    if (typeof deviceId === "string") {
+      auth.revoke(deviceId);
+      server?.disconnectDevice(deviceId);
+      queueBroadcast();
+    }
+    return state();
+  });
+
+  ipcMain.on(REMOTE_IPC.terminalsSync, (event, payload: unknown) => {
+    const originId = event.sender.id;
+    if (!watchedOrigins.has(originId)) {
+      watchedOrigins.add(originId);
+      event.sender.once("destroyed", () => {
+        watchedOrigins.delete(originId);
+        if (registry.dropOrigin(originId)) emit({ kind: "terminals" });
+      });
+    }
+    if (registry.set(originId, sanitizeRemoteTerminals(payload))) emit({ kind: "terminals" });
+  });
+
+  if (prefs.enabled) {
+    void startServer();
+    void refreshTailscale(true);
+  }
+
+  return {
+    data(sessionId, data, endSeq) {
+      if (listeners.size === 0) return;
+      emit({ kind: "data", sessionId, data, endSeq });
+    },
+    exit(sessionId, exitCode) {
+      if (listeners.size === 0) return;
+      emit({ kind: "exit", sessionId, exitCode });
+      emit({ kind: "terminals" });
+    },
+    meta(sessionId) {
+      if (listeners.size === 0) return;
+      const meta = deps.pty.meta(sessionId);
+      if (meta) emit({ kind: "meta", sessionId, ...meta });
+    },
+    stop: stopServer,
+  };
+}

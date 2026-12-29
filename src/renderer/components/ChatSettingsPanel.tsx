@@ -40,6 +40,7 @@ import {
   MIN_PASTE_CONFIRM_MAX_LINES,
 } from "../terminal/paste-confirm";
 import { KeybindingsEditor } from "./KeybindingsEditor";
+import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { ToolLaunchArgsEditor } from "./ToolLaunchArgsEditor";
 import type { AppColorTheme } from "../app-theme";
 import type { LocalePreference } from "../i18n/index";
@@ -56,6 +57,7 @@ export const SETTINGS_CATEGORIES = [
   { id: "shortcuts", labelKey: "settings.category.shortcuts" },
   { id: "alerts", labelKey: "settings.category.alerts" },
   { id: "backup", labelKey: "settings.category.backup" },
+  { id: "remote", labelKey: "settings.category.remote" },
 ] as const;
 
 const HEALTH_INTERVAL_PRESETS: { minutes: number; labelKey: MessageKey }[] = [
@@ -1353,6 +1355,8 @@ export function ChatSettingsPanel({ compact = false, category }: ChatSettingsPan
       </div>
         </>
       )}
+
+      {show("remote") && <RemoteAccessSettings sectionTitle={sectionTitle} />}
     </div>
     <ConfirmDialog
       open={importConfirmOpen}
