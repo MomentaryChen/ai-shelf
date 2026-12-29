@@ -170,7 +170,7 @@ mixed-version window beyond a cached page, which already shows "reload".
   sha256, aesGcmSeal, aesGcmOpen, randomBytes). No node or DOM imports.
 - `src/electron/remote/e2ee-node.ts`: `E2eeCrypto` over `node:crypto`.
 - `src/remote-web/lib/e2ee-webcrypto.ts`, `e2ee-noble.ts`: the two phone providers;
-  `e2ee-keystore.ts`: IndexedDB.
+  `lib/keystore.ts`: IndexedDB.
 - Tests: known-answer vectors shared by all three providers; every pair of providers
   completes a handshake with each other; tamper, replay, wrong-key and truncated-frame
   cases; pairing MAC and binding cases.

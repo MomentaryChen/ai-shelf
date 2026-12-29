@@ -33,7 +33,7 @@ import {
   type RemoteAccessPrefs,
   type RemoteKeyProtector,
 } from "./remote-access-store.js";
-import { lanAddresses } from "./lan-addresses.js";
+import { lanAddresses, pairingBaseFor } from "./lan-addresses.js";
 import { appPageWindows } from "./remote-app-windows.js";
 import { RemoteAuth } from "./remote-pairing.js";
 import { createRemoteServer, type RemoteServer } from "./remote-server.js";
@@ -410,11 +410,11 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
 
   ipcMain.handle(
     REMOTE_IPC.createPairing,
-    async (event): Promise<RemotePairingOffer | { error: string }> => {
+    async (event, via: unknown): Promise<RemotePairingOffer | { error: string }> => {
       if (!fromApp(event)) throw new Error("forbidden");
       if (!prefs.enabled || !server) return { error: "not-enabled" };
       if (!prefs.baseUrl) await refreshTailscale();
-      const base = effectiveBaseUrl();
+      const base = pairingBaseFor(via, prefs.lan ? lanUrls() : [], effectiveBaseUrl());
       if (!base) return { error: "no-address" };
       let offer;
       try {

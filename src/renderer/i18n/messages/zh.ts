@@ -423,6 +423,7 @@ export const zh: Record<MessageKey, string> = {
   "settings.remote.copied": "已複製",
   "settings.remote.devices": "裝置",
   "settings.remote.addDevice": "新增裝置",
+  "settings.remote.addDeviceLan": "透過區域網路新增裝置",
   "settings.remote.addDeviceNeedsAddress": "請先設定位址，再新增裝置。",
   "settings.remote.noDevices": "尚無已配對的裝置。",
   "settings.remote.connected": "已連線",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isPrivateIpv4, lanAddresses } from "./lan-addresses.js";
+import { isPrivateIpv4, lanAddresses, pairingBaseFor } from "./lan-addresses.js";
 
 describe("isPrivateIpv4", () => {
   it("accepts the three private ranges", () => {
@@ -45,5 +45,24 @@ describe("lanAddresses", () => {
       Empty: undefined,
     });
     assert.deepEqual(out, ["192.168.1.20", "10.0.0.5"]);
+  });
+});
+
+describe("pairingBaseFor", () => {
+  const lan = ["http://192.168.1.20:47834"];
+  const https = "https://pc.example.ts.net";
+
+  it("uses the default address when nothing is asked for", () => {
+    assert.equal(pairingBaseFor(undefined, lan, https), https);
+  });
+
+  it("uses a local network address that is on offer", () => {
+    assert.equal(pairingBaseFor(lan[0], lan, https), lan[0]);
+  });
+
+  it("ignores an address that is not on offer", () => {
+    assert.equal(pairingBaseFor("http://evil.example:47834", lan, https), https);
+    assert.equal(pairingBaseFor(lan[0], [], https), https);
+    assert.equal(pairingBaseFor({ url: lan[0] }, lan, null), null);
   });
 });

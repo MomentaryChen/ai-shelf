@@ -128,10 +128,13 @@ function PairingDialog({
   open,
   devices,
   request,
+  via,
   onClose,
   onPaired,
 }: {
   open: boolean;
+  /** A local network address to pair over, instead of the default address. */
+  via: string | null;
   devices: RemoteDeviceInfo[];
   /** A device that scanned the code and waits for its six digits to be typed here. */
   request: RemotePairingRequestInfo | null;
@@ -156,7 +159,7 @@ function PairingDialog({
   const requestCode = useCallback(async () => {
     const seq = ++requestSeqRef.current;
     setPhase({ kind: "loading" });
-    const result = await callRemote(() => window.api.remoteAccessCreatePairing());
+    const result = await callRemote(() => window.api.remoteAccessCreatePairing(via ?? undefined));
     if (seq !== requestSeqRef.current) {
       // The dialog closed while the code was being made: the close-time cancel
       // may have run before this offer existed, so cancel it again.
@@ -171,7 +174,7 @@ function PairingDialog({
     } else {
       setPhase({ kind: "error", message: null });
     }
-  }, []);
+  }, [via]);
 
   // Declared before the pairing-detection effect so `knownIdsRef` is set first.
   useEffect(() => {
@@ -443,6 +446,7 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
   const [addressDraft, setAddressDraft] = useState("");
   const [addressInvalid, setAddressInvalid] = useState(false);
   const [pairingOpen, setPairingOpen] = useState(false);
+  const [pairingVia, setPairingVia] = useState<string | null>(null);
   const [pairedNotice, setPairedNotice] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<RemoteDeviceInfo | null>(null);
   const [revokeOpen, setRevokeOpen] = useState(false);
@@ -520,6 +524,9 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
   const effectiveUrl = state
     ? (state.baseUrl ?? state.detectedBaseUrl ?? lanUrls[0] ?? null)
     : null;
+  // Only when an HTTPS address is the default: otherwise "Add device" already uses the LAN one.
+  const lanPairUrl =
+    state?.lanEnabled === true && (state.baseUrl ?? state.detectedBaseUrl) ? (lanUrls[0] ?? null) : null;
   const draftTrimmed = addressDraft.trim();
   const draftUnchanged = draftTrimmed === (savedBaseUrl ?? "");
 
@@ -695,11 +702,29 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
               disabled={!effectiveUrl || !state.listening}
               onClick={() => {
                 setPairedNotice(false);
+                setPairingVia(null);
                 setPairingOpen(true);
               }}
             >
               {t("settings.remote.addDevice")}
             </Button>
+            {lanPairUrl && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-[12px]"
+                disabled={!state.listening}
+                title={lanPairUrl}
+                onClick={() => {
+                  setPairedNotice(false);
+                  setPairingVia(lanPairUrl);
+                  setPairingOpen(true);
+                }}
+              >
+                {t("settings.remote.addDeviceLan")}
+              </Button>
+            )}
             {!effectiveUrl && <span className={HINT}>{t("settings.remote.addDeviceNeedsAddress")}</span>}
             {pairedNotice && (
               <span role="status" className="text-[12px] text-ok">
@@ -809,6 +834,7 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
             open={pairingOpen}
             devices={state.devices}
             request={state.pairingRequest ?? null}
+            via={pairingVia}
             onClose={closePairing}
             onPaired={handlePaired}
           />
