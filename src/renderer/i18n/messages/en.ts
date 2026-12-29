@@ -410,6 +410,11 @@ export const en = {
   "settings.remote.startFailedUnknown": "The local server did not start.",
   "settings.remote.address": "Address",
   "settings.remote.addressDetected": "Detected from Tailscale.",
+  "settings.remote.addressLan": "Local network address. This connection is not encrypted.",
+  "settings.remote.lanEnable": "Also allow direct connections on the local network (HTTP)",
+  "settings.remote.lanHint":
+    "Off by default. Without HTTPS, anyone on the same network can read what your terminals show and take over a paired session. Turn it on only on a network you trust. Windows may ask you to allow AI Shelf through the firewall.",
+  "settings.remote.lanNoAddress": "This computer has no local network address right now.",
   "settings.remote.addressCustom": "Using the address you entered.",
   "settings.remote.addressCustomDetected":
     "Using the address you entered. Tailscale reports {url}.",

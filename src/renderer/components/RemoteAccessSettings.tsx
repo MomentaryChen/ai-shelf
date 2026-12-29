@@ -379,7 +379,10 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
   }, []);
 
   const enabled = state?.enabled === true;
-  const effectiveUrl = state ? (state.baseUrl ?? state.detectedBaseUrl) : null;
+  const lanUrls = state?.lanUrls ?? [];
+  const effectiveUrl = state
+    ? (state.baseUrl ?? state.detectedBaseUrl ?? lanUrls[0] ?? null)
+    : null;
   const draftTrimmed = addressDraft.trim();
   const draftUnchanged = draftTrimmed === (savedBaseUrl ?? "");
 
@@ -430,7 +433,9 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
               <CopyRow text={effectiveUrl} />
               <p className={`mt-1.5 ${HINT}`}>
                 {state.baseUrl === null
-                  ? t("settings.remote.addressDetected")
+                  ? state.detectedBaseUrl
+                    ? t("settings.remote.addressDetected")
+                    : t("settings.remote.addressLan")
                   : state.detectedBaseUrl && state.detectedBaseUrl !== state.baseUrl
                     ? t("settings.remote.addressCustomDetected", { url: state.detectedBaseUrl })
                     : t("settings.remote.addressCustom")}
@@ -510,6 +515,33 @@ export function RemoteAccessSettings({ sectionTitle }: { sectionTitle: string })
               <CopyRow text={`tailscale serve --bg ${state.port}`} />
             </>
           )}
+
+          <Label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3.5 py-3 font-normal transition-colors hover:border-accent/40">
+            <Checkbox
+              checked={state.lanEnabled === true}
+              disabled={busy}
+              onCheckedChange={(v) =>
+                void mutate(() => window.api.remoteAccessSetLanEnabled(v === true))
+              }
+              className="mt-0.5"
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[13px] text-text-primary">{t("settings.remote.lanEnable")}</span>
+              <span className="text-[11px] leading-snug text-warn">
+                {t("settings.remote.lanHint")}
+              </span>
+            </span>
+          </Label>
+          {state.lanEnabled === true &&
+            (lanUrls.length > 0 ? (
+              <div className="mt-2 flex flex-col gap-1.5">
+                {lanUrls.map((url) => (
+                  <CopyRow key={url} text={url} />
+                ))}
+              </div>
+            ) : (
+              <p className={`mt-2 ${HINT}`}>{t("settings.remote.lanNoAddress")}</p>
+            ))}
         </div>
       )}
 
