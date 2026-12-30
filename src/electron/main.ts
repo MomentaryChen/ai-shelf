@@ -2896,6 +2896,13 @@ ipcMain.handle("ws-group-layout-get", (_e, workspaceId: string, groupId: string)
   }
 });
 
+/**
+ * A backup was imported and the app is about to relaunch. The windows still show the
+ * old profiles, so nothing they save may reach the restored database.
+ */
+let backupImported = false;
+const BACKUP_IMPORTED_ERROR = "A backup was imported; restart the app to continue";
+
 ipcMain.handle(
   "ws-group-layout-save",
   (
@@ -2904,6 +2911,7 @@ ipcMain.handle(
     groupId: string,
     snapshot: GroupLayoutSnapshot,
   ) => {
+    if (backupImported) return { success: false, error: BACKUP_IMPORTED_ERROR };
     try {
       const saved = saveGroupLayout(workspaceId, groupId, snapshot);
       return { success: true, snapshot: saved };
@@ -2914,6 +2922,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle("ws-group-layout-set-active", (_e, workspaceId: string, groupId: string) => {
+  if (backupImported) return { success: false, error: BACKUP_IMPORTED_ERROR };
   try {
     setLastActiveGroup(workspaceId, groupId);
     refreshTrayMenu();
@@ -3123,6 +3132,7 @@ ipcMain.handle("import-backup", async () => {
     if (canceled || !filePaths[0]) return { success: false, canceled: true as const };
 
     const manifest = applyBackup(readFileSync(filePaths[0]));
+    backupImported = true;
     return {
       success: true,
       localStorage: manifest.localStorage,
@@ -3442,7 +3452,7 @@ function tearDownOnQuit(): void {
 }
 
 app.on("before-quit", (e) => {
-  if (profileLayoutFlushDone) {
+  if (profileLayoutFlushDone || backupImported) {
     tearDownOnQuit();
     return;
   }
