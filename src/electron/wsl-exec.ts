@@ -6,7 +6,7 @@ export const WSL_TIMEOUT_MS = 12_000;
 
 export type WslRunResult =
   | { ok: true; stdout: Buffer | string }
-  | { ok: false; error: string; code?: string; stdout: string };
+  | { ok: false; error: string; code?: string; stdout?: string };
 
 /** Run `wsl.exe` without a shell. Buffer output by default (wsl.exe speaks UTF-16LE). */
 export function runWsl(

@@ -37,7 +37,10 @@ async function listDistros(
     listRunningWslDistros(),
   ]);
   if (!raw.ok) {
-    const reason = classifyWslListError({ code: raw.code, output: `${raw.error}\n${raw.stdout}` });
+    const reason = classifyWslListError({
+      code: raw.code,
+      output: `${raw.error}\n${raw.stdout ?? ""}`,
+    });
     if (reason === "no-distros") return { ok: true, distros: [], platformSupported: true };
     return { ok: false, error: raw.error, code: reason, platformSupported: true };
   }
