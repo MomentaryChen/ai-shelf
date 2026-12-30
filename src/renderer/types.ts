@@ -588,6 +588,8 @@ export interface ProfileForest {
   lastActiveProfileId: string | null;
   /** Last opened profile id keyed by profile group id. */
   lastActiveByGroup: Record<string, string>;
+  /** Compatibility copies left out of `groups` → the profile each one copies. */
+  copySources?: Record<string, string>;
 }
 
 export interface ProfileCreateInput {
@@ -1026,6 +1028,8 @@ export interface ElectronAPI {
     cols: number | null;
     rows: number | null;
     exitCode: number | null;
+    /** A paired phone fitted the PTY to its screen. */
+    phoneSized?: boolean;
   }>;
   ptyGetOutputBuffer: (sessionId: string)                            => Promise<{ buffer: string }>;
   ptyExportOutput: (
@@ -1093,6 +1097,8 @@ export interface ElectronAPI {
       exitCode: number | null;
       /** OSC 133: true while a shell command executes, null when unknown. */
       commandRunning?: boolean | null;
+      /** A paired phone fitted the PTY to its screen. */
+      phoneSized?: boolean;
     }) => void,
   ) => (() => void);
   /** Main process recovered from sleep, unlock, a stuck window, or a GPU reset. */

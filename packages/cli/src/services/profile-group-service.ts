@@ -4,9 +4,9 @@ import type { EventBus } from "../runtime/event-bus.js";
 import type { WorkspaceModel } from "../models/workspace.js";
 import { AppError } from "../core/errors/app-error.js";
 import { homedir } from "node:os";
+import { DEFAULT_PROFILE_GROUP_NAME, type LegacyProfileCopies } from "./legacy-profile-copies.js";
 
-/** Default profile group name for new installs and legacy data. */
-export const DEFAULT_PROFILE_GROUP_NAME = "Profiles";
+export { DEFAULT_PROFILE_GROUP_NAME };
 
 export interface ProfileGroupInfo {
   id: string;
@@ -20,6 +20,7 @@ export class ProfileGroupService {
     private readonly workspaces: WorkspaceRepositoryPort,
     private readonly layouts: GroupLayoutRepository,
     private readonly eventBus: EventBus,
+    private readonly copies: LegacyProfileCopies,
   ) {}
 
   ensureDefaultGroup(): WorkspaceModel {
@@ -30,10 +31,15 @@ export class ProfileGroupService {
     return ws;
   }
 
+  /** Groups as the profile lists show them, without the compatibility copies. */
   list(): ProfileGroupInfo[] {
     this.ensureDefaultGroup();
     const metaMap = this.layouts.listMetaByWorkspace();
-    return this.workspaces.list().map((ws) => this.toGroupInfo(ws, metaMap));
+    const hiddenId = this.copies.hiddenGroupId();
+    return this.workspaces
+      .list()
+      .filter((ws) => ws.id !== hiddenId)
+      .map((ws) => this.toGroupInfo(ws, metaMap));
   }
 
   create(name: string): ProfileGroupInfo {
@@ -57,7 +63,7 @@ export class ProfileGroupService {
       if (conflict && conflict.id !== ws.id) {
         throw new AppError(`Profile group "${trimmed}" already exists`, "PROFILE_GROUP_EXISTS");
       }
-      this.workspaces.rename(ws.id, trimmed);
+      this.copies.track(() => this.workspaces.rename(ws.id, trimmed));
     }
     const updated = this.workspaces.findById(ws.id);
     if (!updated) throw new AppError("Profile group not found", "PROFILE_GROUP_NOT_FOUND");
@@ -66,6 +72,11 @@ export class ProfileGroupService {
 
   reorder(orderedGroupIds: string[]): ProfileGroupInfo[] {
     const all = this.workspaces.list();
+    // Lists do not show a "Profiles" group that only holds copies, so callers may omit it.
+    const hiddenId = this.copies.hiddenGroupId();
+    if (hiddenId !== null && !orderedGroupIds.includes(hiddenId)) {
+      orderedGroupIds = [...orderedGroupIds, hiddenId];
+    }
     if (orderedGroupIds.length !== all.length) {
       throw new AppError("Reorder list must include every profile group", "INVALID_PROFILE_GROUP_ORDER");
     }
@@ -85,13 +96,15 @@ export class ProfileGroupService {
       throw new AppError("Cannot delete the last profile group", "PROFILE_GROUP_LAST");
     }
     const ws = this.resolve(idOrName);
-    const lastKey = this.layouts.getLastActiveGroupKey();
-    if (lastKey?.startsWith(`${ws.id}:`)) {
-      this.layouts.clearLastActiveGroupKey();
-    }
-    this.layouts.clearLastActiveForGroup(ws.id);
-    const deleted = this.workspaces.deleteById(ws.id);
-    if (!deleted) throw new AppError("Profile group not found", "PROFILE_GROUP_NOT_FOUND");
+    this.copies.track(() => {
+      const lastKey = this.layouts.getLastActiveGroupKey();
+      if (lastKey?.startsWith(`${ws.id}:`)) {
+        this.layouts.clearLastActiveGroupKey();
+      }
+      this.layouts.clearLastActiveForGroup(ws.id);
+      const deleted = this.workspaces.deleteById(ws.id);
+      if (!deleted) throw new AppError("Profile group not found", "PROFILE_GROUP_NOT_FOUND");
+    });
   }
 
   resolve(idOrName: string): WorkspaceModel {
@@ -107,10 +120,11 @@ export class ProfileGroupService {
     ws: WorkspaceModel,
     metaMap: Map<string, import("../models/group-layout.js").GroupLayoutMeta>,
   ): ProfileGroupInfo {
+    const hidden = this.copies.hidden();
     let profileCount = 0;
     let updatedAt: string | null = null;
     for (const [key, meta] of metaMap) {
-      if (!key.startsWith(`${ws.id}:`)) continue;
+      if (!key.startsWith(`${ws.id}:`) || hidden.has(key.slice(ws.id.length + 1))) continue;
       profileCount += 1;
       if (meta.updatedAt && (!updatedAt || meta.updatedAt > updatedAt)) {
         updatedAt = meta.updatedAt;

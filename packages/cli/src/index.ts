@@ -71,6 +71,7 @@ export type {
 } from "./services/profile-service.js";
 // eslint-disable-next-line @typescript-eslint/no-deprecated -- public API kept for compatibility
 export { PROFILES_WORKSPACE_NAME, DEFAULT_PROFILE_TOOL } from "./services/profile-service.js";
+export { LegacyProfileCopies } from "./services/legacy-profile-copies.js";
 export type { ProfileGroupInfo } from "./services/profile-group-service.js";
 export {
   DEFAULT_PROFILE_GROUP_NAME,

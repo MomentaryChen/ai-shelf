@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createRequire } from "node:module";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { openDatabase } from "ai-shelf";
+import { sqliteSkipReason } from "../../tests/helpers/sqlite-skip.mjs";
 import {
   applyBackup,
   createJsonBackup,
@@ -17,23 +17,6 @@ import {
 import { closeWorkspaceContext, createProfileGroup, getProfileForest } from "./workspace-host.js";
 
 const INVENTORY = { "ai-inventory-sidebar-width": "240" };
-
-/**
- * `pnpm install` builds better-sqlite3 for Electron, which plain Node cannot load, so
- * these tests are skipped in a normal checkout. CI installs the Node build and never skips.
- */
-function sqliteSkipReason(): string | false {
-  if (process.env.CI) return false;
-  try {
-    const require = createRequire(import.meta.resolve("ai-shelf"));
-    const Sqlite = require("better-sqlite3") as new (path: string) => { close: () => void };
-    new Sqlite(":memory:").close();
-    return false;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ERR_DLOPEN_FAILED") throw err;
-    return "better-sqlite3 is built for Electron, not for this Node";
-  }
-}
 
 const skip = sqliteSkipReason();
 

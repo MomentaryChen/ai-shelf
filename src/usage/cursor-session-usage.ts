@@ -164,6 +164,9 @@ function collect(
   }
 }
 
+/** Every accepted count field ends in `tokens` or `Tokens`. Other lines are not worth parsing. */
+const USAGE_LINE = /okens"/;
+
 export interface CursorUsageAccumulator {
   addText(text: string): void;
   summary(): AgentSessionUsage;
@@ -181,6 +184,7 @@ export function createCursorUsageAccumulator(): CursorUsageAccumulator {
         const index = lineNo++;
         const trimmed = line.trim();
         if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) continue;
+        if (!USAGE_LINE.test(trimmed)) continue;
         let value: unknown;
         try {
           value = JSON.parse(trimmed);
