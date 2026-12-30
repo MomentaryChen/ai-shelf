@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Cpu, Sparkles } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Cpu, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { writeClipboardText } from "../terminal/xterm-clipboard";
+import {
+  getEnvReport,
+  runEnvReport,
+  subscribeEnvReport,
+  type EnvReportError,
+} from "../env-report-store";
 import { useLocale } from "../i18n/LocaleProvider";
+import type { MessageKey } from "../i18n/messages/en";
 import {
   formatBytesPerSec,
   formatMemoryPair,
@@ -10,12 +16,22 @@ import {
   type HostResourceSnapshot,
 } from "../../shared/host-env.js";
 import { Card } from "./Card";
+import { CopyTextButton } from "./CopyTextButton";
 import { MarkdownContent } from "./MarkdownContent";
+import { ProcessesCard } from "./ProcessesCard";
 import { SectionHeading } from "./SectionHeading";
 import { StaggerStack } from "./StaggerStack";
 import { WarmTypingDots } from "./WarmTypingDots";
 
 const HOST_STATS_POLL_MS = 5_000;
+
+const REPORT_ERROR_KEYS: Record<EnvReportError, MessageKey> = {
+  unavailable: "system.error.unavailable",
+  "no-claude": "system.analyze.error.noClaude",
+  timeout: "system.analyze.error.timeout",
+  "already-running": "system.analyze.error.alreadyRunning",
+  failed: "system.analyze.error.failed",
+};
 
 function formatPercent(value: number | null, fallback: string): string {
   if (value == null || !Number.isFinite(value)) return fallback;
@@ -86,7 +102,11 @@ function ResourceMeters({ stats }: { stats: HostResourceSnapshot | null }) {
         {gpuMem ? (
           <div className="mt-0.5 truncate text-[11px] tabular-nums text-text-secondary">{gpuMem}</div>
         ) : null}
-        <MeterBar percent={gpuPct} />
+        {stats && !stats.gpu ? (
+          <div className="mt-0.5 text-[11px] text-text-secondary">{t("system.meter.gpuNone")}</div>
+        ) : (
+          <MeterBar percent={gpuPct} />
+        )}
       </div>
     </div>
   );
@@ -95,18 +115,11 @@ function ResourceMeters({ stats }: { stats: HostResourceSnapshot | null }) {
 export function SystemToolsTab({ active = true }: { active?: boolean }) {
   const { t, locale } = useLocale();
   const [stats, setStats] = useState<HostResourceSnapshot | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [report, setReport] = useState<string | null>(null);
-  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const analyzingRef = useRef(false);
-  const copiedTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copiedTimerRef.current != null) window.clearTimeout(copiedTimerRef.current);
-    };
-  }, []);
+  const [statsFailed, setStatsFailed] = useState(false);
+  const { running: analyzing, report, error } = useSyncExternalStore(
+    subscribeEnvReport,
+    getEnvReport,
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -118,9 +131,12 @@ export function SystemToolsTab({ active = true }: { active?: boolean }) {
       inFlight = true;
       try {
         const result = await window.api.portsHostStats();
-        if (!cancelled && result.ok) setStats(result.stats);
+        if (cancelled) return;
+        // Keep the last sample on screen, but say that it stopped updating.
+        if (result.ok) setStats(result.stats);
+        setStatsFailed(!result.ok);
       } catch {
-        /* keep last sample */
+        if (!cancelled) setStatsFailed(true);
       } finally {
         inFlight = false;
       }
@@ -141,46 +157,6 @@ export function SystemToolsTab({ active = true }: { active?: boolean }) {
     };
   }, [active]);
 
-  const analyzeEnv = async () => {
-    if (analyzingRef.current) return;
-    if (!window.api?.portsAnalyzeEnv) {
-      setAnalyzeError(t("system.error.unavailable"));
-      return;
-    }
-    analyzingRef.current = true;
-    setAnalyzing(true);
-    setAnalyzeError(null);
-    try {
-      const result = await window.api.portsAnalyzeEnv(locale);
-      if (!result.ok) {
-        setReport(null);
-        if (result.code === "no-claude") setAnalyzeError(t("system.analyze.error.noClaude"));
-        else if (result.code === "timeout") setAnalyzeError(t("system.analyze.error.timeout"));
-        else setAnalyzeError(t("system.analyze.error.failed"));
-        return;
-      }
-      setReport(result.report);
-    } catch {
-      setReport(null);
-      setAnalyzeError(t("system.analyze.error.failed"));
-    } finally {
-      analyzingRef.current = false;
-      setAnalyzing(false);
-    }
-  };
-
-  const copyReport = async () => {
-    if (!report) return;
-    const ok = await writeClipboardText(report);
-    if (!ok) return;
-    setCopied(true);
-    if (copiedTimerRef.current != null) window.clearTimeout(copiedTimerRef.current);
-    copiedTimerRef.current = window.setTimeout(() => {
-      setCopied(false);
-      copiedTimerRef.current = null;
-    }, 1600);
-  };
-
   return (
     <>
       <SectionHeading icon={Cpu}>{t("tools.tab.system")}</SectionHeading>
@@ -193,7 +169,14 @@ export function SystemToolsTab({ active = true }: { active?: boolean }) {
           {stats.platform} {stats.release} ({stats.arch}) · {stats.cpu.model} × {stats.cpu.cores}
         </p>
       ) : null}
-      <ResourceMeters stats={stats} />
+      {statsFailed ? (
+        <p className="mb-3 text-[13px] leading-relaxed text-destructive" role="alert">
+          {t("system.error.stats")}
+        </p>
+      ) : null}
+      {stats || !statsFailed ? <ResourceMeters stats={stats} /> : null}
+
+      <ProcessesCard active={active} />
 
       <Card>
         <div className="flex flex-col gap-2">
@@ -204,7 +187,7 @@ export function SystemToolsTab({ active = true }: { active?: boolean }) {
               size="sm"
               disabled={analyzing}
               className="h-10 px-4"
-              onClick={() => void analyzeEnv()}
+              onClick={() => void runEnvReport(locale)}
             >
               <Sparkles className="h-3.5 w-3.5" />
               {analyzing ? t("system.analyze.working") : t("system.analyze")}
@@ -214,9 +197,9 @@ export function SystemToolsTab({ active = true }: { active?: boolean }) {
           <p className="max-w-2xl text-[12px] leading-relaxed text-text-secondary">
             {t("system.analyze.hint")}
           </p>
-          {analyzeError && (
+          {error && (
             <p className="text-[13px] leading-relaxed text-text-primary" role="alert">
-              {analyzeError}
+              {t(REPORT_ERROR_KEYS[error])}
             </p>
           )}
         </div>
@@ -227,20 +210,7 @@ export function SystemToolsTab({ active = true }: { active?: boolean }) {
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[12px] font-medium text-text-secondary">{t("system.analyze.report")}</p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={!report || analyzing}
-                className="h-8 px-2 text-[12px]"
-                title={copied ? t("system.analyze.copied") : t("system.analyze.copy")}
-                onClick={() => void copyReport()}
-              >
-                {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-                <span className="hidden @sm:inline">
-                  {copied ? t("system.analyze.copied") : t("system.analyze.copy")}
-                </span>
-              </Button>
+              <CopyTextButton value={report ?? ""} labelKey="system.analyze.copy" />
             </div>
             {analyzing && !report ? (
               <p className="flex items-center gap-2 text-[13px] text-text-secondary">

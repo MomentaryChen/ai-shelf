@@ -1,90 +1,91 @@
 import { ipcMain } from "electron";
-import { platform } from "node:os";
-import { run } from "../utils/exec.js";
 import { analyzeHostEnv, collectHostResources } from "./host-env-snapshot.js";
+import { listHostProcesses } from "./host-processes-list.js";
 import { listAllListeners, listWslListeners } from "./ports-list.js";
-import { filterListeners, isPortNumber, isProtectedPid, type PortListenerRow } from "../shared/port-listeners.js";
+import { canStopHostProcess, stopHostProcess, stopPortOwner } from "./process-stop.js";
+import {
+  isEphemeralUdp,
+  parsePortKillRequest,
+  type PortListenerRow,
+} from "../shared/port-listeners.js";
+import { parseProcessKillRequest, type HostProcessRow } from "../shared/host-processes.js";
+import { isProtectedProcessName } from "../shared/process-guard.js";
 
-function protectedOpts() {
-  return {
-    selfPid: process.pid,
-    parentPid: process.ppid || 0,
-    platform: platform(),
-  };
-}
+/** Each scan runs a process in every running distro, so background polls reuse the last one. */
+const WSL_SCAN_TTL_MS = 15_000;
 
-function parsePortArg(port: unknown): { ok: true; port: number | null } | { ok: false; error: string } {
-  if (port == null || port === "") return { ok: true, port: null };
-  if (typeof port === "number") {
-    return isPortNumber(port) ? { ok: true, port } : { ok: false, error: "Invalid port" };
-  }
-  if (typeof port === "string" && /^\d+$/u.test(port.trim())) {
-    const n = Number(port.trim());
-    return isPortNumber(n) ? { ok: true, port: n } : { ok: false, error: "Invalid port" };
-  }
-  return { ok: false, error: "Invalid port" };
-}
+type WslScan = Awaited<ReturnType<typeof listWslListeners>>;
+let wslScan: { at: number; result: WslScan } | null = null;
 
-async function killPid(pid: number): Promise<{ ok: true } | { ok: false; error: string; code?: "protected" | "failed" }> {
-  if (isProtectedPid(pid, protectedOpts())) {
-    return { ok: false, error: "That process cannot be stopped from here.", code: "protected" };
-  }
-  if (platform() === "win32") {
-    const result = await run("taskkill", ["/PID", String(pid), "/T", "/F"], 10_000);
-    if (result.ok) return { ok: true };
-    const err = result.stderr || result.stdout || "taskkill failed";
-    if (/not found/iu.test(err)) return { ok: true };
-    return { ok: false, error: err, code: "failed" };
-  }
-  try {
-    process.kill(pid, "SIGKILL");
-    return { ok: true };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (err && typeof err === "object" && "code" in err && err.code === "ESRCH") {
-      return { ok: true };
-    }
-    return { ok: false, error: message, code: "failed" };
-  }
+async function scanWsl(fresh: boolean): Promise<WslScan> {
+  if (!fresh && wslScan && Date.now() - wslScan.at < WSL_SCAN_TTL_MS) return wslScan.result;
+  // A failing WSL scan never fails the host list.
+  const result = await listWslListeners().catch(() => ({ listeners: [], distros: [] }));
+  wslScan = { at: Date.now(), result };
+  return result;
 }
 
 function parseLocale(locale: unknown): "en" | "zh" {
   return locale === "zh" ? "zh" : "en";
 }
 
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+const INVALID = { ok: false as const, code: "invalid" as const, error: "Invalid request" };
+
 export function registerPortsHandlers(): void {
-  ipcMain.handle("ports-list", async (_event, port: unknown) => {
-    const parsed = parsePortArg(port);
-    if (!parsed.ok) return parsed;
+  ipcMain.handle("ports-list", async (_event, fresh: unknown) => {
     try {
-      const opts = protectedOpts();
-      // WSL scan runs alongside the host scan; its failures never fail the whole list.
-      const [hostRows, wsl] = await Promise.all([
-        listAllListeners(parsed.port),
-        listWslListeners().catch(() => ({ listeners: [], distros: [] })),
-      ]);
+      const [hostRows, wsl] = await Promise.all([listAllListeners(), scanWsl(fresh === true)]);
       const listeners: PortListenerRow[] = [
-        ...filterListeners(hostRows, parsed.port).map((row) => ({
+        ...hostRows
+          .filter((row) => !isEphemeralUdp(row))
+          .map((row) => ({ ...row, canKill: canStopHostProcess(row.pid, row.processName) })),
+        ...wsl.listeners.map((row) => ({
           ...row,
-          canKill: !isProtectedPid(row.pid, opts),
+          canKill: row.pid > 1 && !isProtectedProcessName(row.processName),
         })),
-        // Linux pids live in the distro's namespace — taskkill would hit an unrelated Windows process.
-        ...filterListeners(wsl.listeners, parsed.port).map((row) => ({ ...row, canKill: false })),
       ];
-      return { ok: true as const, listeners, port: parsed.port, wslDistros: wsl.distros };
+      return { ok: true as const, listeners, wslDistros: wsl.distros };
     } catch (err) {
-      return {
-        ok: false as const,
-        error: err instanceof Error ? err.message : String(err),
-      };
+      return { ok: false as const, error: errorText(err) };
     }
   });
 
-  ipcMain.handle("ports-kill", async (_event, pid: unknown) => {
-    if (typeof pid !== "number" || !Number.isInteger(pid)) {
-      return { ok: false as const, error: "Invalid pid", code: "failed" as const };
+  ipcMain.handle("ports-kill", async (_event, request: unknown) => {
+    const target = parsePortKillRequest(request);
+    if (!target) return INVALID;
+    try {
+      return await stopPortOwner(target);
+    } catch (err) {
+      return { ok: false as const, code: "failed" as const, error: errorText(err) };
+    } finally {
+      wslScan = null;
     }
-    return killPid(pid);
+  });
+
+  ipcMain.handle("host-processes", async () => {
+    try {
+      const processes: HostProcessRow[] = (await listHostProcesses()).map((row) => ({
+        ...row,
+        canKill: row.startedAt != null && canStopHostProcess(row.pid, row.name),
+      }));
+      return { ok: true as const, processes };
+    } catch (err) {
+      return { ok: false as const, error: errorText(err) };
+    }
+  });
+
+  ipcMain.handle("host-process-kill", async (_event, request: unknown, force: unknown) => {
+    const target = parseProcessKillRequest(request);
+    if (!target) return INVALID;
+    try {
+      return await stopHostProcess(target, force === true);
+    } catch (err) {
+      return { ok: false as const, code: "failed" as const, error: errorText(err) };
+    }
   });
 
   ipcMain.handle("ports-analyze-env", async (_event, locale: unknown) => {
@@ -95,10 +96,7 @@ export function registerPortsHandlers(): void {
     try {
       return { ok: true as const, stats: await collectHostResources() };
     } catch (err) {
-      return {
-        ok: false as const,
-        error: err instanceof Error ? err.message : String(err),
-      };
+      return { ok: false as const, error: errorText(err) };
     }
   });
 }

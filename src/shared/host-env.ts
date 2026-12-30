@@ -1,3 +1,4 @@
+import type { HostProcess } from "./host-processes.js";
 import type { PortListener } from "./port-listeners.js";
 
 export type HostGpuSnapshot = {
@@ -30,6 +31,8 @@ export type HostResourceSnapshot = {
 
 export type HostEnvSnapshot = HostResourceSnapshot & {
   listeners: PortListener[];
+  /** Heaviest process names (summed per name). Names only: command lines can hold secrets. */
+  topProcesses: Array<Pick<HostProcess, "name" | "cpuPercent" | "memoryBytes"> & { count: number }>;
 };
 
 const MAX_LISTENERS_IN_SNAPSHOT = 40;
@@ -64,7 +67,8 @@ export function memoryPercent(usedBytes: number, totalBytes: number): number | n
 }
 
 export function parseNetstatE(stdout: string): { rx: number; tx: number } | null {
-  const m = stdout.match(/^Bytes\s+(\d+)\s+(\d+)/imu);
+  // The label is localized ("Bytes", "位元組"); bytes are always the first row with two counters.
+  const m = stdout.match(/^\s*\S.*?\s+(\d+)\s+(\d+)\s*$/mu);
   if (!m) return null;
   const rx = Number(m[1]);
   const tx = Number(m[2]);
@@ -81,7 +85,13 @@ export function parseProcNetDev(stdout: string): { rx: number; tx: number } | nu
     const m = line.match(/^(\S+):\s*(\d+)(?:\s+\d+){7}\s+(\d+)/u);
     if (!m) continue;
     const name = m[1];
-    if (!name || name === "lo" || name.startsWith("veth") || name.startsWith("br-") || name.startsWith("docker")) {
+    if (
+      !name ||
+      name === "lo" ||
+      name.startsWith("veth") ||
+      name.startsWith("br-") ||
+      name.startsWith("docker")
+    ) {
       continue;
     }
     rx += Number(m[2]);
@@ -118,7 +128,10 @@ export function parseNetstatIb(stdout: string): { rx: number; tx: number } | nul
 }
 
 export function parseNvidiaSmi(stdout: string): HostGpuSnapshot | null {
-  const line = stdout.split(/\r?\n/u).map((l) => l.trim()).find((l) => l);
+  const line = stdout
+    .split(/\r?\n/u)
+    .map((l) => l.trim())
+    .find((l) => l);
   if (!line) return null;
   const parts = line.split(",").map((p) => p.trim());
   const name = parts[0];
@@ -139,7 +152,7 @@ export function formatHostEnvMarkdown(snapshot: HostEnvSnapshot): string {
   const extra = snapshot.listeners.length - listeners.length;
   const listenerLines = listeners.map(
     (row) =>
-      `- ${row.protocol} ${row.address}:${String(row.port)}  pid ${String(row.pid)}  ${row.processName}`,
+      `- ${row.protocol} ${row.address}:${String(row.port)}  pid ${String(row.pid)}  ${row.processName}${row.wslDistro ? `  (WSL ${row.wslDistro})` : ""}`,
   );
   if (extra > 0) listenerLines.push(`- … ${String(extra)} more`);
 
@@ -164,6 +177,13 @@ export function formatHostEnvMarkdown(snapshot: HostEnvSnapshot): string {
     `network: ↓ ${formatBytesPerSec(snapshot.network.rxBytesPerSec)}  ↑ ${formatBytesPerSec(snapshot.network.txBytesPerSec)}`,
     "gpu:",
     gpu,
+    "top processes:",
+    ...(snapshot.topProcesses.length > 0
+      ? snapshot.topProcesses.map(
+          (p) =>
+            `- ${p.name} ×${String(p.count)}  cpu ${p.cpuPercent == null ? "—" : `${String(p.cpuPercent)}%`}  memory ${formatBytes(p.memoryBytes)}`,
+        )
+      : ["- not available"]),
     "listeners:",
     listenerLines.length > 0 ? listenerLines.join("\n") : "- none",
   ].join("\n");
@@ -178,6 +198,7 @@ export function buildEnvAnalyzePrompt(snapshot: HostEnvSnapshot, locale: "en" | 
     "Cover:",
     "- Overall state (calm, busy, or concerning)",
     "- CPU, memory, network, and GPU (say if GPU was not detected)",
+    "- The processes using the most cpu and memory",
     "- Notable listening ports — especially 3000, 5173, 8080, and other dev servers",
     "- Practical next steps (what to stop, what looks fine)",
     "",

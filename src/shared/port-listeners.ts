@@ -1,4 +1,6 @@
-/** Parse OS port-listener listings. Used by the Ports tool (main process + tests). */
+/** Parse OS port-listener listings. Used by the Ports tool (main process, renderer, tests). */
+import { isProtectedProcessName, normalizeProcessName } from "./process-guard.js";
+import { isValidWslDistroName } from "./wsl-paths.js";
 
 export type PortProtocol = "tcp" | "udp";
 
@@ -31,8 +33,6 @@ export type ParsedSocket = {
 };
 
 export type PortQuery = { ok: true; port: number | null } | { ok: false; reason: "invalid" };
-
-export const COMMON_DEV_PORTS = [3000, 5173, 8080, 4173, 9229, 5432] as const;
 
 const WINDOWS_SYSTEM_PIDS = new Set([0, 4]);
 
@@ -378,3 +378,167 @@ export function parseProcNetTcp(stdout: string): PortListener[] {
   return out;
 }
 
+/**
+ * WSL2 distros share one network namespace, so every running distro lists every
+ * WSL socket, but only the distro that owns the process can name it. Keep the
+ * named row, or a single unnamed one when nobody can tell.
+ */
+export function mergeWslListeners(rows: PortListener[]): PortListener[] {
+  // `ss` prints the IPv6 wildcard as `*`; the /proc fallback prints `::`.
+  const socketKey = (row: PortListener) =>
+    `${row.protocol}|${row.address === "*" ? "::" : row.address}|${String(row.port)}`;
+  const named = new Set(rows.filter((row) => row.pid > 0).map(socketKey));
+  const seenUnnamed = new Set<string>();
+  return rows.filter((row) => {
+    if (row.pid > 0) return true;
+    const key = socketKey(row);
+    if (named.has(key) || seenUnnamed.has(key)) return false;
+    seenUnnamed.add(key);
+    return true;
+  });
+}
+
+/**
+ * Client sockets, not servers. One busy app can hold over ten thousand of them,
+ * which is too much to send to the window on every poll.
+ */
+export function isEphemeralUdp(row: Pick<PortListener, "protocol" | "port">): boolean {
+  return row.protocol === "udp" && row.port >= 49152;
+}
+
+/** One process on one port; IPv4 and IPv6 sockets are listed together. */
+export type PortListenerGroup = Omit<PortListenerRow, "address"> & {
+  key: string;
+  addresses: string[];
+};
+
+export function groupListeners(rows: PortListenerRow[]): PortListenerGroup[] {
+  const wslPorts = new Set(rows.filter((row) => row.wslDistro).map((row) => row.port));
+  const groups = new Map<string, PortListenerGroup>();
+  for (const row of rows) {
+    // wslrelay.exe only forwards localhost into WSL; the WSL row is the real owner.
+    if (
+      !row.wslDistro &&
+      normalizeProcessName(row.processName) === "wslrelay" &&
+      wslPorts.has(row.port)
+    ) {
+      continue;
+    }
+    const key = [row.wslDistro ?? "", row.protocol, row.port, row.pid].join("|");
+    const group = groups.get(key);
+    if (group) {
+      if (!group.addresses.includes(row.address)) group.addresses.push(row.address);
+      continue;
+    }
+    const { address, ...rest } = row;
+    groups.set(key, { ...rest, key, addresses: [address] });
+  }
+  return [...groups.values()];
+}
+
+const DEV_PROCESS_RE =
+  /^(node|nodejs|bun|deno|python[\d.]*|pythonw|java|javaw|ruby|php[\d.]*|php-fpm.*|dotnet|go|air|cargo|nginx|httpd|apache2|caddy|uvicorn|gunicorn.*|hypercorn|flask|django.*|puma.*|rails|next-server.*|vite|esbuild|webpack|turbo|postgres|mysqld|mariadbd|mongod|redis-server|memcached|ollama.*|docker-proxy)$/u;
+const DEV_PORTS = new Set([
+  80, 443, 1433, 3000, 3001, 3306, 4173, 4200, 4321, 5000, 5173, 5174, 5432, 5500, 6006, 6379, 8000,
+  8080, 8081, 8443, 8888, 9000, 9200, 9229, 11434, 27017,
+]);
+
+/** The rows worth showing first: runtimes, databases, well-known dev ports and anything in WSL. */
+export function isLikelyDevServer(row: Omit<PortListenerGroup, "key" | "addresses">): boolean {
+  if (row.protocol !== "tcp") return false;
+  if (DEV_PROCESS_RE.test(normalizeProcessName(row.processName))) return true;
+  if (row.wslDistro) return row.port >= 1024 || DEV_PORTS.has(row.port);
+  return DEV_PORTS.has(row.port) && !isProtectedProcessName(row.processName);
+}
+
+/** Ports that speak something other than HTTP, so "Open" would only show an error page. */
+const NON_HTTP_PORTS = new Set([
+  21, 22, 25, 53, 110, 135, 139, 143, 445, 587, 993, 1433, 1521, 1883, 2181, 3306, 3389, 5432, 5433,
+  5672, 6379, 9042, 9092, 9229, 11211, 27017,
+]);
+
+/** Browser URL for a listener, or null when it is not a web port. */
+export function listenerUrl(
+  row: Pick<PortListenerGroup, "protocol" | "port" | "addresses">,
+): string | null {
+  if (row.protocol !== "tcp" || NON_HTTP_PORTS.has(row.port)) return null;
+  const local = new Set(["0.0.0.0", "::", "*", "127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+  const first = row.addresses[0];
+  if (!first) return null;
+  const host = row.addresses.some((address) => local.has(address))
+    ? "localhost"
+    : first.includes(":")
+      ? `[${first}]`
+      : first;
+  const scheme = row.port === 443 || row.port === 8443 ? "https" : "http";
+  return `${scheme}://${host}:${String(row.port)}`;
+}
+
+/** Match by port prefix, pid, process name or distro; an exact port match sorts first. */
+export function searchListeners(rows: PortListenerGroup[], query: string): PortListenerGroup[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return rows;
+  const parsed = parsePortQuery(q);
+  if (parsed.ok && parsed.port != null) {
+    const digits = String(parsed.port);
+    return rows
+      .filter((row) => String(row.port).startsWith(digits) || String(row.pid) === digits)
+      .sort((a, b) => Number(b.port === parsed.port) - Number(a.port === parsed.port));
+  }
+  return rows.filter((row) =>
+    `${row.processName} ${row.wslDistro ?? ""}`.toLowerCase().includes(q),
+  );
+}
+
+export type PortKillRequest = {
+  pid: number;
+  port: number;
+  protocol: PortProtocol;
+  processName: string;
+  wslDistro?: string;
+  /** SIGKILL instead of SIGTERM. Windows always ends the process tree. */
+  force: boolean;
+};
+
+export type PortKillResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: "invalid" | "changed" | "protected" | "denied" | "still-running" | "failed";
+      error: string;
+    };
+
+export function parsePortKillRequest(value: unknown): PortKillRequest | null {
+  if (!value || typeof value !== "object") return null;
+  const { pid, port, protocol, processName, wslDistro, force } = value as Record<string, unknown>;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1) return null;
+  if (typeof port !== "number" || !isPortNumber(port)) return null;
+  if (protocol !== "tcp" && protocol !== "udp") return null;
+  if (typeof processName !== "string" || !processName) return null;
+  if (
+    wslDistro !== undefined &&
+    (typeof wslDistro !== "string" || !isValidWslDistroName(wslDistro))
+  ) {
+    return null;
+  }
+  return {
+    pid,
+    port,
+    protocol,
+    processName,
+    force: force === true,
+    ...(wslDistro === undefined ? {} : { wslDistro }),
+  };
+}
+
+/** True while the process the user confirmed still owns that port (guards against pid reuse). */
+export function matchesKillTarget(rows: PortListener[], target: PortKillRequest): boolean {
+  return rows.some(
+    (row) =>
+      row.pid === target.pid &&
+      row.port === target.port &&
+      row.protocol === target.protocol &&
+      row.processName === target.processName &&
+      row.wslDistro === target.wslDistro,
+  );
+}

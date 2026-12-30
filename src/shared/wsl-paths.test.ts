@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildWslSnippets,
+  classifyWslListError,
   convertWslPath,
   convertWslPaths,
+  countDistroPanes,
   decodeWslListOutput,
   detectWslPathKind,
   isValidWslDistroName,
   parseWslListQuiet,
   parseWslListVerbose,
+  pickDefaultDistro,
 } from "./wsl-paths.js";
 
 describe("detectWslPathKind", () => {
@@ -109,7 +112,8 @@ describe("decodeWslListOutput / parseWslListVerbose", () => {
   it("decodes utf16le buffers", () => {
     const utf16 = Buffer.from("  NAME  STATE  VERSION\0*\0 Ubuntu  Running  2\0", "utf16le");
     // Build a realistic UTF-16LE buffer with BOM
-    const text = "  NAME              STATE           VERSION\r\n* Ubuntu            Running         2\r\n";
+    const text =
+      "  NAME              STATE           VERSION\r\n* Ubuntu            Running         2\r\n";
     const bom = Buffer.from([0xff, 0xfe]);
     const body = Buffer.from(text, "utf16le");
     const buf = Buffer.concat([bom, body]);
@@ -139,7 +143,10 @@ describe("parseWslListQuiet", () => {
   it("drops status messages such as 'no running distributions'", () => {
     const buf = Buffer.from("There are no running distributions.\r\n", "utf16le");
     assert.deepEqual(parseWslListQuiet(buf), []);
-    assert.deepEqual(parseWslListQuiet("Windows Subsystem for Linux has no installed distributions.\n"), []);
+    assert.deepEqual(
+      parseWslListQuiet("Windows Subsystem for Linux has no installed distributions.\n"),
+      [],
+    );
   });
 
   it("accepts utf8 strings (WSL_UTF8=1)", () => {
@@ -170,5 +177,50 @@ describe("buildWslSnippets", () => {
     assert.ok(ids.includes("ip"));
     const shell = snippets.find((s) => s.id === "shell");
     assert.match(shell?.command ?? "", /wsl\.exe -d Ubuntu --cd \/mnt\/c\/proj/u);
+  });
+});
+
+describe("forward-slash UNC paths", () => {
+  it("are read like backslash UNC paths", () => {
+    for (const path of ["//wsl$/Ubuntu/home/me", "//wsl.localhost/Ubuntu/home/me"]) {
+      const result = convertWslPath(path);
+      assert.equal(result.ok && result.result, "/home/me");
+    }
+  });
+});
+
+describe("distro list helpers", () => {
+  const distros = parseWslListVerbose(
+    "  名稱      狀態      版本\n* work      Running      2\n  kiri      Stopped      2\n",
+  );
+  it("skips a localized header", () => {
+    assert.deepEqual(
+      distros.map((d) => d.name),
+      ["work", "kiri"],
+    );
+  });
+
+  it("picks the default distro, never a made-up one", () => {
+    assert.equal(pickDefaultDistro(distros), "work");
+    assert.equal(pickDefaultDistro([]), "");
+    const ip = buildWslSnippets({ path: "", distro: "" }).find((s) => s.id === "ip");
+    assert.equal(ip?.command, "wsl.exe -- hostname -I");
+  });
+
+  it("counts panes, with untagged ones on the default distro", () => {
+    const shells = ["wsl:work", "wsl.exe", "wsl:kiri", "pwsh.exe"];
+    assert.deepEqual(
+      distros.map((d) => countDistroPanes(shells, d)),
+      [2, 1],
+    );
+  });
+
+  it("does not report a missing wsl.exe for other failures", () => {
+    assert.equal(classifyWslListError({ code: "ENOENT", output: "" }), "missing");
+    assert.equal(classifyWslListError({ output: "Command failed: wsl.exe -l -v" }), "failed");
+    assert.equal(
+      classifyWslListError({ output: "沒有已安裝的發行版。\nwsl.exe --install <Distro>" }),
+      "no-distros",
+    );
   });
 });

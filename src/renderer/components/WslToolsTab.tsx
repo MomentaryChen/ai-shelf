@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
-  Check,
-  Copy,
+  FolderOpen,
+  Power,
   RefreshCw,
+  SquareTerminal,
   Terminal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,17 +20,19 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { writeClipboardText } from "../terminal/xterm-clipboard";
 import { useLocale } from "../i18n/LocaleProvider";
 import type { MessageKey } from "../i18n/messages/en";
 import {
   buildWslSnippets,
   convertWslPaths,
+  pickDefaultDistro,
   type WslConvertDirection,
-  type WslDistro,
+  type WslDistroStatus,
   type WslWindowsStyle,
 } from "../../shared/wsl-paths.js";
 import { Card } from "./Card";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { CopyTextButton } from "./CopyTextButton";
 import { SectionHeading } from "./SectionHeading";
 import { StaggerStack } from "./StaggerStack";
 import { WarmTypingDots } from "./WarmTypingDots";
@@ -37,8 +40,8 @@ import { WarmTypingDots } from "./WarmTypingDots";
 type PanelId = "paths" | "distros" | "snippets";
 
 const PANELS: { id: PanelId; labelKey: MessageKey }[] = [
-  { id: "paths", labelKey: "wsl.panel.paths" },
   { id: "distros", labelKey: "wsl.panel.distros" },
+  { id: "paths", labelKey: "wsl.panel.paths" },
   { id: "snippets", labelKey: "wsl.panel.snippets" },
 ];
 
@@ -51,41 +54,49 @@ const monoInputClass =
 const headClass =
   "normal-case tracking-normal text-[12px] font-medium text-text-secondary";
 
-function CopyButton({ value, labelKey = "wsl.copy" }: { value: string; labelKey?: MessageKey }) {
+/** Installed distros to choose from; free text only when the list is not available. */
+function DistroField({
+  id,
+  value,
+  distros,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  distros: WslDistroStatus[];
+  onChange: (distro: string) => void;
+}) {
   const { t } = useLocale();
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current != null) window.clearTimeout(timerRef.current);
-    };
-  }, []);
-
+  if (distros.length === 0) {
+    return (
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
+        placeholder={t("wsl.distroPlaceholder")}
+        className={monoInputClass}
+        spellCheck={false}
+      />
+    );
+  }
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      disabled={!value}
-      title={copied ? t("wsl.copied") : t(labelKey)}
-      className="h-8 shrink-0 px-2 text-[12px]"
-      onClick={() => {
-        void (async () => {
-          const ok = await writeClipboardText(value);
-          if (!ok) return;
-          setCopied(true);
-          if (timerRef.current != null) window.clearTimeout(timerRef.current);
-          timerRef.current = window.setTimeout(() => {
-            setCopied(false);
-            timerRef.current = null;
-          }, 1600);
-        })();
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => {
+        onChange(e.target.value);
       }}
+      className="h-9 cursor-pointer truncate rounded-lg border border-border bg-bg-primary px-3 text-[13px] text-text-primary focus:border-accent/40 focus:outline-none"
     >
-      {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-      <span className="hidden @sm:inline">{copied ? t("wsl.copied") : t(labelKey)}</span>
-    </Button>
+      {distros.map((row) => (
+        <option key={row.name} value={row.name}>
+          {row.name}
+          {row.isDefault ? ` (${t("wsl.default")})` : ""}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -105,22 +116,23 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
   const outputId = useId();
   const distroId = useId();
   const snippetPathId = useId();
+  const snippetDistroId = useId();
 
-  const [panel, setPanel] = useState<PanelId>("paths");
-  const [input, setInput] = useState("C:\\Users\\me\\project");
+  const [panel, setPanel] = useState<PanelId>("distros");
+  const [input, setInput] = useState("");
   const [direction, setDirection] = useState<WslConvertDirection>("auto");
   const [windowsStyle, setWindowsStyle] = useState<WslWindowsStyle>("drive");
-  const [distro, setDistro] = useState("Ubuntu");
-  const [snippetPath, setSnippetPath] = useState("C:\\Users\\me\\project");
+  const [distro, setDistro] = useState("");
+  const [snippetPath, setSnippetPath] = useState("");
 
-  const [distros, setDistros] = useState<WslDistro[]>([]);
+  const [distros, setDistros] = useState<WslDistroStatus[]>([]);
   const [distrosLoading, setDistrosLoading] = useState(false);
+  const [distrosLoaded, setDistrosLoaded] = useState(false);
   const [distrosError, setDistrosError] = useState<string | null>(null);
-  const [platformSupported, setPlatformSupported] = useState(true);
-  const [selectedDistro, setSelectedDistro] = useState<string | null>(null);
-  const [ip, setIp] = useState<string | null>(null);
-  const [ipLoading, setIpLoading] = useState(false);
-  const [ipError, setIpError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyDistro, setBusyDistro] = useState<string | null>(null);
+  const [pendingStop, setPendingStop] = useState<WslDistroStatus | null>(null);
+  const [ips, setIps] = useState<Record<string, string>>({});
 
   const converted = useMemo(() => {
     return convertWslPaths(input, { direction, distro, windowsStyle });
@@ -140,76 +152,102 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
     [snippetPath, distro],
   );
 
-  const refreshDistros = useCallback(async () => {
+  const refreshDistros = useCallback(async (): Promise<WslDistroStatus[] | null> => {
     if (!window.api?.wslListDistros) {
       setDistrosError(t("wsl.error.unavailable"));
-      setDistros([]);
-      setPlatformSupported(false);
-      return;
+      return null;
     }
     setDistrosLoading(true);
-    setDistrosError(null);
     try {
       const result = await window.api.wslListDistros();
-      setPlatformSupported(result.platformSupported !== false);
       if (!result.ok) {
         setDistros([]);
-        if (result.code === "unsupported") setDistrosError(t("wsl.error.unsupportedPlatform"));
-        else if (result.code === "missing") setDistrosError(t("wsl.error.missing"));
-        else setDistrosError(result.error || t("wsl.error.listFailed"));
-        return;
+        if (result.code === "unsupported") {
+          // No WSL here: path conversion is the only panel that works.
+          setPanel((prev) => (prev === "distros" ? "paths" : prev));
+          setDistrosError(t("wsl.error.unsupportedPlatform"));
+        } else if (result.code === "missing") setDistrosError(t("wsl.error.missing"));
+        else setDistrosError(t("wsl.error.listFailed"));
+        return null;
       }
+      setDistrosError(null);
       setDistros(result.distros);
-      const preferred =
-        result.distros.find((d) => d.isDefault)?.name ?? result.distros[0]?.name ?? null;
-      setSelectedDistro((prev) => {
-        if (prev && result.distros.some((d) => d.name === prev)) return prev;
-        return preferred;
-      });
-      if (preferred) {
-        setDistro((prev) => (prev.trim() && prev !== "Ubuntu" ? prev : preferred));
-      }
+      setDistro((prev) =>
+        result.distros.some((d) => d.name === prev) ? prev : pickDefaultDistro(result.distros),
+      );
+      // An IP changes when the distro restarts.
+      setIps((prev) =>
+        Object.fromEntries(
+          Object.entries(prev).filter(([name]) =>
+            result.distros.some((d) => d.name === name && d.running),
+          ),
+        ),
+      );
+      return result.distros;
     } catch {
       setDistros([]);
       setDistrosError(t("wsl.error.listFailed"));
+      return null;
     } finally {
+      setDistrosLoaded(true);
       setDistrosLoading(false);
     }
   }, [t]);
 
-  const fetchIp = useCallback(
-    async (name: string) => {
-      if (!window.api?.wslDistroIp) {
-        setIpError(t("wsl.error.unavailable"));
-        return;
-      }
-      setIpLoading(true);
-      setIpError(null);
-      try {
-        const result = await window.api.wslDistroIp(name);
-        if (!result.ok) {
-          setIp(null);
-          if (result.code === "unsupported") setIpError(t("wsl.error.unsupportedPlatform"));
-          else if (result.code === "missing") setIpError(t("wsl.error.missing"));
-          else setIpError(result.error || t("wsl.error.ipFailed"));
-          return;
-        }
-        setIp(result.ip);
-      } catch {
-        setIp(null);
-        setIpError(t("wsl.error.ipFailed"));
-      } finally {
-        setIpLoading(false);
-      }
-    },
-    [t],
-  );
-
   useEffect(() => {
     if (!active) return;
-    if (panel !== "distros") return;
     void refreshDistros();
-  }, [active, panel, refreshDistros]);
+    // Distros start and stop outside the app.
+    const onFocus = () => void refreshDistros();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [active, refreshDistros]);
+
+  /** One action at a time; its error replaces the previous one. */
+  const runAction = async (name: string, action: () => Promise<string | null>) => {
+    setBusyDistro(name);
+    setActionError(null);
+    try {
+      setActionError(await action());
+    } catch {
+      setActionError(t("wsl.error.actionFailed", { distro: name }));
+    } finally {
+      setBusyDistro(null);
+    }
+  };
+
+  const openShell = (name: string) =>
+    runAction(name, async () => {
+      const result = await window.api.wslOpenShell(name);
+      if (!result.ok) return t("wsl.error.shellFailed");
+      window.setTimeout(() => void refreshDistros(), 1500);
+      return null;
+    });
+
+  const fetchIp = (name: string) =>
+    runAction(name, async () => {
+      const result = await window.api.wslDistroIp(name);
+      if (!result.ok) return t("wsl.error.ipFailed");
+      setIps((prev) => ({ ...prev, [name]: result.ip }));
+      return null;
+    });
+
+  /** Re-read first: the dialog states how many terminals would close. */
+  const requestStop = (name: string) =>
+    runAction(name, async () => {
+      const row = (await refreshDistros())?.find((d) => d.name === name);
+      if (row?.running) setPendingStop(row);
+      return null;
+    });
+
+  const stopDistro = (name: string) =>
+    runAction(name, async () => {
+      const result = await window.api.wslTerminate(name);
+      await refreshDistros();
+      return result.ok ? null : t("wsl.error.actionFailed", { distro: name });
+    });
 
   const swapPaths = () => {
     setInput(output);
@@ -219,11 +257,6 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
     const first = converted.lines.find((line) => line.trim()) ?? input;
     setSnippetPath(first);
     setPanel("snippets");
-  };
-
-  const applyDistro = (name: string) => {
-    setDistro(name);
-    setSelectedDistro(name);
   };
 
   return (
@@ -306,13 +339,7 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
                   <Label htmlFor={distroId} className="text-[12px] font-medium text-text-secondary">
                     {t("wsl.distro")}
                   </Label>
-                  <Input
-                    id={distroId}
-                    value={distro}
-                    onChange={(e) => setDistro(e.target.value)}
-                    placeholder={t("wsl.distroPlaceholder")}
-                    className={monoInputClass}
-                  />
+                  <DistroField id={distroId} value={distro} distros={distros} onChange={setDistro} />
                 </div>
               </div>
 
@@ -359,7 +386,7 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
                         <ArrowLeftRight className="h-3.5 w-3.5" />
                         <span className="hidden @sm:inline">{t("wsl.swap")}</span>
                       </Button>
-                      <CopyButton value={output.trim()} />
+                      <CopyTextButton value={output.trim()} />
                     </div>
                   </div>
                   <Textarea
@@ -396,7 +423,7 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
 
           {panel === "distros" && (
             <>
-              <div className="flex flex-wrap items-center gap-2">
+              <div>
                 <Button
                   type="button"
                   variant="secondary"
@@ -405,109 +432,129 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
                   disabled={distrosLoading}
                   onClick={() => void refreshDistros()}
                 >
-                  {distrosLoading ? (
-                    <WarmTypingDots tone="warm" size="sm" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  {distrosLoading ? t("wsl.refreshing") : t("wsl.refresh")}
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${distrosLoading ? "motion-safe:animate-spin" : ""}`}
+                  />
+                  {t("wsl.refresh")}
                 </Button>
-                {selectedDistro && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="h-9 px-3"
-                    disabled={ipLoading}
-                    onClick={() => void fetchIp(selectedDistro)}
-                  >
-                    {ipLoading ? t("wsl.ip.working") : t("wsl.ip.fetch")}
-                  </Button>
-                )}
-                {ip && (
-                  <div className="flex items-center gap-1 rounded-[22px] bg-sand px-3 py-1.5">
-                    <span className="text-[12px] text-text-secondary">{t("wsl.ip.label")}</span>
-                    <span className="font-mono text-[13px] tabular-nums text-ink">{ip}</span>
-                    <CopyButton value={ip} />
-                  </div>
-                )}
               </div>
 
-              {distrosError && (
-                <p className="text-[13px] leading-relaxed text-text-primary" role="alert">
-                  {distrosError}
+              {(actionError ?? distrosError) && (
+                <p className="text-[13px] leading-relaxed text-destructive" role="alert">
+                  {actionError ?? distrosError}
                 </p>
               )}
-              {ipError && (
-                <p className="text-[13px] leading-relaxed text-text-primary" role="alert">
-                  {ipError}
-                </p>
-              )}
-
-              {!platformSupported && !distrosError && (
+              {!distrosLoaded && <WarmTypingDots className="px-1" />}
+              {distrosLoaded && distros.length === 0 && !distrosError && (
                 <p className="text-[13px] leading-relaxed text-text-secondary">
-                  {t("wsl.error.unsupportedPlatform")}
+                  {t("wsl.distros.empty")}
                 </p>
               )}
 
-              {distros.length === 0 && !distrosLoading && !distrosError ? (
-                <p className="text-[13px] leading-relaxed text-text-secondary">{t("wsl.distros.empty")}</p>
-              ) : distros.length > 0 ? (
-                <div className="overflow-hidden rounded-[22px] bg-sand/60">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="border-sand hover:bg-transparent">
-                        <TableHead className={headClass}>{t("wsl.col.name")}</TableHead>
-                        <TableHead className={headClass}>{t("wsl.col.state")}</TableHead>
-                        <TableHead className={headClass}>{t("wsl.col.version")}</TableHead>
-                        <TableHead className={headClass}>{t("wsl.col.action")}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {distros.map((row) => {
-                        const selected = selectedDistro === row.name;
-                        return (
-                          <TableRow
-                            key={row.name}
-                            className={`border-sand ${selected ? "bg-accent-soft/40" : ""}`}
-                            onClick={() => setSelectedDistro(row.name)}
-                          >
-                            <TableCell className="font-mono text-[13px] text-ink">
-                              {row.name}
-                              {row.isDefault ? (
-                                <span className="ml-2 text-[11px] text-success">
-                                  {t("wsl.default")}
-                                </span>
-                              ) : null}
-                            </TableCell>
-                            <TableCell className="text-[13px] text-text-primary">{row.state}</TableCell>
-                            <TableCell className="tabular-nums text-[13px] text-text-primary">
-                              {row.version || "—"}
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-8 px-2 text-[12px]"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    applyDistro(row.name);
-                                  }}
-                                >
-                                  {t("wsl.useDistro")}
-                                </Button>
-                                <CopyButton value={row.name} labelKey="wsl.copyName" />
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : null}
+              {distros.length > 0 && (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className={headClass}>{t("wsl.col.name")}</TableHead>
+                      <TableHead className={headClass}>{t("wsl.col.state")}</TableHead>
+                      <TableHead className={headClass}>{t("wsl.ip.label")}</TableHead>
+                      <TableHead className={`${headClass} text-right`}>
+                        {t("wsl.col.action")}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {distros.map((row) => {
+                      const ip = ips[row.name];
+                      const busy = busyDistro !== null;
+                      return (
+                        <TableRow key={row.name}>
+                          <TableCell className="text-[13px] font-medium text-text-primary">
+                            {row.name}
+                            <span className="block text-[11px] font-normal text-text-tertiary">
+                              {[
+                                row.version ? `WSL ${row.version}` : null,
+                                row.isDefault ? t("wsl.default") : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-[13px]">
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                              <span
+                                aria-hidden
+                                className={`h-2 w-2 rounded-full ${row.running ? "bg-success" : "bg-text-tertiary/50"}`}
+                              />
+                              {row.running ? t("wsl.state.running") : t("wsl.state.stopped")}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            {ip ? (
+                              <span className="flex items-center">
+                                <span className="font-mono text-[12px]">{ip}</span>
+                                <CopyTextButton value={ip} iconOnly />
+                              </span>
+                            ) : row.running ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 px-2 text-[12px]"
+                                disabled={busy}
+                                onClick={() => void fetchIp(row.name)}
+                              >
+                                {t("wsl.ip.fetch")}
+                              </Button>
+                            ) : (
+                              <span className="px-2 text-text-tertiary">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="last:border-b">
+                            <div className="flex items-center justify-end gap-0.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 px-2 text-[12px]"
+                                title={t("wsl.openShell")}
+                                disabled={busy}
+                                onClick={() => void openShell(row.name)}
+                              >
+                                <SquareTerminal className="h-3.5 w-3.5" />
+                                <span className="hidden @sm:inline">{t("wsl.openShell")}</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 px-2 text-[12px]"
+                                title={t("wsl.openFolder")}
+                                onClick={() => void window.api.openPath(`\\\\wsl$\\${row.name}\\`)}
+                              >
+                                <FolderOpen className="h-3.5 w-3.5" />
+                                <span className="hidden @sm:inline">{t("wsl.openFolder")}</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 px-2 text-[12px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                title={t("stop.action")}
+                                disabled={busy || !row.running}
+                                onClick={() => void requestStop(row.name)}
+                              >
+                                <Power className="h-3.5 w-3.5" />
+                                <span className="hidden @sm:inline">{t("stop.action")}</span>
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
 
               <p className="text-[12px] leading-relaxed text-text-secondary">
                 {t("wsl.hint.distros")}
@@ -535,26 +582,23 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label className="text-[12px] font-medium text-text-secondary">
+                  <Label
+                    htmlFor={snippetDistroId}
+                    className="text-[12px] font-medium text-text-secondary"
+                  >
                     {t("wsl.distro")}
                   </Label>
-                  <Input
+                  <DistroField
+                    id={snippetDistroId}
                     value={distro}
-                    onChange={(e) => setDistro(e.target.value)}
-                    placeholder={t("wsl.distroPlaceholder")}
-                    className={monoInputClass}
-                    spellCheck={false}
+                    distros={distros}
+                    onChange={setDistro}
                   />
                 </div>
               </div>
 
               <div className="flex flex-col gap-2">
-                {snippets.length === 0 ? (
-                  <p className="text-[13px] leading-relaxed text-text-secondary">
-                    {t("wsl.snippets.empty")}
-                  </p>
-                ) : (
-                  snippets.map((snippet) => (
+                {snippets.map((snippet) => (
                     <div
                       key={snippet.id}
                       className="flex flex-col gap-1.5 rounded-[22px] bg-sand px-3.5 py-3"
@@ -563,14 +607,13 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
                         <span className="text-[12px] font-medium text-text-secondary">
                           {t(`wsl.snippet.${snippet.id}` as MessageKey)}
                         </span>
-                        <CopyButton value={snippet.command} />
+                        <CopyTextButton value={snippet.command} />
                       </div>
                       <code className="break-all font-mono text-[12px] leading-relaxed text-ink">
                         {snippet.command}
                       </code>
                     </div>
-                  ))
-                )}
+                  ))}
               </div>
               <p className="text-[12px] leading-relaxed text-text-secondary">
                 {t("wsl.hint.snippets")}
@@ -579,6 +622,27 @@ export function WslToolsTab({ active = true }: { active?: boolean }) {
           )}
         </div>
       </Card>
+      <ConfirmDialog
+        open={pendingStop !== null}
+        title={t("wsl.stopTitle", { distro: pendingStop?.name ?? "" })}
+        description={[
+          t("wsl.stopBody"),
+          pendingStop && pendingStop.openPanes > 0
+            ? t("wsl.stopBody.panes", { count: pendingStop.openPanes })
+            : null,
+        ]
+          .filter(Boolean)
+          .join("\n\n")}
+        confirmLabel={t("stop.action")}
+        confirmVariant="destructive"
+        defaultFocus="cancel"
+        onCancel={() => setPendingStop(null)}
+        onConfirm={() => {
+          const row = pendingStop;
+          setPendingStop(null);
+          if (row) void stopDistro(row.name);
+        }}
+      />
       </StaggerStack>
     </>
   );

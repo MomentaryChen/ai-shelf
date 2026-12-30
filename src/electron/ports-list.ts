@@ -3,6 +3,7 @@ import { run } from "../utils/exec.js";
 import {
   attachProcessNames,
   dedupeAndSortListeners,
+  mergeWslListeners,
   parseLsofFields,
   parseNetstatAno,
   parseProcNetTcp,
@@ -15,42 +16,43 @@ import {
 import { listRunningWslDistros, runWsl } from "./wsl-exec.js";
 
 async function listWindows(): Promise<PortListener[]> {
-  const netstat = await run("netstat", ["-ano"], 15_000);
+  const netstat = await run("netstat.exe", ["-ano"], 15_000);
   if (!netstat.stdout.trim()) {
     throw new Error(netstat.stderr || "netstat returned no output");
   }
   const sockets = netstatToListeners(parseNetstatAno(netstat.stdout));
-  const tasklist = await run("tasklist", ["/FO", "CSV", "/NH"], 15_000);
+  const tasklist = await run("tasklist.exe", ["/FO", "CSV", "/NH"], 15_000);
   return attachProcessNames(sockets, parseTasklistCsv(tasklist.stdout));
 }
 
-async function listLsof(port: number | null): Promise<PortListener[]> {
+async function listLsof(): Promise<PortListener[]> {
   const tcp = await run("lsof", ["-nP", "-F", "pcPnT", "-iTCP", "-sTCP:LISTEN"], 15_000);
   if (!tcp.stdout.trim() && !tcp.ok) {
     throw new Error(tcp.stderr || "lsof failed");
   }
   const rows = parseLsofFields(tcp.stdout);
-  if (port == null) return rows;
-  const udp = await run("lsof", ["-nP", "-F", "pcPn", `-iUDP:${String(port)}`], 15_000);
+  const udp = await run("lsof", ["-nP", "-F", "pcPn", "-iUDP"], 15_000);
   return [...rows, ...parseLsofFields(udp.stdout)];
 }
 
-async function listUnix(port: number | null): Promise<PortListener[]> {
+async function listUnix(): Promise<PortListener[]> {
   if (platform() === "linux") {
     const ss = await run("ss", ["-lptunH"], 15_000);
     if (ss.ok && ss.stdout.trim()) return parseSsListen(ss.stdout);
   }
-  return listLsof(port);
+  return listLsof();
 }
 
-export async function listAllListeners(port: number | null): Promise<PortListener[]> {
-  const rows = platform() === "win32" ? await listWindows() : await listUnix(port);
+export async function listAllListeners(): Promise<PortListener[]> {
+  const rows = platform() === "win32" ? await listWindows() : await listUnix();
   return dedupeAndSortListeners(rows);
 }
 
 const WSL_PORTS_TIMEOUT_MS = 5_000;
 
-async function listOneWslDistro(distro: string): Promise<WslPortScan & { rows: PortListener[] }> {
+export async function listOneWslDistro(
+  distro: string,
+): Promise<WslPortScan & { rows: PortListener[] }> {
   const ss = await runWsl(["-d", distro, "--exec", "ss", "-ltnp"], {
     encoding: "utf8",
     timeoutMs: WSL_PORTS_TIMEOUT_MS,
@@ -91,7 +93,7 @@ export async function listWslListeners(): Promise<{
   if (running.length === 0) return { listeners: [], distros: [] };
   const scans = await Promise.all(running.map((distro) => listOneWslDistro(distro)));
   return {
-    listeners: dedupeAndSortListeners(scans.flatMap((scan) => scan.rows)),
+    listeners: dedupeAndSortListeners(mergeWslListeners(scans.flatMap((scan) => scan.rows))),
     distros: scans.map((scan) => ({
       distro: scan.distro,
       ok: scan.ok,

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
+## [Unreleased]
+
+### Added
+
+- **Ports: dev servers first** — Tools → **Ports** opens on the dev servers that are running, with **Open** and copy URL. One search box finds a port, process, pid or WSL distro, and says when a port is free.
+- **Ports: stop servers inside WSL** — A server in a WSL distro can be stopped from the list. One that ignores the request can be forced after a second confirmation.
+- **System: top processes** — Tools → **System** lists the processes using the most memory or cpu, and can stop one. The AI report now also reads those process names and the WSL ports.
+- **WSL: distro controls** — Tools → **WSL** opens on your distros: state, open a shell, open files, IP, and stop. Stopping says how many AI Shelf terminals are open in the distro.
+
+### Changed
+
+- **Safer stop** — Before stopping, AI Shelf checks that the same process still owns the port. System, WSL and Docker processes are protected, and Enter no longer confirms.
+
+### Fixed
+
+- **Ports** — A WSL port was listed once per running distro. IPv4 and IPv6 rows of one server are now a single row.
+- **System** — Network speed was empty on Windows in languages other than English. The AI report is kept when you switch tools.
+- **WSL** — Paths and commands use your default distro instead of assuming Ubuntu, `//wsl$/…` paths convert correctly, and **Get IP** no longer starts a stopped distro.
+
 ## [6.0.0] - 2026-12-29
 
 Control your open terminals from a paired phone browser, end-to-end encrypted, and open a single profile in WSL.
