@@ -32,7 +32,8 @@ export function crushGlobalDataDir(
   const xdg = env["XDG_DATA_HOME"]?.trim();
   if (xdg) return join(xdg, "crush");
   if (platform === "win32") {
-    const local = env["LOCALAPPDATA"]?.trim() || join(env["USERPROFILE"]?.trim() || home, "AppData", "Local");
+    const local =
+      env["LOCALAPPDATA"]?.trim() || join(env["USERPROFILE"]?.trim() || home, "AppData", "Local");
     return join(local, "crush");
   }
   return join(home, ".local", "share", "crush");
@@ -93,7 +94,9 @@ async function readCrushDb(dbPath: string, sinceMs: number): Promise<LocalUsageR
     // Sub-agent sessions roll their cost into the parent; count top-level sessions only.
     const where = cols.has("parent_session_id") ? "WHERE parent_session_id IS NULL" : "";
     const rows = db
-      .prepare(`SELECT id, prompt_tokens, completion_tokens, cost, created_at, updated_at FROM sessions ${where}`)
+      .prepare(
+        `SELECT id, prompt_tokens, completion_tokens, cost, created_at, updated_at FROM sessions ${where}`,
+      )
       .all() as Array<Record<string, unknown>>;
 
     const models = new Map<string, string>();

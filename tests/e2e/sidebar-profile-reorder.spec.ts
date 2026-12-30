@@ -10,7 +10,9 @@ const NAMES = ["Alpha", "Bravo", "Charlie"];
 
 async function waitForAppReady(page: Page) {
   await page.waitForLoadState("domcontentloaded");
-  await expect(page.getByRole("tab", { name: /Inventory|清單/i })).toBeEnabled({ timeout: 120_000 });
+  await expect(page.getByRole("tab", { name: /Inventory|清單/i })).toBeEnabled({
+    timeout: 120_000,
+  });
 }
 
 const shownOrder = async (page: Page) =>
@@ -21,7 +23,9 @@ const shownOrder = async (page: Page) =>
 const storedOrder = (page: Page) =>
   page.evaluate(async (names) => {
     const r = await window.api.profileGroupGetForest();
-    return (r.forest?.groups.find((g) => g.name === "Demo")?.profiles ?? []).map((p) => p.name).filter((n) => names.includes(n));
+    return (r.forest?.groups.find((g) => g.name === "Demo")?.profiles ?? [])
+      .map((p) => p.name)
+      .filter((n) => names.includes(n));
   }, NAMES);
 
 /** Drag with real mouse input, releasing in the upper or lower half of the target row. */
@@ -67,7 +71,10 @@ test("dragging a profile in the sidebar reorders it and persists", async () => {
     }
 
     // The "move to workspace" panel still accepts a dragged profile.
-    const row = (await page.locator("[data-profile-header]").filter({ hasText: "Bravo" }).boundingBox())!;
+    const row = (await page
+      .locator("[data-profile-header]")
+      .filter({ hasText: "Bravo" })
+      .boundingBox())!;
     await page.mouse.move(row.x + 40, row.y + row.height / 2);
     await page.mouse.down();
     await page.mouse.move(row.x + 45, row.y + row.height / 2 + 6, { steps: 3 });

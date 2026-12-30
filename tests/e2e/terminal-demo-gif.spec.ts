@@ -152,13 +152,14 @@ async function waitForShellPanes(page: Page, count: number) {
 
 async function addShellPane(page: Page) {
   await page.getByRole("button", { name: /\+ Pane|\+ 窗格/i }).click();
-  await page
-    .getByRole("menuitem", { name: /Shell only|純終端機|no AI|不開 AI/i })
-    .click();
+  await page.getByRole("menuitem", { name: /Shell only|純終端機|no AI|不開 AI/i }).click();
 }
 
 async function focusFirstTerminal(page: Page) {
-  await page.locator(".xterm").first().click({ position: { x: 40, y: 40 } });
+  await page
+    .locator(".xterm")
+    .first()
+    .click({ position: { x: 40, y: 40 } });
   await page.waitForTimeout(200);
 }
 
@@ -223,13 +224,7 @@ test("terminal mode demo GIF for README", async () => {
 
     execFileSync(
       process.execPath,
-      [
-        join(__dirname, "../../scripts/png-sequence-to-gif.mjs"),
-        FRAMES_DIR,
-        OUT_GIF,
-        "3",
-        "960",
-      ],
+      [join(__dirname, "../../scripts/png-sequence-to-gif.mjs"), FRAMES_DIR, OUT_GIF, "3", "960"],
       { stdio: "inherit" },
     );
 

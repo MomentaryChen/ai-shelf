@@ -84,7 +84,11 @@ export function listUsageCredentialStatus(): UsageCredentialStatus[] {
     return {
       toolId: provider.toolId,
       configured: isUsageToolConfigured(provider.toolId),
-      maskedHint: methods.map((m) => m.maskedHint).filter(Boolean).join(" · ") || undefined,
+      maskedHint:
+        methods
+          .map((m) => m.maskedHint)
+          .filter(Boolean)
+          .join(" · ") || undefined,
       methods,
     };
   });

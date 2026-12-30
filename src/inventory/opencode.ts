@@ -17,11 +17,16 @@ export async function detectOpenCode(_opts: DetectOptions = {}): Promise<Provide
   const versionResult = await run("opencode", ["--version"], 5_000);
   const available = versionResult.ok;
   const version = available
-    ? parseCliVersionLine(versionResult.stdout.split("\n")[0] ?? versionResult.stderr.split("\n")[0] ?? "")
+    ? parseCliVersionLine(
+        versionResult.stdout.split("\n")[0] ?? versionResult.stderr.split("\n")[0] ?? "",
+      )
     : undefined;
 
   // Global config honors $XDG_CONFIG_HOME; both `.json` and `.jsonc` are accepted.
-  const globalCandidates = [opencodeConfigDir("opencode.json"), opencodeConfigDir("opencode.jsonc")];
+  const globalCandidates = [
+    opencodeConfigDir("opencode.json"),
+    opencodeConfigDir("opencode.jsonc"),
+  ];
   const projectCandidates = [cwd("opencode.json"), cwd("opencode.jsonc")];
   const globalConfig = findExistingPaths(globalCandidates)[0] ?? globalCandidates[0]!;
   const projectConfig = findExistingPaths(projectCandidates)[0] ?? projectCandidates[0]!;
@@ -51,9 +56,7 @@ export async function detectOpenCode(_opts: DetectOptions = {}): Promise<Provide
       : typeof modelSetting === "object" && modelSetting !== null && "id" in modelSetting
         ? String((modelSetting as { id: string }).id)
         : undefined;
-  const model = available
-    ? (modelFromConfig ?? "claude-sonnet-4-6")
-    : modelFromConfig;
+  const model = available ? (modelFromConfig ?? "claude-sonnet-4-6") : modelFromConfig;
 
   const auth = available ? ("ok" as ProviderEntry["auth"]) : ("unknown" as ProviderEntry["auth"]);
 
@@ -82,8 +85,6 @@ export async function detectOpenCode(_opts: DetectOptions = {}): Promise<Provide
       paths: findExistingPaths(configCandidates),
       instructionFiles: findExistingPaths(instructionCandidates),
     },
-    recommendation: available
-      ? undefined
-      : "Install: https://opencode.ai/docs/cli/",
+    recommendation: available ? undefined : "Install: https://opencode.ai/docs/cli/",
   };
 }

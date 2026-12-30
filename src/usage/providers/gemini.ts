@@ -35,7 +35,9 @@ export async function fetchGeminiUsage(
 
   if (apiKey) {
     await testGeminiApiKey(apiKey);
-    throw new Error("API key is valid but usage requires a GCP service account with Monitoring access");
+    throw new Error(
+      "API key is valid but usage requires a GCP service account with Monitoring access",
+    );
   }
 
   throw new Error("No Gemini credentials configured");

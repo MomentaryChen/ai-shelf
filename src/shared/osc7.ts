@@ -11,10 +11,7 @@
 
 export type Osc7Platform = "win32" | "darwin" | "linux" | string;
 
-export function parseOsc7Payload(
-  data: string,
-  platform: Osc7Platform = "linux",
-): string | null {
+export function parseOsc7Payload(data: string, platform: Osc7Platform = "linux"): string | null {
   const raw = data.trim();
   if (!raw) return null;
 

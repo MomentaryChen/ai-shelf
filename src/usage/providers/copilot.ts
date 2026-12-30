@@ -37,7 +37,11 @@ function githubHeaders(pat: string): Record<string, string> {
   };
 }
 
-async function githubGet(path: string, pat: string, params?: Record<string, string>): Promise<unknown> {
+async function githubGet(
+  path: string,
+  pat: string,
+  params?: Record<string, string>,
+): Promise<unknown> {
   const url = new URL(`${API_BASE}${path}`);
   if (params) {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
@@ -146,7 +150,10 @@ function aggregateOrgDays(dayRecords: DayAggregate[]): {
     dayRow.output += output;
     dailyMap.set(day, dayRow);
 
-    for (const row of [...(record.totals_by_language_model ?? []), ...(record.totals_by_model_feature ?? [])]) {
+    for (const row of [
+      ...(record.totals_by_language_model ?? []),
+      ...(record.totals_by_model_feature ?? []),
+    ]) {
       const model = row.model?.trim();
       if (!model) continue;
       const count = Number(row.code_generation_activity_count ?? 0);
@@ -194,18 +201,16 @@ function mergeDailyCost(
   creditsByDay: Map<string, number>,
 ): { daily: UsageDayBucket[]; totalCostUsd: number } {
   const dateSet = new Set([...daily.map((d) => d.date), ...creditsByDay.keys()]);
-  const merged = [...dateSet]
-    .sort()
-    .map((date) => {
-      const base = daily.find((d) => d.date === date);
-      const credits = creditsByDay.get(date) ?? 0;
-      return {
-        date,
-        costUsd: credits * CREDIT_USD,
-        inputTokens: base?.inputTokens,
-        outputTokens: base?.outputTokens,
-      };
-    });
+  const merged = [...dateSet].sort().map((date) => {
+    const base = daily.find((d) => d.date === date);
+    const credits = creditsByDay.get(date) ?? 0;
+    return {
+      date,
+      costUsd: credits * CREDIT_USD,
+      inputTokens: base?.inputTokens,
+      outputTokens: base?.outputTokens,
+    };
+  });
   const totalCostUsd = merged.reduce((s, d) => s + d.costUsd, 0);
   return { daily: merged, totalCostUsd };
 }
@@ -239,10 +244,14 @@ export async function fetchCopilotUsage(
 
   if (enterprise) {
     const [orgText, userText] = await Promise.all([
-      fetchReportText(pat, `/enterprises/${encodeURIComponent(enterprise)}/copilot/metrics/reports/enterprise-28-day/latest`),
-      fetchReportText(pat, `/enterprises/${encodeURIComponent(enterprise)}/copilot/metrics/reports/users-28-day/latest`).catch(
-        () => "",
+      fetchReportText(
+        pat,
+        `/enterprises/${encodeURIComponent(enterprise)}/copilot/metrics/reports/enterprise-28-day/latest`,
       ),
+      fetchReportText(
+        pat,
+        `/enterprises/${encodeURIComponent(enterprise)}/copilot/metrics/reports/users-28-day/latest`,
+      ).catch(() => ""),
     ]);
 
     const dayRecords = parseReportPayload(orgText).flatMap((row) => extractDayRecords(row));
@@ -266,10 +275,14 @@ export async function fetchCopilotUsage(
 
   const org = await resolveOrg(pat, creds.org);
   const [orgText, userText] = await Promise.all([
-    fetchReportText(pat, `/orgs/${encodeURIComponent(org)}/copilot/metrics/reports/organization-28-day/latest`),
-    fetchReportText(pat, `/orgs/${encodeURIComponent(org)}/copilot/metrics/reports/users-28-day/latest`).catch(
-      () => "",
+    fetchReportText(
+      pat,
+      `/orgs/${encodeURIComponent(org)}/copilot/metrics/reports/organization-28-day/latest`,
     ),
+    fetchReportText(
+      pat,
+      `/orgs/${encodeURIComponent(org)}/copilot/metrics/reports/users-28-day/latest`,
+    ).catch(() => ""),
   ]);
 
   const dayRecords = parseReportPayload(orgText).flatMap((row) => extractDayRecords(row));

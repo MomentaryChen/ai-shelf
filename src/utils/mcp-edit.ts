@@ -65,7 +65,10 @@ function formatFor(tool: string, configPath: string): McpConfigFormat {
   return "unknown";
 }
 
-function readJsonMaps(configPath: string, tool = ""): {
+function readJsonMaps(
+  configPath: string,
+  tool = "",
+): {
   data: Record<string, unknown>;
   enabled: Record<string, McpServerEntry>;
   disabled: Record<string, McpServerEntry>;
@@ -117,8 +120,10 @@ function writeJsonMaps(
 ): void {
   if (tool === "opencode") {
     const mcp: Record<string, McpServerEntry> = {};
-    for (const [name, entry] of Object.entries(enabled)) mcp[name] = adaptMcpForOpenCode(entry, true);
-    for (const [name, entry] of Object.entries(disabled)) mcp[name] = adaptMcpForOpenCode(entry, false);
+    for (const [name, entry] of Object.entries(enabled))
+      mcp[name] = adaptMcpForOpenCode(entry, true);
+    for (const [name, entry] of Object.entries(disabled))
+      mcp[name] = adaptMcpForOpenCode(entry, false);
     data[OPENCODE_MCP_KEY] = mcp;
     delete data["mcpServers"];
     delete data[DISABLED_KEY];
@@ -231,11 +236,7 @@ export function deleteMcpServer(tool: string, name: string): McpEditResult {
 }
 
 /** Enable or disable an MCP server without deleting its definition. */
-export function setMcpServerEnabled(
-  tool: string,
-  name: string,
-  enabled: boolean,
-): McpEditResult {
+export function setMcpServerEnabled(tool: string, name: string, enabled: boolean): McpEditResult {
   const configPath = getMcpConfigPath(tool);
   if (!configPath) return { success: false, error: "Unknown tool" };
   if (!existsSync(configPath)) return { success: false, error: "Config file not found" };

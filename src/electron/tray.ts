@@ -191,7 +191,12 @@ function buildTrayMenu(deps: TrayDeps): Menu {
   try {
     forest = getProfileForest();
   } catch {
-    forest = { groups: [], lastActiveGroupId: null, lastActiveProfileId: null, lastActiveByGroup: {} };
+    forest = {
+      groups: [],
+      lastActiveGroupId: null,
+      lastActiveProfileId: null,
+      lastActiveByGroup: {},
+    };
   }
 
   const switchProfileSubmenu: MenuItemConstructorOptions[] = forest.groups
@@ -201,8 +206,7 @@ function buildTrayMenu(deps: TrayDeps): Menu {
       submenu: g.profiles.map((p) => ({
         label: p.name,
         type: "checkbox" as const,
-        checked:
-          g.id === forest.lastActiveGroupId && p.id === forest.lastActiveProfileId,
+        checked: g.id === forest.lastActiveGroupId && p.id === forest.lastActiveProfileId,
         click: () => activateProfileFromTray(g.id, p.id, deps),
       })),
     }));

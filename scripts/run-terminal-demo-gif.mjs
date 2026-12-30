@@ -6,8 +6,7 @@
 import { spawnSync } from "node:child_process";
 
 const requested = process.env.AISHELF_DOCS_LOCALE?.trim();
-const locales =
-  requested === "en" || requested === "zh" ? [requested] : ["zh", "en"];
+const locales = requested === "en" || requested === "zh" ? [requested] : ["zh", "en"];
 
 for (const locale of locales) {
   console.log(`\n→ terminal demo GIF (${locale})`);

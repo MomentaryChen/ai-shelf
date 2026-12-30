@@ -15,9 +15,7 @@ function resolveVersion() {
   const m = ref.match(/^refs\/tags\/v(.+)$/);
   if (m) return m[1];
 
-  throw new Error(
-    "No version: pass X.Y.Z as argv or set GITHUB_REF=refs/tags/vX.Y.Z",
-  );
+  throw new Error("No version: pass X.Y.Z as argv or set GITHUB_REF=refs/tags/vX.Y.Z");
 }
 
 function bumpPackageJson(relPath, version) {

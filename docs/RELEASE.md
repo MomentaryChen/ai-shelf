@@ -38,6 +38,7 @@ Normal releases: **`develop` → `release/vX.Y.Z` → `main` → tag `vX.Y.Z`**,
    - Individual targets: `pnpm test:e2e` with `AISHELF_DOCS_LOCALE=en|zh` (PNGs only), `pnpm gen:terminal-demo-gif` (GIFs for both locales; set `AISHELF_DOCS_LOCALE` for one)
    - Skip only when the release has **no** UI/visual changes
    - Commit the updated image files with the release
+
 5. [ ] Local smoke test when you can: `pnpm dist:win` (Windows), or rely on CI for macOS/Linux packages
 6. [ ] [CHANGELOG.md](../CHANGELOG.md) updated for user-facing changes
 7. [ ] README version badge (`**vX.Y.Z**`) matches the release
@@ -68,13 +69,13 @@ git push origin v1.0.0
 
 Avoids expired/revoked tokens. On [npmjs.com/package/ai-shelf](https://www.npmjs.com/package/ai-shelf) → **Settings** → **Trusted Publisher**:
 
-| Field | Value |
-|-------|-------|
-| Provider | GitHub Actions |
-| Organization or user | `MomentaryChen` |
-| Repository | `ai-shelf` |
-| Workflow filename | `release.yml` (filename only, not `.github/workflows/…`) |
-| Allowed actions | allow **`npm publish`** |
+| Field                | Value                                                    |
+| -------------------- | -------------------------------------------------------- |
+| Provider             | GitHub Actions                                           |
+| Organization or user | `MomentaryChen`                                          |
+| Repository           | `ai-shelf`                                               |
+| Workflow filename    | `release.yml` (filename only, not `.github/workflows/…`) |
+| Allowed actions      | allow **`npm publish`**                                  |
 
 Save, then complete a successful publish within **2 days** so npm binds the config. Workflow already has `permissions.id-token: write`. After Trusted Publishing works, you may remove `NPM_TOKEN` and optionally restrict token-based publishing in package settings.
 
@@ -104,11 +105,11 @@ Do **not** retag the same version solely for npm. After fixing auth:
 
 ### Release page vs changelog
 
-| Source | Role |
-|--------|------|
-| [CHANGELOG.md](../CHANGELOG.md) | **Canonical** user-facing notes per version |
-| GitHub Release body | Generated from the matching `## [x.y.z]` section when you push tag `vx.y.z` |
-| Commit-only auto-notes | **Disabled** — avoids diverging from the changelog |
+| Source                          | Role                                                                        |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| [CHANGELOG.md](../CHANGELOG.md) | **Canonical** user-facing notes per version                                 |
+| GitHub Release body             | Generated from the matching `## [x.y.z]` section when you push tag `vx.y.z` |
+| Commit-only auto-notes          | **Disabled** — avoids diverging from the changelog                          |
 
 Before tagging: ensure `CHANGELOG.md` has a `## [<version>]` section with the bullets you want users to see on the Release page.
 
@@ -157,21 +158,21 @@ Requires `npm login` locally and publish rights on the `ai-shelf` package.
 
 ### Desktop package targets
 
-| Script | Output | Ship to users? |
-|--------|--------|----------------|
-| `pnpm dist:win` | `release/AI-Shelf-Setup-<version>.exe` (NSIS) | Yes |
-| `pnpm dist:mac` | `release/AI-Shelf-<version>-{arm64,x64}.dmg` + `.zip` | Yes (unsigned) |
-| `pnpm dist:linux` | `release/AI-Shelf-<version>.AppImage` | Yes (unsigned) |
-| `pnpm dist:win:portable` | portable `.exe` in `release/` | No |
-| `pnpm package:win` | `dist/ai-shelf.exe` (CLI only, pkg) | No |
+| Script                   | Output                                                | Ship to users? |
+| ------------------------ | ----------------------------------------------------- | -------------- |
+| `pnpm dist:win`          | `release/AI-Shelf-Setup-<version>.exe` (NSIS)         | Yes            |
+| `pnpm dist:mac`          | `release/AI-Shelf-<version>-{arm64,x64}.dmg` + `.zip` | Yes (unsigned) |
+| `pnpm dist:linux`        | `release/AI-Shelf-<version>.AppImage`                 | Yes (unsigned) |
+| `pnpm dist:win:portable` | portable `.exe` in `release/`                         | No             |
+| `pnpm package:win`       | `dist/ai-shelf.exe` (CLI only, pkg)                   | No             |
 
 ### Code signing
 
-| Platform | Current policy |
-|----------|----------------|
-| Windows | **Self-signed** Authenticode in CI (SmartScreen may warn). See [WINDOWS_CODE_SIGNING.md](WINDOWS_CODE_SIGNING.md). |
-| macOS | **Unsigned** (`CSC_IDENTITY_AUTO_DISCOVERY=false`). Gatekeeper will block until the user allows the app (right-click → Open, or remove quarantine). |
-| Linux | **Unsigned** AppImage — mark executable (`chmod +x`) and run. |
+| Platform | Current policy                                                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows  | **Self-signed** Authenticode in CI (SmartScreen may warn). See [WINDOWS_CODE_SIGNING.md](WINDOWS_CODE_SIGNING.md).                                  |
+| macOS    | **Unsigned** (`CSC_IDENTITY_AUTO_DISCOVERY=false`). Gatekeeper will block until the user allows the app (right-click → Open, or remove quarantine). |
+| Linux    | **Unsigned** AppImage — mark executable (`chmod +x`) and run.                                                                                       |
 
 ---
 
@@ -226,12 +227,12 @@ Maintainers: `package.json` → `build.publish` must point at this repo; CI must
 
 ## Version alignment
 
-| Item | Example |
-|------|---------|
-| Git tag | `v1.0.0` |
-| `package.json` version | `1.0.0` |
-| Windows installer | `AI-Shelf-Setup-1.0.0.exe` |
-| macOS DMG | `AI-Shelf-1.0.0-arm64.dmg` |
-| Linux AppImage | `AI-Shelf-1.0.0.AppImage` |
-| Electron `app.getVersion()` | `1.0.0` |
-| npm package `ai-shelf` | `1.0.0` |
+| Item                        | Example                    |
+| --------------------------- | -------------------------- |
+| Git tag                     | `v1.0.0`                   |
+| `package.json` version      | `1.0.0`                    |
+| Windows installer           | `AI-Shelf-Setup-1.0.0.exe` |
+| macOS DMG                   | `AI-Shelf-1.0.0-arm64.dmg` |
+| Linux AppImage              | `AI-Shelf-1.0.0.AppImage`  |
+| Electron `app.getVersion()` | `1.0.0`                    |
+| npm package `ai-shelf`      | `1.0.0`                    |

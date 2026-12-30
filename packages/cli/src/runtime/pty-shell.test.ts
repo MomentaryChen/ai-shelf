@@ -77,11 +77,7 @@ describe("windows ordering", () => {
   });
 
   it("keeps pwsh first when launching an AI CLI even if cmd is preferred", () => {
-    const list = orderWindowsPtyCandidates(
-      buildWindowsPtyCandidates("claude"),
-      "cmd",
-      "claude",
-    );
+    const list = orderWindowsPtyCandidates(buildWindowsPtyCandidates("claude"), "cmd", "claude");
     assert.equal(list[0]?.[0], "pwsh.exe");
     assert.equal(list.at(-1)?.[0], "cmd.exe");
   });

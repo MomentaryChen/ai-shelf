@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-floating-promises -- node:test tracks describe/it promises itself */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { IPty } from "node-pty";

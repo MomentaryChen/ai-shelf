@@ -47,9 +47,7 @@ export class SessionRepository implements SessionRepositoryPort {
 
   listByGroup(workspaceId: string, groupId: string): SessionModel[] {
     const rows = this.db
-      .prepare(
-        `SELECT * FROM sessions WHERE workspace_id = ? AND group_id = ? ORDER BY name`,
-      )
+      .prepare(`SELECT * FROM sessions WHERE workspace_id = ? AND group_id = ? ORDER BY name`)
       .all(workspaceId, groupId);
     return rows.map((r) => SessionModelSchema.parse(r));
   }
@@ -92,18 +90,14 @@ export class SessionRepository implements SessionRepositoryPort {
 
   findByName(workspaceId: string, groupId: string, name: string): SessionModel | null {
     const row = this.db
-      .prepare(
-        `SELECT * FROM sessions WHERE workspace_id = ? AND group_id = ? AND name = ?`,
-      )
+      .prepare(`SELECT * FROM sessions WHERE workspace_id = ? AND group_id = ? AND name = ?`)
       .get(workspaceId, groupId, name);
     return row ? SessionModelSchema.parse(row) : null;
   }
 
   deleteByName(workspaceId: string, groupId: string, name: string): boolean {
     const result = this.db
-      .prepare(
-        `DELETE FROM sessions WHERE workspace_id = ? AND group_id = ? AND name = ?`,
-      )
+      .prepare(`DELETE FROM sessions WHERE workspace_id = ? AND group_id = ? AND name = ?`)
       .run(workspaceId, groupId, name);
     return result.changes > 0;
   }

@@ -43,7 +43,14 @@ const identity: RemoteStoredIdentity = {
   key: base64UrlEncode(nodePrivateKeyToRaw(nodeGenerateKeyPair().privateKey)),
   wrapped: false,
 };
-const DEFAULTS = { enabled: false, baseUrl: null, lan: false, identity: null, devices: [], held: [] };
+const DEFAULTS = {
+  enabled: false,
+  baseUrl: null,
+  lan: false,
+  identity: null,
+  devices: [],
+  held: [],
+};
 
 /** A keystore that XORs, so a wrapped key is recognisably not the plain one. */
 class FakeProtector implements RemoteKeyProtector {
@@ -64,7 +71,15 @@ class FakeProtector implements RemoteKeyProtector {
 }
 
 function prefsWith(overrides: Partial<RemoteAccessPrefs> = {}): RemoteAccessPrefs {
-  return { enabled: true, baseUrl: null, lan: false, identity: null, devices: [], held: [], ...overrides };
+  return {
+    enabled: true,
+    baseUrl: null,
+    lan: false,
+    identity: null,
+    devices: [],
+    held: [],
+    ...overrides,
+  };
 }
 
 describe("readRemoteAccessPrefs", () => {

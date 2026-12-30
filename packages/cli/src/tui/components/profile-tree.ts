@@ -52,7 +52,9 @@ function buildTreeItems(data: ProfileTreeData): string[] {
   return data.profiles.map((p) => {
     const active = p.id === data.lastActiveProfileId ? "{green-fg}● {/}" : "  ";
     const panes =
-      p.paneCount > 0 ? chalkDim(`  ${String(p.paneCount)} pane${p.paneCount === 1 ? "" : "s"}`) : "";
+      p.paneCount > 0
+        ? chalkDim(`  ${String(p.paneCount)} pane${p.paneCount === 1 ? "" : "s"}`)
+        : "";
     const tool = `{magenta-fg} [${p.defaultTool}]{/}`;
     return `${active}{cyan-fg}${p.name}{/}${tool}${panes}`;
   });

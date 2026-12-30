@@ -11,9 +11,7 @@ import { dirname, join } from "node:path";
 const [framesDir, outGif, fpsArg = "8", widthArg = "960"] = process.argv.slice(2);
 
 if (!framesDir || !outGif) {
-  console.error(
-    "Usage: node scripts/png-sequence-to-gif.mjs <framesDir> <outGif> [fps] [width]",
-  );
+  console.error("Usage: node scripts/png-sequence-to-gif.mjs <framesDir> <outGif> [fps] [width]");
   process.exit(1);
 }
 
@@ -47,6 +45,4 @@ execFileSync(
   { stdio: "inherit" },
 );
 
-console.log(
-  `Wrote ${outGif} — ${frames.length} frames @ ${fps} fps (~${durationSec.toFixed(1)}s)`,
-);
+console.log(`Wrote ${outGif} — ${frames.length} frames @ ${fps} fps (~${durationSec.toFixed(1)}s)`);

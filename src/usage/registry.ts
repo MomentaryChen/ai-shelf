@@ -117,7 +117,7 @@ export const USAGE_PROVIDERS: UsageProviderMeta[] = [
         groupKey: "gcp",
         groupLabelKey: "usage.gemini.auth.gcp.title",
         noteKey: "usage.gemini.auth.gcp.note",
-        placeholder: "{ \"type\": \"service_account\", … }",
+        placeholder: '{ "type": "service_account", … }',
         helpUrl: "https://cloud.google.com/iam/docs/service-accounts-create",
       },
       {
@@ -155,7 +155,8 @@ export const USAGE_PROVIDERS: UsageProviderMeta[] = [
         groupLabelKey: "usage.copilot.auth.org.title",
         noteKey: "usage.copilot.auth.org.note",
         placeholder: "my-org (optional)",
-        helpUrl: "https://docs.github.com/en/copilot/reference/copilot-usage-metrics/copilot-usage-metrics",
+        helpUrl:
+          "https://docs.github.com/en/copilot/reference/copilot-usage-metrics/copilot-usage-metrics",
       },
       {
         key: "enterprise",
@@ -165,7 +166,8 @@ export const USAGE_PROVIDERS: UsageProviderMeta[] = [
         groupLabelKey: "usage.copilot.auth.enterprise.title",
         noteKey: "usage.copilot.auth.enterprise.note",
         placeholder: "my-enterprise (optional)",
-        helpUrl: "https://docs.github.com/en/enterprise-cloud@latest/rest/copilot/copilot-usage-metrics",
+        helpUrl:
+          "https://docs.github.com/en/enterprise-cloud@latest/rest/copilot/copilot-usage-metrics",
       },
     ],
   },

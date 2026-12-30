@@ -15,7 +15,11 @@ function isoNow(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-async function anthropicGet(path: string, apiKey: string, params: Record<string, string>): Promise<unknown> {
+async function anthropicGet(
+  path: string,
+  apiKey: string,
+  params: Record<string, string>,
+): Promise<unknown> {
   const url = new URL(`${API_BASE}${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.append(k, v);
   const res = await fetch(url, {
@@ -72,9 +76,15 @@ function parseUsageBuckets(data: unknown): {
     if (!Array.isArray(results)) continue;
     for (const row of results) {
       const model = String((row as { model?: string }).model ?? "unknown");
-      const uncached = Number((row as { uncached_input_tokens?: number }).uncached_input_tokens ?? 0);
-      const cacheRead = Number((row as { cache_read_input_tokens?: number }).cache_read_input_tokens ?? 0);
-      const cacheCreate = Number((row as { cache_creation_input_tokens?: number }).cache_creation_input_tokens ?? 0);
+      const uncached = Number(
+        (row as { uncached_input_tokens?: number }).uncached_input_tokens ?? 0,
+      );
+      const cacheRead = Number(
+        (row as { cache_read_input_tokens?: number }).cache_read_input_tokens ?? 0,
+      );
+      const cacheCreate = Number(
+        (row as { cache_creation_input_tokens?: number }).cache_creation_input_tokens ?? 0,
+      );
       const output = Number((row as { output_tokens?: number }).output_tokens ?? 0);
       const input = uncached + cacheRead + cacheCreate;
 
@@ -106,7 +116,10 @@ export async function fetchClaudeAdminUsage(
   adminApiKey: string,
   days: number,
 ): Promise<
-  Pick<UsageToolSnapshot, "daily" | "byModel" | "totalCostUsd" | "totalInputTokens" | "totalOutputTokens">
+  Pick<
+    UsageToolSnapshot,
+    "daily" | "byModel" | "totalCostUsd" | "totalInputTokens" | "totalOutputTokens"
+  >
 > {
   const startingAt = isoDayStart(days);
   const endingAt = isoNow();
@@ -130,18 +143,16 @@ export async function fetchClaudeAdminUsage(
   const { daily: usageDaily, byModel } = parseUsageBuckets(usageData);
 
   const dateSet = new Set([...costDaily.map((d) => d.date), ...usageDaily.keys()]);
-  const daily = [...dateSet]
-    .sort()
-    .map((date) => {
-      const cost = costDaily.find((d) => d.date === date)?.costUsd ?? 0;
-      const usage = usageDaily.get(date);
-      return {
-        date,
-        costUsd: cost,
-        inputTokens: usage?.input,
-        outputTokens: usage?.output,
-      };
-    });
+  const daily = [...dateSet].sort().map((date) => {
+    const cost = costDaily.find((d) => d.date === date)?.costUsd ?? 0;
+    const usage = usageDaily.get(date);
+    return {
+      date,
+      costUsd: cost,
+      inputTokens: usage?.input,
+      outputTokens: usage?.output,
+    };
+  });
 
   const totalCostUsd = daily.reduce((s, d) => s + d.costUsd, 0);
   const totalInputTokens = daily.reduce((s, d) => s + (d.inputTokens ?? 0), 0);

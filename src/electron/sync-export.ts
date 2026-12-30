@@ -1,6 +1,13 @@
 import { openDatabase, parseRemoteJson } from "ai-shelf";
 import type { GroupLayoutSnapshot } from "ai-shelf";
-import { SYNC_BUNDLE_VERSION, type SyncBundle, type SyncLayout, type SyncPreferences, type SyncProfile, type SyncProfileGroup } from "../shared/sync-types.js";
+import {
+  SYNC_BUNDLE_VERSION,
+  type SyncBundle,
+  type SyncLayout,
+  type SyncPreferences,
+  type SyncProfile,
+  type SyncProfileGroup,
+} from "../shared/sync-types.js";
 import { closeWorkspaceContext, getWorkspaceContext } from "./workspace-host.js";
 
 const PREF_LAST_ACTIVE_GROUP = "last_active_group";
@@ -73,7 +80,9 @@ export function exportLocalSyncBundle(deviceId: string): SyncBundle {
       }
       let savedCommands: GroupLayoutSnapshot["savedCommands"] = [];
       try {
-        savedCommands = JSON.parse(row.saved_commands_json ?? "[]") as GroupLayoutSnapshot["savedCommands"];
+        savedCommands = JSON.parse(
+          row.saved_commands_json ?? "[]",
+        ) as GroupLayoutSnapshot["savedCommands"];
       } catch {
         savedCommands = [];
       }
@@ -128,9 +137,9 @@ export function exportLocalSyncBundle(deviceId: string): SyncBundle {
       updatedAt: groupUpdatedAt.get(g.id) ?? g.created_at,
     }));
 
-    const prefRow = db.prepare(`SELECT value FROM app_preferences WHERE key = ?`).get(PREF_LAST_ACTIVE_GROUP) as
-      | { value: string }
-      | undefined;
+    const prefRow = db
+      .prepare(`SELECT value FROM app_preferences WHERE key = ?`)
+      .get(PREF_LAST_ACTIVE_GROUP) as { value: string } | undefined;
     const byGroupRow = db
       .prepare(`SELECT value FROM app_preferences WHERE key = ?`)
       .get(PREF_LAST_ACTIVE_BY_GROUP) as { value: string } | undefined;

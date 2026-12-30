@@ -51,7 +51,14 @@ function pacificOffsetMs(instantMs: number): number {
     second: "2-digit",
   }).formatToParts(new Date(instantMs));
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-  const wallAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  const wallAsUtc = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
   return wallAsUtc - Math.floor(instantMs / 1000) * 1000;
 }
 
@@ -151,7 +158,10 @@ function quotaWindow(key: string, labelKey: string, used: number, limit: number)
   };
 }
 
-export function buildFreeTierQuotas(usage: MonitoringUsage, now: Date = new Date()): UsageQuotaWindow[] {
+export function buildFreeTierQuotas(
+  usage: MonitoringUsage,
+  now: Date = new Date(),
+): UsageQuotaWindow[] {
   const quotas: UsageQuotaWindow[] = [
     {
       ...quotaWindow(
@@ -171,19 +181,29 @@ export function buildFreeTierQuotas(usage: MonitoringUsage, now: Date = new Date
   ];
   if (usage.peakTpm > 0) {
     quotas.push(
-      quotaWindow("gemini-free-tpm", "usage.gemini.quota.tpm", usage.peakTpm, GEMINI_FREE_TIER_FLASH.tpm),
+      quotaWindow(
+        "gemini-free-tpm",
+        "usage.gemini.quota.tpm",
+        usage.peakTpm,
+        GEMINI_FREE_TIER_FLASH.tpm,
+      ),
     );
   }
   return quotas;
 }
 
-function guessPublishedLimit(metric: string): { limit: number; kind: "rpd" | "rpm" | "tpm" } | null {
+function guessPublishedLimit(
+  metric: string,
+): { limit: number; kind: "rpd" | "rpm" | "tpm" } | null {
   const m = metric.toLowerCase();
   const mentionsRequest = /request/.test(m);
   const mentionsToken = /token/.test(m);
-  if (mentionsRequest && /day|daily|rpd/.test(m)) return { limit: GEMINI_FREE_TIER_FLASH.rpd, kind: "rpd" };
-  if (mentionsRequest && /minute|rpm/.test(m)) return { limit: GEMINI_FREE_TIER_FLASH.rpm, kind: "rpm" };
-  if (mentionsToken && /minute|tpm/.test(m)) return { limit: GEMINI_FREE_TIER_FLASH.tpm, kind: "tpm" };
+  if (mentionsRequest && /day|daily|rpd/.test(m))
+    return { limit: GEMINI_FREE_TIER_FLASH.rpd, kind: "rpd" };
+  if (mentionsRequest && /minute|rpm/.test(m))
+    return { limit: GEMINI_FREE_TIER_FLASH.rpm, kind: "rpm" };
+  if (mentionsToken && /minute|tpm/.test(m))
+    return { limit: GEMINI_FREE_TIER_FLASH.tpm, kind: "tpm" };
   return null;
 }
 
@@ -257,12 +277,14 @@ async function fetchTimeSeries(
   const end = new Date();
   const start = windowStart ?? new Date(end.getTime() - 24 * 60 * 60 * 1000);
   const data = (await gcpGet(
-    `monitoring.googleapis.com/v3/projects/${encodeURIComponent(projectId)}/timeSeries?${new URLSearchParams({
-      filter,
-      "interval.endTime": end.toISOString(),
-      "interval.startTime": start.toISOString(),
-      ...extra,
-    }).toString()}`,
+    `monitoring.googleapis.com/v3/projects/${encodeURIComponent(projectId)}/timeSeries?${new URLSearchParams(
+      {
+        filter,
+        "interval.endTime": end.toISOString(),
+        "interval.startTime": start.toISOString(),
+        ...extra,
+      },
+    ).toString()}`,
     token,
   )) as { timeSeries?: TimeSeriesRow[] };
   return data.timeSeries ?? [];
@@ -292,7 +314,10 @@ async function fetchQuotaLimits(projectId: string, token: string): Promise<Quota
   return rows;
 }
 
-async function fetchAllocationUsage(projectId: string, token: string): Promise<Map<string, number>> {
+async function fetchAllocationUsage(
+  projectId: string,
+  token: string,
+): Promise<Map<string, number>> {
   const filter = [
     'metric.type="serviceruntime.googleapis.com/quota/allocation/usage"',
     `resource.labels.service="${SERVICE}"`,
@@ -431,7 +456,9 @@ export async function testGeminiGcpCredentials(
 export async function fetchGeminiGcpQuotas(
   serviceAccountJson: string,
   projectIdHint?: string | null,
-): Promise<Pick<UsageToolSnapshot, "quotas" | "daily" | "byModel" | "totalCostUsd" | "quotaHintKey">> {
+): Promise<
+  Pick<UsageToolSnapshot, "quotas" | "daily" | "byModel" | "totalCostUsd" | "quotaHintKey">
+> {
   const sa = parseServiceAccountJson(serviceAccountJson);
   const projectId = projectIdHint?.trim() || sa.project_id;
   const token = await getGcpAccessToken(sa);
@@ -443,7 +470,9 @@ export async function fetchGeminiGcpQuotas(
     if (!isQuotaApiUnavailable(err)) throw err;
   }
 
-  const allocationUsage = await fetchAllocationUsage(projectId, token).catch(() => new Map<string, number>());
+  const allocationUsage = await fetchAllocationUsage(projectId, token).catch(
+    () => new Map<string, number>(),
+  );
   const official = buildQuotas(limits, allocationUsage);
   if (official.length > 0) {
     return emptySnapshot(official, "usage.gemini.quota.hint");

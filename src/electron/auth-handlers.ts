@@ -8,7 +8,11 @@ import {
   resolveTokenRefreshWaiters,
 } from "./auth-service.js";
 import { ensureFreshIdToken } from "./auth-token-refresh.js";
-import { finishGoogleAuthWindow, openGoogleAuthWindow, type GoogleAuthWindowResult } from "./auth-google-window.js";
+import {
+  finishGoogleAuthWindow,
+  openGoogleAuthWindow,
+  type GoogleAuthWindowResult,
+} from "./auth-google-window.js";
 
 function broadcastAuthState(state: AuthStatePublic): void {
   for (const wc of webContents.getAllWebContents()) {

@@ -21,7 +21,9 @@ export async function runDoctor(opts: Options) {
     checks.push({
       name: "binary",
       status: entry.available ? "pass" : "fail",
-      detail: entry.available ? `${entry.tool} found (${entry.version})` : `${entry.tool} not found in PATH`,
+      detail: entry.available
+        ? `${entry.tool} found (${entry.version})`
+        : `${entry.tool} not found in PATH`,
     });
 
     // Auth
@@ -37,7 +39,11 @@ export async function runDoctor(opts: Options) {
     for (const p of entry.config.paths) {
       if (p.endsWith(".json")) {
         const ok = tryReadJson(p) !== null;
-        checks.push({ name: "config", status: ok ? "pass" : "fail", detail: `${ok ? "valid" : "invalid"} JSON: ${p}` });
+        checks.push({
+          name: "config",
+          status: ok ? "pass" : "fail",
+          detail: `${ok ? "valid" : "invalid"} JSON: ${p}`,
+        });
       }
     }
 

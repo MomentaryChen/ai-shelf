@@ -63,7 +63,9 @@ try {
   const body = await res.json().catch(() => ({}));
   if (res.ok) {
     console.log("✓ Firebase Authentication API reachable for this API key");
-    console.log("\nIf sign-in still fails, confirm Google provider is enabled in Firebase Console.");
+    console.log(
+      "\nIf sign-in still fails, confirm Google provider is enabled in Firebase Console.",
+    );
     process.exit(failed ? 1 : 0);
   }
 

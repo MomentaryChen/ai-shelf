@@ -9,8 +9,8 @@ Each task is one file in the app data `tasks/` folder (`%APPDATA%/ai-shelf/tasks
 id: review-branch
 name: Review this branch
 description: Compare the current branch with main
-profile: 3f2a9c1e-…        # profile id or exact profile name; omit to use the active profile
-tool: codex                # omit to use the profile's default tool
+profile: 3f2a9c1e-… # profile id or exact profile name; omit to use the active profile
+tool: codex # omit to use the profile's default tool
 ---
 
 Review the changes on the current branch against main.

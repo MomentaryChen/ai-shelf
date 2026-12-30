@@ -22,12 +22,12 @@ feature/*  →  develop  →  release/vX.Y.Z  →  main  →  tag vX.Y.Z
                               └──── sync develop ←─────┘
 ```
 
-| Stage | Branch | What happens |
-|-------|--------|--------------|
-| Prep | `develop` (or a short-lived prep commit on `develop`) | Version bump, CHANGELOG, docs assets |
-| Ship | `release/vX.Y.Z` created **from develop** | Contains only the release prep; PR/merge into `main` |
-| Publish | `main` | After merge, annotated tag `vX.Y.Z` on the merge commit |
-| Align | `develop` ← `main` | Post-release sync so develop does not drift |
+| Stage   | Branch                                                | What happens                                            |
+| ------- | ----------------------------------------------------- | ------------------------------------------------------- |
+| Prep    | `develop` (or a short-lived prep commit on `develop`) | Version bump, CHANGELOG, docs assets                    |
+| Ship    | `release/vX.Y.Z` created **from develop**             | Contains only the release prep; PR/merge into `main`    |
+| Publish | `main`                                                | After merge, annotated tag `vX.Y.Z` on the merge commit |
+| Align   | `develop` ← `main`                                    | Post-release sync so develop does not drift             |
 
 Do **not** commit release prep directly on `main`, and do **not** tag from `develop`.
 
@@ -78,6 +78,7 @@ Include updated PNG/GIF files in the **release prep commit** (step 5). If `gen:d
 Short one-line summary for humans.
 
 ### Added | Changed | Fixed | Deprecated | Removed | Security
+
 - ...
 ```
 

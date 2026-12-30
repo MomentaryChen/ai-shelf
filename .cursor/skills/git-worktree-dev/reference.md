@@ -61,11 +61,11 @@ When this skill is active, prefer opening or stating the worktree path so tools 
 
 In **Terminal** mode, each embedded pane keeps its own `cwd` (saved with the profile layout). Use this when the main checkout stays on `develop` and a worktree runs on another branch:
 
-| Action | Where | Effect |
-|--------|--------|--------|
-| **📁 Folder** (top bar) | Next to **+ Pane** | Pick a folder → spawn a new pane in that directory (e.g. `D:/projects/worktree/ai-shelf--feat-foo`) |
-| **📁** (profile row) | Beside the default-tool **+** | Same, for that profile after activation |
-| **CWD label** (pane header) | Click the folder name | Pick a new directory → respawn that pane in the new cwd |
+| Action                      | Where                         | Effect                                                                                              |
+| --------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| **📁 Folder** (top bar)     | Next to **+ Pane**            | Pick a folder → spawn a new pane in that directory (e.g. `D:/projects/worktree/ai-shelf--feat-foo`) |
+| **📁** (profile row)        | Beside the default-tool **+** | Same, for that profile after activation                                                             |
+| **CWD label** (pane header) | Click the folder name         | Pick a new directory → respawn that pane in the new cwd                                             |
 
 Typical worktree flow:
 
@@ -77,9 +77,9 @@ Pane `cwd` values persist in the profile snapshot; switching profiles restores e
 
 ## Terminal pane: 清屏 / 重啟 session
 
-| Action | Shortcut | Context menu |
-|--------|----------|----------------|
-| **清屏** | `Ctrl+L` | 清屏 |
+| Action           | Shortcut       | Context menu |
+| ---------------- | -------------- | ------------ |
+| **清屏**         | `Ctrl+L`       | 清屏         |
 | **重啟 session** | `Ctrl+Shift+R` | 重啟 session |
 
 - **清屏** clears the xterm scrollback and sends form-feed (`\x0c`) to the shell (same as most terminals’ clear).

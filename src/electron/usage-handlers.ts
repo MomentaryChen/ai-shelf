@@ -12,7 +12,10 @@ import { fetchUsageDashboard } from "../usage/fetch-dashboard.js";
 import { fetchClaudeAdminUsage } from "../usage/providers/claude.js";
 import { fetchCopilotUsage, testCopilotPat } from "../usage/providers/copilot.js";
 import { fetchCursorAdminUsage } from "../usage/providers/cursor.js";
-import { fetchClaudeDashboardUsage, testClaudeDashboardSession } from "../usage/providers/claude-dashboard.js";
+import {
+  fetchClaudeDashboardUsage,
+  testClaudeDashboardSession,
+} from "../usage/providers/claude-dashboard.js";
 import {
   fetchCursorDashboardSpending,
   fetchCursorDashboardUsage,
@@ -66,7 +69,8 @@ export function registerUsageHandlers(): void {
     const toolId = asToolId(tool);
     if (!toolId) return { ok: false, error: "Invalid tool" };
     const provider = USAGE_PROVIDERS.find((p) => p.toolId === toolId);
-    if (!provider?.supported) return { ok: false, error: provider?.unsupportedReason ?? "Unsupported" };
+    if (!provider?.supported)
+      return { ok: false, error: provider?.unsupportedReason ?? "Unsupported" };
 
     if (typeof fieldKey === "string" && fieldKey) {
       const secret = getUsageCredential(toolId, fieldKey);
@@ -130,7 +134,8 @@ export function registerUsageHandlers(): void {
               {
                 pat,
                 org: fieldKey === "org" ? secret : getUsageCredential("copilot", "org"),
-                enterprise: fieldKey === "enterprise" ? secret : getUsageCredential("copilot", "enterprise"),
+                enterprise:
+                  fieldKey === "enterprise" ? secret : getUsageCredential("copilot", "enterprise"),
               },
               7,
             );

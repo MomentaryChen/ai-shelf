@@ -40,7 +40,9 @@ export async function withReadOnlySqlite<T>(
 }
 
 export function sqliteTableNames(db: DatabaseSync): Set<string> {
-  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name?: unknown }>;
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+    name?: unknown;
+  }>;
   return new Set(rows.map((r) => (typeof r.name === "string" ? r.name : "")));
 }
 

@@ -63,7 +63,10 @@ function buildManifest(appVersion: string, localStorage: Record<string, string>)
   };
 }
 
-export function createZipBackup(appVersion: string, localStorage: Record<string, string>): Uint8Array {
+export function createZipBackup(
+  appVersion: string,
+  localStorage: Record<string, string>,
+): Uint8Array {
   const manifest = buildManifest(appVersion, localStorage);
   const dbBytes = serializeDatabase();
   const configYaml = readConfigYaml();
@@ -78,7 +81,10 @@ export function createZipBackup(appVersion: string, localStorage: Record<string,
   return zipSync(files);
 }
 
-export function createJsonBackup(appVersion: string, localStorage: Record<string, string>): JsonBackupFile {
+export function createJsonBackup(
+  appVersion: string,
+  localStorage: Record<string, string>,
+): JsonBackupFile {
   const dbBytes = serializeDatabase();
   return {
     ...buildManifest(appVersion, localStorage),
@@ -87,7 +93,11 @@ export function createJsonBackup(appVersion: string, localStorage: Record<string
   };
 }
 
-function parseJsonBackup(data: Buffer): { manifest: BackupManifest; dbBytes: Buffer; configYaml: string | null } {
+function parseJsonBackup(data: Buffer): {
+  manifest: BackupManifest;
+  dbBytes: Buffer;
+  configYaml: string | null;
+} {
   const parsed = JSON.parse(data.toString("utf-8")) as JsonBackupFile;
   validateManifest(parsed);
   if (!parsed.databaseBase64) {
@@ -100,7 +110,11 @@ function parseJsonBackup(data: Buffer): { manifest: BackupManifest; dbBytes: Buf
   };
 }
 
-function parseZipBackup(data: Buffer): { manifest: BackupManifest; dbBytes: Buffer; configYaml: string | null } {
+function parseZipBackup(data: Buffer): {
+  manifest: BackupManifest;
+  dbBytes: Buffer;
+  configYaml: string | null;
+} {
   const unzipped = unzipSync(new Uint8Array(data));
   const manifestRaw = unzipped["manifest.json"];
   if (!manifestRaw) throw new Error("Invalid backup: missing manifest.json");

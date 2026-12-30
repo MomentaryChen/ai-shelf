@@ -24,7 +24,10 @@ export const SavedPaneSlotSchema = z.object({
 });
 
 /** Outer `.optional()` keeps the key optional; undefined skips the transform. */
-const ProfileRemoteSchema = z.unknown().transform((value) => normalizeProfileRemote(value)).optional();
+const ProfileRemoteSchema = z
+  .unknown()
+  .transform((value) => normalizeProfileRemote(value))
+  .optional();
 
 export type SerializedLayoutNode =
   | { kind: "pane"; index: number }

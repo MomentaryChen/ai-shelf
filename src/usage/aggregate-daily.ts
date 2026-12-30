@@ -1,4 +1,9 @@
-import type { UsageDailyUnifiedRow, UsageDayBucket, UsageToolId, UsageToolSnapshot } from "./types.js";
+import type {
+  UsageDailyUnifiedRow,
+  UsageDayBucket,
+  UsageToolId,
+  UsageToolSnapshot,
+} from "./types.js";
 
 export interface UsageDashboardSummary {
   totalCostUsd: number;

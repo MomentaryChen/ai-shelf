@@ -239,7 +239,6 @@ export function writeInstructionFile(
   }
 }
 
-
 function validRefs(list: unknown): InstructionRef[] {
   if (!Array.isArray(list)) return [];
   return list.filter(
@@ -267,7 +266,8 @@ export function previewInstructionSync(
   const targets: { ref: InstructionRef; path: string; content: string | null }[] = [];
   for (const ref of validRefs(opts.targets)) {
     const path = resolveRefForIo(ref, roots);
-    if (!path) return { ok: false, error: `Target not allowed: ${instructionRefKey(ref)}`, items: [] };
+    if (!path)
+      return { ok: false, error: `Target not allowed: ${instructionRefKey(ref)}`, items: [] };
     try {
       targets.push({ ref, path, content: readIfExists(path) });
     } catch (err) {

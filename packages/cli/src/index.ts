@@ -55,12 +55,20 @@ export {
   type ProfileRemoteConfig,
   type WslTargetConfig,
 } from "./runtime/profile-remote.js";
-export { parseRemoteJson, serializeRemoteJson } from "./database/repositories/group-layout-repository.js";
+export {
+  parseRemoteJson,
+  serializeRemoteJson,
+} from "./database/repositories/group-layout-repository.js";
 export type { WorkspaceModel } from "./models/workspace.js";
 export type { GroupModel } from "./models/group.js";
 export type { SessionModel } from "./models/session.js";
 export { MAX_LAYOUT_PANES } from "./models/group-layout.js";
-export type { GroupLayoutSnapshot, GroupLayoutMeta, SerializedLayoutNode, SavedCommandSnippet } from "./models/group-layout.js";
+export type {
+  GroupLayoutSnapshot,
+  GroupLayoutMeta,
+  SerializedLayoutNode,
+  SavedCommandSnippet,
+} from "./models/group-layout.js";
 export type {
   ProfileInfo,
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- public API kept for compatibility

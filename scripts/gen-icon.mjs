@@ -16,12 +16,7 @@ const PNG_SIZE = 1024;
 
 async function main() {
   const pngBuffers = await Promise.all(
-    icoSizes.map((s) =>
-      sharp(svgBuf, { density: 300 })
-        .resize(s, s)
-        .png()
-        .toBuffer(),
-    ),
+    icoSizes.map((s) => sharp(svgBuf, { density: 300 }).resize(s, s).png().toBuffer()),
   );
 
   const ico = await pngToIco(pngBuffers);

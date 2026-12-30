@@ -11,14 +11,8 @@ export async function detectGoose(_opts: DetectOptions = {}): Promise<ProviderEn
     ? parseCliVersionLine(versionResult.stdout.split("\n")[0] ?? "")
     : undefined;
 
-  const configCandidates = [
-    xdgConfigHome("goose", "config.yaml"),
-    home(".goose", "config.yaml"),
-  ];
-  const instructionCandidates = [
-    cwd("AGENTS.md"),
-    cwd("CLAUDE.md"),
-  ];
+  const configCandidates = [xdgConfigHome("goose", "config.yaml"), home(".goose", "config.yaml")];
+  const instructionCandidates = [cwd("AGENTS.md"), cwd("CLAUDE.md")];
 
   const scanned = withScannedSkills(gooseSkillRoots());
 
@@ -44,8 +38,6 @@ export async function detectGoose(_opts: DetectOptions = {}): Promise<ProviderEn
       paths: findExistingPaths(configCandidates),
       instructionFiles: findExistingPaths(instructionCandidates),
     },
-    recommendation: available
-      ? undefined
-      : "Install: https://block.github.io/goose/",
+    recommendation: available ? undefined : "Install: https://block.github.io/goose/",
   };
 }
