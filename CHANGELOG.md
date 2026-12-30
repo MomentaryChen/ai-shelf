@@ -23,6 +23,7 @@ GitHub Releases use the matching `## [x.y.z]` section here as the release descri
 ### Fixed
 
 - **Remote access** — Scrolling a terminal on the phone scrambled the same pane on the computer. The pane now draws the phone's size while **Fit to phone** is on, and fills its space again when the phone leaves.
+- **Wide tables on the phone** — Wide tables and code blocks in Claude Code can be scrolled sideways from the phone: rest your finger on one until the terminal is outlined, then drag. A plain sideways swipe still changes terminal.
 - **Ports** — A WSL port was listed once per running distro. IPv4 and IPv6 rows of one server are now a single row.
 - **System** — Network speed was empty on Windows in languages other than English. The AI report is kept when you switch tools.
 - **WSL** — Paths and commands use your default distro instead of assuming Ubuntu, `//wsl$/…` paths convert correctly, and **Get IP** no longer starts a stopped distro.

@@ -5,6 +5,8 @@ const FLING_FRICTION = 0.965;
 const FLING_MIN_SPEED = 0.03; // px per ms
 const FLING_START_SPEED = 0.15; // px per ms
 const FLICK_REST_MS = 150;
+/** Rest before a drag that makes it a held one. Shorter than the browser's own long press. */
+const HOLD_MS = 350;
 /** How much further a drag must go one way than the other to count as that way. */
 const AXIS_LOCK_RATIO = 1.2;
 
@@ -24,6 +26,17 @@ export interface TouchScrollHandlers {
     begin(): void;
     move(dx: number): void;
     end(dx: number, velocity: number, cancelled: boolean): boolean;
+  };
+  /**
+   * The finger rested before moving. `begin` gets the point it rests on and
+   * returns whether a held drag means anything now; if so, a sideways drag
+   * that follows goes to `move` (content offset, like `scrollBy`) instead of
+   * `scrollBy` and `side`, without a glide. `end` comes when the finger lifts.
+   */
+  hold?: {
+    begin(clientX: number, clientY: number): boolean;
+    move(dx: number): void;
+    end(): void;
   };
 }
 
@@ -55,14 +68,28 @@ export function installTouchScroll(
   let velocityX = 0;
   let velocityY = 0;
   let flingFrame = 0;
+  let holdTimer: number | undefined;
+  let held = false;
+  const endHold = () => {
+    window.clearTimeout(holdTimer);
+    if (!held) return;
+    held = false;
+    handlers.hold?.end();
+  };
   const stopFling = () => {
     if (flingFrame) cancelAnimationFrame(flingFrame);
     flingFrame = 0;
   };
 
   const onPointerDown = (event: PointerEvent) => {
-    if (event.pointerType !== "touch" || !event.isPrimary) return;
+    if (event.pointerType !== "touch") return;
+    if (!event.isPrimary) {
+      // A second finger is a pinch, not a hold.
+      if (!dragging) endHold();
+      return;
+    }
     stopFling();
+    endHold();
     pointerId = event.pointerId;
     lastX = event.clientX;
     lastY = event.clientY;
@@ -71,6 +98,11 @@ export function installTouchScroll(
     dragging = false;
     velocityX = 0;
     velocityY = 0;
+    if (handlers.hold) {
+      holdTimer = window.setTimeout(() => {
+        held = handlers.hold?.begin(lastX, lastY) ?? false;
+      }, HOLD_MS);
+    }
   };
 
   const onPointerMove = (event: PointerEvent) => {
@@ -80,6 +112,7 @@ export function installTouchScroll(
     if (!dragging) {
       if (Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
       dragging = true;
+      window.clearTimeout(holdTimer);
       axis = Math.abs(dx) > Math.abs(dy) * AXIS_LOCK_RATIO ? "x" : "y";
       // Keeps the drag alive when the finger slides onto the key strip or header.
       try {
@@ -87,7 +120,7 @@ export function installTouchScroll(
       } catch {
         // The pointer is already gone; the drag ends with the next event.
       }
-      if (axis === "x") handlers.side?.begin();
+      if (axis === "x" && !held) handlers.side?.begin();
     }
     if (axis === "x") dy = 0;
     else dx = 0;
@@ -98,6 +131,10 @@ export function installTouchScroll(
     lastX = event.clientX;
     lastY = event.clientY;
     lastTime = event.timeStamp;
+    if (held && axis === "x") {
+      handlers.hold?.move(-dx);
+      return;
+    }
     // Applied at once, not in a later frame: the terminal draws a row change in
     // the next frame, and the caller lines its own offset up with that draw.
     handlers.scrollBy(-dx, -dy);
@@ -128,7 +165,13 @@ export function installTouchScroll(
     pointerId = null;
     const wasDragging = dragging;
     dragging = false;
+    const wasHeld = held;
+    endHold();
     if (!wasDragging) return;
+    if (wasHeld && axis === "x") {
+      handlers.settle?.();
+      return;
+    }
     const cancelled = event.type === "pointercancel";
     // A finger that rested before lifting means "stop here". The window is wide
     // enough that one slow frame does not cancel a real flick.
@@ -152,6 +195,14 @@ export function installTouchScroll(
     event.stopPropagation();
   };
 
+  // The browser's long-press menu would take the touch away from a held drag.
+  const onContextMenu = (event: Event) => {
+    if (!held) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  element.addEventListener("contextmenu", onContextMenu, { capture: true });
   element.addEventListener("pointerdown", onPointerDown);
   element.addEventListener("pointermove", onPointerMove);
   element.addEventListener("pointerup", onPointerEnd);
@@ -162,6 +213,8 @@ export function installTouchScroll(
 
   const dispose = () => {
     stopFling();
+    endHold();
+    element.removeEventListener("contextmenu", onContextMenu, { capture: true });
     element.removeEventListener("pointerdown", onPointerDown);
     element.removeEventListener("pointermove", onPointerMove);
     element.removeEventListener("pointerup", onPointerEnd);
