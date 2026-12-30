@@ -7,7 +7,12 @@ import type { GroupLayoutSnapshot, SavedCommandSnippet } from "../models/group-l
 import { AppError } from "../core/errors/app-error.js";
 import { homedir } from "node:os";
 import { isProfileAccentColor, pickNextProfileAccentColor } from "../models/profile-colors.js";
-import { DEFAULT_PROFILE_GROUP_NAME, type ProfileGroupInfo } from "./profile-group-service.js";
+import type { ProfileGroupInfo } from "./profile-group-service.js";
+import {
+  DEFAULT_PROFILE_GROUP_NAME,
+  withoutLegacyCopies,
+  type LegacyProfileCopies,
+} from "./legacy-profile-copies.js";
 import { normalizeProfileRemote, type ProfileRemoteConfig } from "../runtime/profile-remote.js";
 
 /** @deprecated Use DEFAULT_PROFILE_GROUP_NAME */
@@ -40,6 +45,11 @@ export interface ProfileForest {
   lastActiveProfileId: string | null;
   /** Last opened profile id keyed by profile group id. */
   lastActiveByGroup: Record<string, string>;
+  /**
+   * Compatibility copies left out of `groups` → the profile each one copies, for references
+   * saved when lists still offered the copies.
+   */
+  copySources?: Record<string, string>;
 }
 
 /** @deprecated Use ProfileForest */
@@ -59,6 +69,18 @@ export interface CreateProfileInput {
   copyFromProfileId?: string;
 }
 
+export interface UpdateProfileInput {
+  name?: string;
+  defaultCwd?: string;
+  defaultTool?: string;
+  broadcastInput?: boolean;
+  accentColor?: string | null;
+  savedCommands?: SavedCommandSnippet[];
+  /** null clears (local profile); undefined keeps the stored remote. */
+  remote?: ProfileRemoteConfig | null;
+  groupId?: string;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export class ProfileService {
@@ -67,6 +89,7 @@ export class ProfileService {
     private readonly groups: GroupRepositoryPort,
     private readonly layouts: GroupLayoutRepository,
     private readonly eventBus: EventBus,
+    private readonly copies: LegacyProfileCopies,
   ) {}
 
   ensureDefaultGroup() {
@@ -84,45 +107,7 @@ export class ProfileService {
     return ws;
   }
 
-  private ensureLegacyWorkspace() {
-    const byName = this.workspaces.findByName(DEFAULT_PROFILE_GROUP_NAME);
-    if (byName) return byName;
-    return this.workspaces.create({
-      name: DEFAULT_PROFILE_GROUP_NAME,
-      root_path: homedir(),
-    });
-  }
-
-  private legacyMirrorName(sourceWorkspaceName: string, profileName: string): string {
-    return `${sourceWorkspaceName} / ${profileName}`;
-  }
-
-  private upsertLegacyMirror(
-    sourceWorkspaceName: string,
-    profileName: string,
-    snapshot: GroupLayoutSnapshot,
-  ): void {
-    if (sourceWorkspaceName === DEFAULT_PROFILE_GROUP_NAME) return;
-    const legacyWs = this.ensureLegacyWorkspace();
-    const mirrorName = this.legacyMirrorName(sourceWorkspaceName, profileName);
-    const existing = this.groups.findByName(legacyWs.id, mirrorName);
-    const mirror = existing ?? this.groups.create({ workspace_id: legacyWs.id, name: mirrorName });
-    this.layouts.upsert(mirror.id, legacyWs.id, {
-      ...snapshot,
-      updatedAt: new Date().toISOString(),
-    });
-  }
-
-  private deleteLegacyMirror(sourceWorkspaceName: string, profileName: string): void {
-    if (sourceWorkspaceName === DEFAULT_PROFILE_GROUP_NAME) return;
-    const legacyWs = this.workspaces.findByName(DEFAULT_PROFILE_GROUP_NAME);
-    if (!legacyWs) return;
-    const mirrorName = this.legacyMirrorName(sourceWorkspaceName, profileName);
-    const existing = this.groups.findByName(legacyWs.id, mirrorName);
-    if (!existing) return;
-    this.groups.deleteByName(legacyWs.id, mirrorName);
-  }
-
+  /** Every group and profile, without the compatibility copies older builds need. */
   getForest(): ProfileForest {
     const workspaceList = this.workspaces.list();
     if (workspaceList.length === 0) {
@@ -157,7 +142,10 @@ export class ProfileService {
       };
     });
 
-    return { groups, lastActiveGroupId, lastActiveProfileId, lastActiveByGroup };
+    return withoutLegacyCopies(
+      { groups, lastActiveGroupId, lastActiveProfileId, lastActiveByGroup },
+      this.copies.hidden(),
+    );
   }
 
   /** @deprecated Use getForest() */
@@ -180,6 +168,14 @@ export class ProfileService {
   }
 
   create(groupIdOrName: string, name: string, input: CreateProfileInput = {}): ProfileInfo {
+    return this.copies.track(() => this.createProfile(groupIdOrName, name, input));
+  }
+
+  private createProfile(
+    groupIdOrName: string,
+    name: string,
+    input: CreateProfileInput,
+  ): ProfileInfo {
     const ws = this.resolveGroup(groupIdOrName);
     const existing = this.groups.findByName(ws.id, name);
     if (existing) {
@@ -222,28 +218,18 @@ export class ProfileService {
       updatedAt: new Date().toISOString(),
     };
     this.layouts.upsert(group.id, ws.id, snapshot);
-    this.upsertLegacyMirror(ws.name, name, snapshot);
+    this.copies.refresh(group.id);
 
     return this.toProfileInfo(group, ws.id);
   }
 
-  update(
-    profileId: string,
-    patch: {
-      name?: string;
-      defaultCwd?: string;
-      defaultTool?: string;
-      broadcastInput?: boolean;
-      accentColor?: string | null;
-      savedCommands?: SavedCommandSnippet[];
-      /** null clears (local profile); undefined keeps the stored remote. */
-      remote?: ProfileRemoteConfig | null;
-      groupId?: string;
-    },
-  ): ProfileInfo {
+  update(profileId: string, patch: UpdateProfileInput): ProfileInfo {
+    return this.copies.track(() => this.updateProfile(profileId, patch));
+  }
+
+  private updateProfile(profileId: string, patch: UpdateProfileInput): ProfileInfo {
     const { workspaceId, group } = this.resolve(profileId);
     const ws = this.requireWorkspace(workspaceId);
-    const previousName = group.name;
     let updatedGroup = group;
 
     const nextName = patch.name !== undefined ? patch.name.trim() : group.name;
@@ -322,12 +308,7 @@ export class ProfileService {
       updatedAt: new Date().toISOString(),
     };
     this.layouts.upsert(profileId, workspaceId, next);
-    if (ws.name !== DEFAULT_PROFILE_GROUP_NAME) {
-      if (previousName !== updatedGroup.name) {
-        this.deleteLegacyMirror(ws.name, previousName);
-      }
-      this.upsertLegacyMirror(ws.name, updatedGroup.name, next);
-    }
+    this.copies.refresh(profileId);
 
     if (patch.groupId && patch.groupId !== workspaceId) {
       return this.move(profileId, patch.groupId);
@@ -337,8 +318,11 @@ export class ProfileService {
   }
 
   move(profileId: string, targetGroupIdOrName: string): ProfileInfo {
+    return this.copies.track(() => this.moveProfile(profileId, targetGroupIdOrName));
+  }
+
+  private moveProfile(profileId: string, targetGroupIdOrName: string): ProfileInfo {
     const { workspaceId, group } = this.resolve(profileId);
-    const sourceWs = this.workspaces.findById(workspaceId);
     const target = this.resolveGroup(targetGroupIdOrName);
     if (target.id === workspaceId) {
       return this.toProfileInfo(group, workspaceId);
@@ -361,11 +345,7 @@ export class ProfileService {
       this.layouts.setLastActiveGroupKey(target.id, profileId);
     }
 
-    const snap = this.layouts.findByGroupId(profileId);
-    if (sourceWs && snap) {
-      this.deleteLegacyMirror(sourceWs.name, updated.name);
-      this.upsertLegacyMirror(target.name, updated.name, snap);
-    }
+    this.copies.refresh(profileId);
 
     return this.toProfileInfo(updated, target.id);
   }
@@ -391,17 +371,24 @@ export class ProfileService {
       savedCommands,
       updatedAt: new Date().toISOString(),
     };
-    this.layouts.upsert(profileId, workspaceId, next);
-    if (ws.name !== DEFAULT_PROFILE_GROUP_NAME) {
-      this.upsertLegacyMirror(ws.name, group.name, next);
-    }
+    this.copies.track(() => {
+      this.layouts.upsert(profileId, workspaceId, next);
+      this.copies.refresh(profileId);
+    });
     return this.toProfileInfo(group, workspaceId);
   }
 
   reorder(groupIdOrName: string, orderedProfileIds: string[]): ProfileForest {
     const ws = this.resolveGroup(groupIdOrName);
     const groupRows = this.groups.listByWorkspace(ws.id);
-    if (orderedProfileIds.length !== groupRows.length) {
+    const ordered = new Set(orderedProfileIds);
+    const omitted = groupRows.filter((g) => !ordered.has(g.id)).map((g) => g.id);
+    // Lists do not show the compatibility copies, so a caller cannot include them.
+    const hidden = omitted.length > 0 ? this.copies.hidden() : null;
+    if (
+      ordered.size !== orderedProfileIds.length ||
+      omitted.some((id) => hidden?.has(id) !== true)
+    ) {
       throw new AppError("Reorder list must include every profile", "INVALID_PROFILE_ORDER");
     }
     const known = new Set(groupRows.map((g) => g.id));
@@ -410,22 +397,21 @@ export class ProfileService {
         throw new AppError("Unknown profile in reorder list", "INVALID_PROFILE_ORDER");
       }
     }
-    this.groups.reorder(ws.id, orderedProfileIds);
+    this.groups.reorder(ws.id, [...orderedProfileIds, ...omitted]);
     return this.getForest();
   }
 
   delete(profileId: string): void {
-    const { workspaceId, group } = this.resolve(profileId);
-    const ws = this.requireWorkspace(workspaceId);
+    this.copies.track(() => {
+      const { workspaceId, group } = this.resolve(profileId);
+      const lastKey = this.layouts.getLastActiveGroupKey();
+      if (lastKey === `${workspaceId}:${profileId}`) {
+        this.layouts.clearLastActiveGroupKey();
+      }
+      this.layouts.clearLastActiveForProfile(workspaceId, profileId);
 
-    const lastKey = this.layouts.getLastActiveGroupKey();
-    if (lastKey === `${workspaceId}:${profileId}`) {
-      this.layouts.clearLastActiveGroupKey();
-    }
-    this.layouts.clearLastActiveForProfile(workspaceId, profileId);
-
-    this.groups.deleteByName(workspaceId, group.name);
-    this.deleteLegacyMirror(ws.name, group.name);
+      this.groups.deleteByName(workspaceId, group.name);
+    });
   }
 
   resolve(profileId: string): { workspaceId: string; group: GroupModel } {

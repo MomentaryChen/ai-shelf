@@ -1,4 +1,9 @@
-import { normalizeProfileRemote, openDatabase, serializeRemoteJson } from "ai-shelf";
+import {
+  LegacyProfileCopies,
+  normalizeProfileRemote,
+  openDatabase,
+  serializeRemoteJson,
+} from "ai-shelf";
 import { SYNC_BUNDLE_VERSION, type SyncBundle } from "../shared/sync-types.js";
 import { closeWorkspaceContext, getWorkspaceContext } from "./workspace-host.js";
 
@@ -206,7 +211,10 @@ export function applySyncBundle(
       }
       applyPreferences(db, data.preferences, options.replace === true);
     });
-    apply(bundle);
+    // Rows are stored as they arrive, compatibility copies included.
+    new LegacyProfileCopies(db).trackImport(() => {
+      apply(bundle);
+    });
     return { ok: true };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

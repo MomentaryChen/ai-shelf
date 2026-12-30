@@ -141,10 +141,7 @@ import {
 import { useProfileQuickSwitch } from "../hooks/useProfileQuickSwitch";
 import { useSlideDirection } from "../hooks/useSlideDirection";
 import { useTerminalFocusMru } from "../hooks/useTerminalFocusMru";
-import {
-  forestWithoutDefaultProfilesMirror,
-  preferredVisibleGroupId,
-} from "../terminal/default-profiles-workspace";
+import { preferredVisibleGroupId } from "../terminal/visible-group";
 import { shouldIgnoreShortcutForIme } from "../terminal/ime-keys";
 import { getActiveKeybindings } from "../shortcuts/active-keybindings";
 import { openShortcutCheatsheet } from "../shortcuts/open-shortcuts";
@@ -1014,7 +1011,7 @@ function ChatTabInner({
       ...(r.forest.lastActiveByGroup ?? {}),
       ...lastActiveByGroupRef.current,
     };
-    const forest = forestWithoutDefaultProfilesMirror(r.forest);
+    const forest = r.forest;
     setSidebarForest(forest);
     setSelectedGroupId(
       preferredVisibleGroupId(forest, [
@@ -1755,10 +1752,12 @@ function ChatTabInner({
       return { ok: true };
     }
     let profile: ProfileInfo | null = activeProfile ?? null;
-    const wanted = profileId?.trim();
+    let wanted = profileId?.trim();
     if (wanted) {
       const r = await window.api.profileGroupGetForest();
       const all = r.success && r.forest ? r.forest.groups.flatMap((g) => g.profiles) : [];
+      // Tasks saved while the list still offered compatibility copies may refer to one.
+      wanted = r.forest?.copySources?.[wanted] ?? wanted;
       profile = all.find((p) => p.id === wanted) ?? all.find((p) => p.name === wanted) ?? null;
       if (!profile) return { ok: false, reason: "profile-not-found" };
     }

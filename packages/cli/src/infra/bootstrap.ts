@@ -17,6 +17,7 @@ import { ExecService } from "../services/exec-service.js";
 import { GroupLayoutService } from "../services/group-layout-service.js";
 import { ProfileService } from "../services/profile-service.js";
 import { ProfileGroupService } from "../services/profile-group-service.js";
+import { LegacyProfileCopies } from "../services/legacy-profile-copies.js";
 import { loadConfig } from "../config/loader.js";
 import { createLogger, type Logger } from "../shared/logger.js";
 
@@ -52,6 +53,7 @@ export function bootstrap(): AppContext {
   const sessions = new SessionRepository(db);
   const commandHistory = new CommandHistoryRepository(db);
   const groupLayouts = new GroupLayoutRepository(db);
+  const legacyCopies = new LegacyProfileCopies(db);
 
   const eventBus = new EventBus();
   const processRegistry = new ProcessRegistry();
@@ -67,8 +69,13 @@ export function bootstrap(): AppContext {
   );
   const workspaceRuntime = new WorkspaceRuntime();
 
-  const workspaceService = new WorkspaceService(workspaces, eventBus, workspaceRuntime);
-  const groupService = new GroupService(workspaces, groups, eventBus);
+  const workspaceService = new WorkspaceService(
+    workspaces,
+    eventBus,
+    workspaceRuntime,
+    legacyCopies,
+  );
+  const groupService = new GroupService(workspaces, groups, eventBus, legacyCopies);
   const sessionService = new SessionService(
     workspaces,
     groups,
@@ -78,8 +85,19 @@ export function bootstrap(): AppContext {
     config.defaultShell,
   );
   const groupLayoutService = new GroupLayoutService(workspaces, groups, groupLayouts);
-  const profileService = new ProfileService(workspaces, groups, groupLayouts, eventBus);
-  const profileGroupService = new ProfileGroupService(workspaces, groupLayouts, eventBus);
+  const profileService = new ProfileService(
+    workspaces,
+    groups,
+    groupLayouts,
+    eventBus,
+    legacyCopies,
+  );
+  const profileGroupService = new ProfileGroupService(
+    workspaces,
+    groupLayouts,
+    eventBus,
+    legacyCopies,
+  );
   const execService = new ExecService(sessionService, sessionRuntime, commandHistory);
 
   eventBus.onAll((event) => {
