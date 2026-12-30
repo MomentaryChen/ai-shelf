@@ -5,7 +5,7 @@ import type {
 } from "../../shared/remote-protocol";
 import type { PaneInfo } from "./split-tree";
 
-type RemotePane = Pick<PaneInfo, "id" | "tool" | "sessionId" | "cwd" | "title" | "autoTitle">;
+type RemotePane = Pick<PaneInfo, "id" | "tool" | "sessionId" | "cwd" | "title" | "autoTitle" | "restoreFailed">;
 
 export interface RemoteTerminalProfile {
   /** `${workspaceId}:${profileId}` */
@@ -36,7 +36,7 @@ export function buildRemoteTerminals(
     const fallback = labelsFor(profile.panes);
     for (const pane of profile.panes) {
       // A pane is spawned before its PTY answers; it has nothing to attach to yet.
-      if (!pane.sessionId || seen.has(pane.sessionId)) continue;
+      if (!pane.sessionId || pane.restoreFailed || seen.has(pane.sessionId)) continue;
       seen.add(pane.sessionId);
       const info: RemoteTerminalInfo = {
         sessionId: pane.sessionId,

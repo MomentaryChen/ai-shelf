@@ -19,6 +19,11 @@ export interface PaneInfo {
   agentSessionId?: string;
   /** Task this pane was opened for (Tasks mode); a task with a live pane is not run again. */
   taskId?: string;
+  /**
+   * Could not be started again: a placeholder without a PTY that keeps the saved pane
+   * (and its slot in the snapshot) until the user retries or closes it. Never persisted.
+   */
+  restoreFailed?: boolean;
 }
 
 export type SplitDirection = "horizontal" | "vertical";
