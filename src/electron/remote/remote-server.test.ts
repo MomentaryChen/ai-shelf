@@ -1334,7 +1334,8 @@ describe("remote server", () => {
       client.raw.map((f) => f.isBinary),
       [false, true],
     );
-    assert.doesNotMatch(client.raw[1].data.toString("latin1"), /welcome|Pixel|s1/);
+    // Only long words: ciphertext is random, so a short one such as "s1" shows up by chance.
+    assert.doesNotMatch(client.raw[1].data.toString("latin1"), /welcome|Pixel|sessionId/);
 
     client.ws.close();
     await client.closed;
