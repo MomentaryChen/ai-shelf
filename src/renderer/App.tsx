@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -32,6 +31,10 @@ import {
 import { InventoryNav, type NavItem } from "./components/InventoryNav";
 import type { Command } from "./components/CommandPalette";
 import type { TaskPromptFill } from "./components/TasksTab";
+import {
+  DialogErrorBoundary,
+  ViewErrorBoundary,
+} from "./components/ErrorBoundaries";
 import { ViewTransition } from "./components/ViewTransition";
 import { UsageBillingAlertToast } from "./components/UsageBillingAlertToast";
 import { AppUpdatedToast } from "./components/AppUpdatedToast";
@@ -56,96 +59,69 @@ import {
   buildGlobalSearchCommands,
   mergePaletteCommands,
 } from "./commands/build-global-search-commands";
+import { lazyView } from "./utils/lazy-view";
 import { shouldIgnoreShortcutForIme } from "./terminal/ime-keys";
 
-const OverviewTab = lazy(() =>
-  import("./components/OverviewTab").then((m) => ({ default: m.OverviewTab })),
+const OverviewTab = lazyView(() => import("./components/OverviewTab"), (m) => m.OverviewTab);
+const ModelsTab = lazyView(() => import("./components/ModelsTab"), (m) => m.ModelsTab);
+const SkillsTab = lazyView(() => import("./components/SkillsTab"), (m) => m.SkillsTab);
+const McpTab = lazyView(() => import("./components/McpTab"), (m) => m.McpTab);
+const InstructionsTab = lazyView(
+  () => import("./components/InstructionsTab"),
+  (m) => m.InstructionsTab,
 );
-const ModelsTab = lazy(() =>
-  import("./components/ModelsTab").then((m) => ({ default: m.ModelsTab })),
+const ConfigTab = lazyView(() => import("./components/ConfigTab"), (m) => m.ConfigTab);
+const DoctorTab = lazyView(() => import("./components/DoctorTab"), (m) => m.DoctorTab);
+const UpdateTab = lazyView(() => import("./components/UpdateTab"), (m) => m.UpdateTab);
+const UsageTab = lazyView(() => import("./components/UsageTab"), (m) => m.UsageTab);
+const CodecToolsTab = lazyView(() => import("./components/CodecToolsTab"), (m) => m.CodecToolsTab);
+const CryptoToolsTab = lazyView(
+  () => import("./components/CryptoToolsTab"),
+  (m) => m.CryptoToolsTab,
 );
-const SkillsTab = lazy(() =>
-  import("./components/SkillsTab").then((m) => ({ default: m.SkillsTab })),
+const TimeToolsTab = lazyView(() => import("./components/TimeToolsTab"), (m) => m.TimeToolsTab);
+const CronToolsTab = lazyView(() => import("./components/CronToolsTab"), (m) => m.CronToolsTab);
+const RegexToolsTab = lazyView(() => import("./components/RegexToolsTab"), (m) => m.RegexToolsTab);
+const JsonToolsTab = lazyView(() => import("./components/JsonToolsTab"), (m) => m.JsonToolsTab);
+const MarkdownToolsTab = lazyView(
+  () => import("./components/MarkdownToolsTab"),
+  (m) => m.MarkdownToolsTab,
 );
-const McpTab = lazy(() => import("./components/McpTab").then((m) => ({ default: m.McpTab })));
-const InstructionsTab = lazy(() =>
-  import("./components/InstructionsTab").then((m) => ({ default: m.InstructionsTab })),
+const MermaidToolsTab = lazyView(
+  () => import("./components/MermaidToolsTab"),
+  (m) => m.MermaidToolsTab,
 );
-const ConfigTab = lazy(() =>
-  import("./components/ConfigTab").then((m) => ({ default: m.ConfigTab })),
+const YamlJsonToolsTab = lazyView(
+  () => import("./components/YamlJsonToolsTab"),
+  (m) => m.YamlJsonToolsTab,
 );
-const DoctorTab = lazy(() =>
-  import("./components/DoctorTab").then((m) => ({ default: m.DoctorTab })),
+const JwtToolsTab = lazyView(() => import("./components/JwtToolsTab"), (m) => m.JwtToolsTab);
+const UuidToolsTab = lazyView(() => import("./components/UuidToolsTab"), (m) => m.UuidToolsTab);
+const DiffToolsTab = lazyView(() => import("./components/DiffToolsTab"), (m) => m.DiffToolsTab);
+const PortsToolsTab = lazyView(() => import("./components/PortsToolsTab"), (m) => m.PortsToolsTab);
+const SystemToolsTab = lazyView(
+  () => import("./components/SystemToolsTab"),
+  (m) => m.SystemToolsTab,
 );
-const UpdateTab = lazy(() =>
-  import("./components/UpdateTab").then((m) => ({ default: m.UpdateTab })),
+const WslToolsTab = lazyView(() => import("./components/WslToolsTab"), (m) => m.WslToolsTab);
+const AppUpdateModal = lazyView(
+  () => import("./components/AppUpdateModal"),
+  (m) => m.AppUpdateModal,
 );
-const UsageTab = lazy(() =>
-  import("./components/UsageTab").then((m) => ({ default: m.UsageTab })),
+const OnboardingModal = lazyView(
+  () => import("./components/OnboardingModal"),
+  (m) => m.OnboardingModal,
 );
-const CodecToolsTab = lazy(() =>
-  import("./components/CodecToolsTab").then((m) => ({ default: m.CodecToolsTab })),
+const ChatTab = lazyView(() => import("./components/ChatTab"), (m) => m.ChatTab);
+const TasksTab = lazyView(() => import("./components/TasksTab"), (m) => m.TasksTab);
+const HelpDialog = lazyView(() => import("./components/HelpDialog"), (m) => m.HelpDialog);
+const CommandPalette = lazyView(
+  () => import("./components/CommandPalette"),
+  (m) => m.CommandPalette,
 );
-const CryptoToolsTab = lazy(() =>
-  import("./components/CryptoToolsTab").then((m) => ({ default: m.CryptoToolsTab })),
-);
-const TimeToolsTab = lazy(() =>
-  import("./components/TimeToolsTab").then((m) => ({ default: m.TimeToolsTab })),
-);
-const CronToolsTab = lazy(() =>
-  import("./components/CronToolsTab").then((m) => ({ default: m.CronToolsTab })),
-);
-const RegexToolsTab = lazy(() =>
-  import("./components/RegexToolsTab").then((m) => ({ default: m.RegexToolsTab })),
-);
-const JsonToolsTab = lazy(() =>
-  import("./components/JsonToolsTab").then((m) => ({ default: m.JsonToolsTab })),
-);
-const MarkdownToolsTab = lazy(() =>
-  import("./components/MarkdownToolsTab").then((m) => ({ default: m.MarkdownToolsTab })),
-);
-const MermaidToolsTab = lazy(() =>
-  import("./components/MermaidToolsTab").then((m) => ({ default: m.MermaidToolsTab })),
-);
-const YamlJsonToolsTab = lazy(() =>
-  import("./components/YamlJsonToolsTab").then((m) => ({ default: m.YamlJsonToolsTab })),
-);
-const JwtToolsTab = lazy(() =>
-  import("./components/JwtToolsTab").then((m) => ({ default: m.JwtToolsTab })),
-);
-const UuidToolsTab = lazy(() =>
-  import("./components/UuidToolsTab").then((m) => ({ default: m.UuidToolsTab })),
-);
-const DiffToolsTab = lazy(() =>
-  import("./components/DiffToolsTab").then((m) => ({ default: m.DiffToolsTab })),
-);
-const PortsToolsTab = lazy(() =>
-  import("./components/PortsToolsTab").then((m) => ({ default: m.PortsToolsTab })),
-);
-const SystemToolsTab = lazy(() =>
-  import("./components/SystemToolsTab").then((m) => ({ default: m.SystemToolsTab })),
-);
-const WslToolsTab = lazy(() =>
-  import("./components/WslToolsTab").then((m) => ({ default: m.WslToolsTab })),
-);
-const AppUpdateModal = lazy(() =>
-  import("./components/AppUpdateModal").then((m) => ({ default: m.AppUpdateModal })),
-);
-const OnboardingModal = lazy(() =>
-  import("./components/OnboardingModal").then((m) => ({ default: m.OnboardingModal })),
-);
-const ChatTab = lazy(() => import("./components/ChatTab").then((m) => ({ default: m.ChatTab })));
-const TasksTab = lazy(() =>
-  import("./components/TasksTab").then((m) => ({ default: m.TasksTab })),
-);
-const HelpDialog = lazy(() =>
-  import("./components/HelpDialog").then((m) => ({ default: m.HelpDialog })),
-);
-const CommandPalette = lazy(() =>
-  import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })),
-);
-const ShortcutCheatsheet = lazy(() =>
-  import("./components/ShortcutCheatsheet").then((m) => ({ default: m.ShortcutCheatsheet })),
+const ShortcutCheatsheet = lazyView(
+  () => import("./components/ShortcutCheatsheet"),
+  (m) => m.ShortcutCheatsheet,
 );
 
 type TabId =
@@ -803,44 +779,54 @@ export function App() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-bg-primary text-text-primary">
-      <Suspense fallback={null}>
-        <AppUpdateModal />
-      </Suspense>
+      <DialogErrorBoundary scope="app update dialog">
+        <Suspense fallback={null}>
+          <AppUpdateModal />
+        </Suspense>
+      </DialogErrorBoundary>
       <UsageBillingAlertToast onOpenUsage={() => goTo("usage")} />
       <AppUpdatedToast />
       {onboardingOpen && (
-        <Suspense fallback={null}>
-          <OnboardingModal
-            open
-            data={data}
-            onComplete={dismissOnboarding}
-            onSwitchMode={handleModeChange}
-          />
-        </Suspense>
+        <DialogErrorBoundary scope="onboarding dialog" onClose={dismissOnboarding}>
+          <Suspense fallback={null}>
+            <OnboardingModal
+              open
+              data={data}
+              onComplete={dismissOnboarding}
+              onSwitchMode={handleModeChange}
+            />
+          </Suspense>
+        </DialogErrorBoundary>
       )}
       {paletteOpen && (
-        <Suspense fallback={null}>
-          <CommandPalette open commands={commands} onClose={closePalette} />
-        </Suspense>
+        <DialogErrorBoundary scope="command palette" onClose={closePalette}>
+          <Suspense fallback={null}>
+            <CommandPalette open commands={commands} onClose={closePalette} />
+          </Suspense>
+        </DialogErrorBoundary>
       )}
       {cheatsheetOpen && (
-        <Suspense fallback={null}>
-          <ShortcutCheatsheet
-            open
-            tone={appMode === "terminal" ? "chrome" : "default"}
-            onClose={closeCheatsheet}
-          />
-        </Suspense>
+        <DialogErrorBoundary scope="shortcut cheatsheet" onClose={closeCheatsheet}>
+          <Suspense fallback={null}>
+            <ShortcutCheatsheet
+              open
+              tone={appMode === "terminal" ? "chrome" : "default"}
+              onClose={closeCheatsheet}
+            />
+          </Suspense>
+        </DialogErrorBoundary>
       )}
       {helpOpen && (
-        <Suspense fallback={null}>
-          <HelpDialog
-            open
-            tone={appMode === "terminal" ? "chrome" : "default"}
-            onClose={closeHelp}
-            onOpenShortcuts={openShortcutsFromHelp}
-          />
-        </Suspense>
+        <DialogErrorBoundary scope="help dialog" onClose={closeHelp}>
+          <Suspense fallback={null}>
+            <HelpDialog
+              open
+              tone={appMode === "terminal" ? "chrome" : "default"}
+              onClose={closeHelp}
+              onOpenShortcuts={openShortcutsFromHelp}
+            />
+          </Suspense>
+        </DialogErrorBoundary>
       )}
 
       <header
@@ -940,18 +926,26 @@ export function App() {
           data-active={appMode === "terminal"}
           className="ui-mode-panel absolute inset-0 flex h-full min-h-0 flex-col overflow-hidden"
         >
-          <Suspense fallback={<Spinner label={t("profile.loading")} />}>
-            <ChatTab
-              data={data}
-              active={appMode === "terminal"}
-              inventoryScanning={scanning}
-              onRegisterCommands={registerTerminalCommands}
-              onRequestTerminalMode={requestTerminalMode}
-              onRegisterTaskRunner={registerTaskRunner}
-              onTaskPanesChange={setOpenTaskIds}
-              onFillTaskPrompt={fillTaskPrompt}
-            />
-          </Suspense>
+          {/* No resetKey: mounting ChatTab again starts new sessions, so only the user does that. */}
+          <ViewErrorBoundary
+            scope="terminal mode"
+            name={t("app.mode.terminal")}
+            tone="chrome"
+            note={t("errorBoundary.view.terminalNote")}
+          >
+            <Suspense fallback={<Spinner label={t("profile.loading")} />}>
+              <ChatTab
+                data={data}
+                active={appMode === "terminal"}
+                inventoryScanning={scanning}
+                onRegisterCommands={registerTerminalCommands}
+                onRequestTerminalMode={requestTerminalMode}
+                onRegisterTaskRunner={registerTaskRunner}
+                onTaskPanesChange={setOpenTaskIds}
+                onFillTaskPrompt={fillTaskPrompt}
+              />
+            </Suspense>
+          </ViewErrorBoundary>
         </main>
 
         <div
@@ -975,33 +969,45 @@ export function App() {
                   </p>
                 )}
                 {hasData && (
-                  <Suspense fallback={<Spinner label={t("profile.loading")} />}>
-                    {activeTab === "overview" && (
-                      <OverviewTab
-                        data={data}
-                        modelOverrides={modelOverrides}
-                        healthState={healthState}
-                        onGoDoctor={() => goTo("doctor")}
-                        onGoUpdate={() => goTo("update")}
-                        onRefreshHealth={refreshHealth}
-                        onRefresh={reload}
-                      />
-                    )}
-                    {activeTab === "models" && <ModelsTab data={data} />}
-                    {activeTab === "skills" && (
-                      <SkillsTab data={data} onOpenMcpSync={() => selectTab("mcp")} />
-                    )}
-                    {activeTab === "mcp" && <McpTab data={data} />}
-                    {activeTab === "instructions" && <InstructionsTab />}
-                    {activeTab === "config" && <ConfigTab data={data} onRefresh={reload} />}
-                    {activeTab === "doctor" && <DoctorTab data={data} onRefresh={reload} />}
-                    {activeTab === "update" && <UpdateTab data={data} onRefresh={reload} />}
-                  </Suspense>
+                  <ViewErrorBoundary
+                    scope={`inventory tab ${activeTab}`}
+                    name={t(TAB_LABEL_KEYS[activeTab])}
+                    resetKey={appMode}
+                  >
+                    <Suspense fallback={<Spinner label={t("profile.loading")} />}>
+                      {activeTab === "overview" && (
+                        <OverviewTab
+                          data={data}
+                          modelOverrides={modelOverrides}
+                          healthState={healthState}
+                          onGoDoctor={() => goTo("doctor")}
+                          onGoUpdate={() => goTo("update")}
+                          onRefreshHealth={refreshHealth}
+                          onRefresh={reload}
+                        />
+                      )}
+                      {activeTab === "models" && <ModelsTab data={data} />}
+                      {activeTab === "skills" && (
+                        <SkillsTab data={data} onOpenMcpSync={() => selectTab("mcp")} />
+                      )}
+                      {activeTab === "mcp" && <McpTab data={data} />}
+                      {activeTab === "instructions" && <InstructionsTab />}
+                      {activeTab === "config" && <ConfigTab data={data} onRefresh={reload} />}
+                      {activeTab === "doctor" && <DoctorTab data={data} onRefresh={reload} />}
+                      {activeTab === "update" && <UpdateTab data={data} onRefresh={reload} />}
+                    </Suspense>
+                  </ViewErrorBoundary>
                 )}
                 {activeTab === "usage" && (
-                  <Suspense fallback={<Spinner label={t("profile.loading")} />}>
-                    <UsageTab />
-                  </Suspense>
+                  <ViewErrorBoundary
+                    scope={`inventory tab ${activeTab}`}
+                    name={t(TAB_LABEL_KEYS[activeTab])}
+                    resetKey={appMode}
+                  >
+                    <Suspense fallback={<Spinner label={t("profile.loading")} />}>
+                      <UsageTab />
+                    </Suspense>
+                  </ViewErrorBoundary>
                 )}
               </ViewTransition>
             </div>
@@ -1022,23 +1028,29 @@ export function App() {
           <main className="@container min-w-0 flex-1 overflow-y-auto px-3 pt-4 pb-8 sm:px-5 sm:pt-5 sm:pb-10 lg:px-6">
             <div className="mx-auto w-full max-w-[1400px]">
               <ViewTransition viewKey={activeTool}>
-                <Suspense fallback={<Spinner label={t("profile.loading")} />}>
-                  {activeTool === "codec" && <CodecToolsTab />}
-                  {activeTool === "crypto" && <CryptoToolsTab />}
-                  {activeTool === "time" && <TimeToolsTab />}
-                  {activeTool === "cron" && <CronToolsTab />}
-                  {activeTool === "regex" && <RegexToolsTab />}
-                  {activeTool === "json" && <JsonToolsTab />}
-                  {activeTool === "markdown" && <MarkdownToolsTab />}
-                  {activeTool === "mermaid" && <MermaidToolsTab />}
-                  {activeTool === "yaml" && <YamlJsonToolsTab />}
-                  {activeTool === "jwt" && <JwtToolsTab />}
-                  {activeTool === "uuid" && <UuidToolsTab />}
-                  {activeTool === "diff" && <DiffToolsTab />}
-                  {activeTool === "system" && <SystemToolsTab active={appMode === "tools"} />}
-                  {activeTool === "ports" && <PortsToolsTab active={appMode === "tools"} />}
-                  {activeTool === "wsl" && <WslToolsTab active={appMode === "tools"} />}
-                </Suspense>
+                <ViewErrorBoundary
+                  scope={`tool ${activeTool}`}
+                  name={t(TOOL_LABEL_KEYS[activeTool])}
+                  resetKey={appMode}
+                >
+                  <Suspense fallback={<Spinner label={t("profile.loading")} />}>
+                    {activeTool === "codec" && <CodecToolsTab />}
+                    {activeTool === "crypto" && <CryptoToolsTab />}
+                    {activeTool === "time" && <TimeToolsTab />}
+                    {activeTool === "cron" && <CronToolsTab />}
+                    {activeTool === "regex" && <RegexToolsTab />}
+                    {activeTool === "json" && <JsonToolsTab />}
+                    {activeTool === "markdown" && <MarkdownToolsTab />}
+                    {activeTool === "mermaid" && <MermaidToolsTab />}
+                    {activeTool === "yaml" && <YamlJsonToolsTab />}
+                    {activeTool === "jwt" && <JwtToolsTab />}
+                    {activeTool === "uuid" && <UuidToolsTab />}
+                    {activeTool === "diff" && <DiffToolsTab />}
+                    {activeTool === "system" && <SystemToolsTab active={appMode === "tools"} />}
+                    {activeTool === "ports" && <PortsToolsTab active={appMode === "tools"} />}
+                    {activeTool === "wsl" && <WslToolsTab active={appMode === "tools"} />}
+                  </Suspense>
+                </ViewErrorBoundary>
               </ViewTransition>
             </div>
           </main>
@@ -1048,16 +1060,22 @@ export function App() {
           data-active={appMode === "tasks"}
           className="ui-mode-panel absolute inset-0 flex h-full min-h-0 flex-col overflow-hidden"
         >
-          <Suspense fallback={<Spinner label={t("tasks.loading")} />}>
-            <TasksTab
-              active={appMode === "tasks"}
-              onRunTask={runTask}
-              openTaskIds={openTaskIds}
-              availableTools={taskTools}
-              promptFill={taskPromptFill}
-              onPromptFillConsumed={() => setTaskPromptFill(null)}
-            />
-          </Suspense>
+          <ViewErrorBoundary
+            scope="tasks mode"
+            name={t("app.mode.tasks")}
+            resetKey={appMode}
+          >
+            <Suspense fallback={<Spinner label={t("tasks.loading")} />}>
+              <TasksTab
+                active={appMode === "tasks"}
+                onRunTask={runTask}
+                openTaskIds={openTaskIds}
+                availableTools={taskTools}
+                promptFill={taskPromptFill}
+                onPromptFillConsumed={() => setTaskPromptFill(null)}
+              />
+            </Suspense>
+          </ViewErrorBoundary>
         </div>
       </div>
     </div>

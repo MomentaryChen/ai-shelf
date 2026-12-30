@@ -1,8 +1,10 @@
 import "@xterm/xterm/css/xterm.css";
 import "./styles.css";
 import { createRoot } from "react-dom/client";
+import { ErrorBoundary } from "../shared/error-boundary.js";
 import { App } from "./App.js";
 import { createPairTransport } from "./api.js";
+import { CrashedScreen } from "./components/Screens.js";
 import { pickE2eeProvider } from "./lib/e2ee-provider.js";
 import { parsePairFragment } from "./lib/hash.js";
 import { getMessages, htmlLang, pickLocale } from "./lib/i18n.js";
@@ -42,13 +44,20 @@ const keyStore = new DeviceKeyStore(
 const container = document.getElementById("root");
 if (container) {
   createRoot(container).render(
-    <App
-      messages={messages}
-      pairFragment={pairFragment}
-      keyStore={keyStore}
-      provider={provider}
-      pairTransport={createPairTransport()}
-      insecureContext={location.protocol !== "https:"}
-    />,
+    <ErrorBoundary
+      scope="phone page"
+      fallback={(error) => (
+        <CrashedScreen messages={messages} error={error} onReload={() => location.reload()} />
+      )}
+    >
+      <App
+        messages={messages}
+        pairFragment={pairFragment}
+        keyStore={keyStore}
+        provider={provider}
+        pairTransport={createPairTransport()}
+        insecureContext={location.protocol !== "https:"}
+      />
+    </ErrorBoundary>,
   );
 }

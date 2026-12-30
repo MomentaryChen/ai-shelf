@@ -15,6 +15,7 @@ import {
   SETTINGS_CATEGORIES,
   type SettingsCategoryId,
 } from "./components/ChatSettingsPanel";
+import { ViewErrorBoundary } from "./components/ErrorBoundaries";
 import { useLocale } from "./i18n/LocaleProvider";
 import { registerSettingsCategorySelector, takePendingSettingsCategory } from "./open-settings";
 
@@ -36,17 +37,32 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || Boolean(target.closest("[contenteditable='true']"));
 }
 
+interface SettingsWindowProps {
+  embedded?: boolean;
+  onClose?: () => void;
+}
+
 /**
  * Terminal settings. Embedded, it replaces the terminal column and `onClose`
  * puts that column back. Standalone, it is the `#settings` page.
  */
-export function SettingsWindowApp({
-  embedded = false,
-  onClose,
-}: {
-  embedded?: boolean;
-  onClose?: () => void;
-}) {
+export function SettingsWindowApp(props: SettingsWindowProps) {
+  const { t } = useLocale();
+  // Embedded, an error here would otherwise take the terminals down with it.
+  return (
+    <ViewErrorBoundary
+      scope="settings"
+      name={t("settings.title")}
+      close={
+        props.onClose && { label: t("settings.backToTerminal"), onClose: props.onClose }
+      }
+    >
+      <SettingsWindowContent {...props} />
+    </ViewErrorBoundary>
+  );
+}
+
+function SettingsWindowContent({ embedded = false, onClose }: SettingsWindowProps) {
   const { t } = useLocale();
   const [category, setCategory] = useState<SettingsCategoryId>("appearance");
   const panelRef = useRef<HTMLElement>(null);
