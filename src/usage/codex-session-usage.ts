@@ -78,6 +78,9 @@ function timestampMs(v: unknown): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+/** Most of a rollout is messages and tool output. Those lines are not worth parsing. */
+const USAGE_LINE = /"(?:token_count|turn_context|session_meta)"/;
+
 export interface CodexUsageAccumulator {
   addText(text: string): void;
   summary(): AgentSessionUsage;
@@ -94,7 +97,7 @@ export function createCodexUsageAccumulator(): CodexUsageAccumulator {
     addText(text) {
       for (const line of text.split("\n")) {
         const trimmed = line.trim();
-        if (!trimmed.startsWith("{")) continue;
+        if (!trimmed.startsWith("{") || !USAGE_LINE.test(trimmed)) continue;
         let row: unknown;
         try {
           row = JSON.parse(trimmed);

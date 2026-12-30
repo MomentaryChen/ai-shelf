@@ -1,4 +1,5 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import {
@@ -144,6 +145,49 @@ export function listCodexRollouts(home: string): CodexRolloutRef[] {
     if (!prev || file.mtimeMs >= prev.mtimeMs) byId.set(file.id, file);
     return false;
   });
+  return [...byId.values()];
+}
+
+const STAT_BATCH = 32;
+
+export interface CodexRolloutFile extends CodexRolloutRef {
+  size: number;
+}
+
+/** Same files in the same order as `listCodexRollouts`, without blocking on a large history. */
+export async function listCodexRolloutFiles(home: string): Promise<CodexRolloutFile[]> {
+  const byId = new Map<string, CodexRolloutFile>();
+  const visit = async (dir: string, depth: number): Promise<void> => {
+    const names = await readdir(dir).catch(() => []);
+    for (let i = 0; i < names.length; i += STAT_BATCH) {
+      const batch = await Promise.all(
+        names.slice(i, i + STAT_BATCH).map(async (name) => {
+          const path = join(dir, name);
+          const isRollout = name.endsWith(".jsonl");
+          const id = isRollout ? codexSessionIdFromName(name) : null;
+          if (isRollout ? !id || !isValidAgentSessionId(id) : depth >= CODEX_SESSION_DEPTH) {
+            return null;
+          }
+          const st = await stat(path).catch(() => null);
+          return st && { id, path, st };
+        }),
+      );
+      for (const item of batch) {
+        if (!item) continue;
+        const { id, path, st } = item;
+        if (!id) {
+          if (st.isDirectory()) await visit(path, depth + 1);
+          continue;
+        }
+        if (!st.isFile()) continue;
+        const prev = byId.get(id);
+        if (!prev || st.mtimeMs >= prev.mtimeMs) {
+          byId.set(id, { id, path, mtimeMs: st.mtimeMs, size: st.size });
+        }
+      }
+    }
+  };
+  await visit(join(home, "sessions"), 0);
   return [...byId.values()];
 }
 
