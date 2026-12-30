@@ -17,3 +17,29 @@ export function externalNavigationDecision(input: {
   if (input.oauthAllowed) return "allow";
   return "open-external";
 }
+
+/**
+ * Hosts a sign-in popup or redirect may visit inside the app: the app's own
+ * pages, this project's Firebase auth domain, and Google.
+ */
+export function isOAuthNavigationUrl(
+  url: string,
+  hosts: { appOrigin: string | null; firebaseAuthDomain: string | undefined },
+): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (hosts.appOrigin && parsed.origin === hosts.appOrigin) return true;
+  if (parsed.protocol !== "https:") return false;
+  const { host, hostname } = parsed;
+  if (hosts.firebaseAuthDomain && host === hosts.firebaseAuthDomain.toLowerCase()) return true;
+  return (
+    hostname === "google.com" ||
+    hostname.endsWith(".google.com") ||
+    hostname.endsWith(".googleapis.com") ||
+    hostname.endsWith(".gstatic.com")
+  );
+}

@@ -127,6 +127,11 @@ export function getRendererPageUrl(hash?: string): string {
   return `${baseUrl}/index.html${normalized}`;
 }
 
+/** Origin of the app's own pages, or null while the server is not running. */
+export function getRendererOrigin(): string | null {
+  return baseUrl;
+}
+
 export function stopRendererServer(): void {
   server?.close();
   server = null;
