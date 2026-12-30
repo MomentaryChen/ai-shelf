@@ -904,6 +904,24 @@ export const zh: Record<MessageKey, string> = {
   "pane.reopenClosed.named": "重新開啟已關閉的窗格：{name}",
   "pane.reopenClosed.empty": "沒有最近關閉的窗格",
   "pane.reopenClosed.alreadyOpen": "這段對話已在另一個窗格開啟",
+  "errorBoundary.view.title": "無法顯示「{name}」",
+  "errorBoundary.view.desc": "App 的其他部分仍可正常使用。你可以再試一次，或先略過它。",
+  "errorBoundary.view.loadDesc":
+    "App 的一個檔案無法載入，其他部分仍可正常使用。請再試一次；如果仍無法顯示，請等終端機的工作完成後重新啟動 AI Shelf。",
+  "errorBoundary.view.terminalNote":
+    "其他分頁仍可使用。再試一次會以新的工作階段開啟已儲存的終端機；原本開著的終端機裡的程式會繼續執行，但無法再顯示於此，直到你結束 AI Shelf 才會停止。",
+  "errorBoundary.dialog.title": "無法顯示這個對話框",
+  "errorBoundary.root.title": "這個視窗發生問題",
+  "errorBoundary.root.desc": "請重新載入視窗以繼續。",
+  "errorBoundary.root.terminalsNote":
+    "重新載入會以新的工作階段開啟已儲存的終端機。目前開著的終端機裡的程式會繼續執行，但無法再顯示於此，直到你結束 AI Shelf 才會停止。",
+  "errorBoundary.root.popoutNote": "這個視窗裡的終端機會繼續執行，重新載入後會再次顯示。",
+  "errorBoundary.details": "顯示詳細資訊",
+  "errorBoundary.copy": "複製錯誤",
+  "errorBoundary.copied": "已複製",
+  "errorBoundary.retry": "再試一次",
+  "errorBoundary.close": "關閉",
+  "errorBoundary.reload": "重新載入視窗",
   "pane.restoreFailed.title": "無法還原這個 terminal（{tool}）",
   "pane.restoreFailed.desc":
     "資料夾可能不存在或暫時無法存取。關閉窗格之前，它會一直保留在已儲存的版面配置中。點窗格標題列的資料夾可改選其他位置。",

@@ -1,6 +1,5 @@
 import {
   Fragment,
-  lazy,
   Suspense,
   useState,
   useEffect,
@@ -59,8 +58,9 @@ import { selectKeptTerminals } from "../terminal/terminal-keep-alive";
 import { TerminalStatusBar } from "./TerminalStatusBar";
 import { Sidebar } from "./Sidebar";
 
-const SettingsWindowApp = lazy(() =>
-  import("../SettingsWindowApp").then((m) => ({ default: m.SettingsWindowApp })),
+const SettingsWindowApp = lazyView(
+  () => import("../SettingsWindowApp"),
+  (m) => m.SettingsWindowApp,
 );
 import { BusyPaneCloseDialog } from "./BusyPaneCloseDialog";
 import { GitWorktreeDialog } from "./GitWorktreeDialog";
@@ -203,6 +203,8 @@ import {
 } from "../terminal/pane-spawn-commit";
 import { deleteThenDiscard } from "../terminal/profile-delete";
 import { RestoreFailedPane } from "./RestoreFailedPane";
+import { ViewErrorBoundary } from "./ErrorBoundaries";
+import { lazyView } from "../utils/lazy-view";
 import {
   closedPaneEntry,
   countClosedPanes,
@@ -3889,12 +3891,21 @@ function ChatTabInner({
           )}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {terminalSettingsOpen ? (
-              <Suspense fallback={null}>
-                <SettingsWindowApp
-                  embedded
-                  onClose={() => setTerminalSettingsOpen(false)}
-                />
-              </Suspense>
+              <ViewErrorBoundary
+                scope="settings"
+                name={t("settings.title")}
+                close={{
+                  label: t("settings.backToTerminal"),
+                  onClose: () => setTerminalSettingsOpen(false),
+                }}
+              >
+                <Suspense fallback={null}>
+                  <SettingsWindowApp
+                    embedded
+                    onClose={() => setTerminalSettingsOpen(false)}
+                  />
+                </Suspense>
+              </ViewErrorBoundary>
             ) : (
               terminalArea
             )}

@@ -1012,6 +1012,16 @@ ol {
   color: var(--muted);
 }
 
+.notice-error {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .callout {
   display: flex;
   gap: 10px;
