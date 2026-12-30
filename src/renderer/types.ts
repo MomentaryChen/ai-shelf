@@ -588,6 +588,8 @@ export interface ProfileForest {
   lastActiveProfileId: string | null;
   /** Last opened profile id keyed by profile group id. */
   lastActiveByGroup: Record<string, string>;
+  /** Compatibility copies left out of `groups` → the profile each one copies. */
+  copySources?: Record<string, string>;
 }
 
 export interface ProfileCreateInput {

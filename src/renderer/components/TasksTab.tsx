@@ -229,6 +229,13 @@ export function TasksTab({
     ])
       .then(([list, forestRes]) => {
         if (cancelled) return;
+        // A task saved while the list still offered compatibility copies may refer to one.
+        const copySources =
+          (forestRes.success && "forest" in forestRes && forestRes.forest?.copySources) || {};
+        list = list.map((item) => {
+          const source = copySources[item.profileId?.trim() ?? ""];
+          return source ? { ...item, profileId: source } : item;
+        });
         setTasks(list);
         let nextGroups: ProfileGroupNode[] = [];
         if (forestRes.success && "forest" in forestRes && forestRes.forest) {
