@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
-## [Unreleased]
+## [6.1.0] - 2026-12-30
+
+Safer config edits, terminals that stay in step with your profiles, and easier Ports, System and WSL tools.
 
 ### Added
 
@@ -15,10 +17,15 @@ GitHub Releases use the matching `## [x.y.z]` section here as the release descri
 - **Ports: stop servers inside WSL** — A server in a WSL distro can be stopped from the list. One that ignores the request can be forced after a second confirmation.
 - **System: top processes** — Tools → **System** lists the processes using the most memory or cpu, and can stop one. The AI report now also reads those process names and the WSL ports.
 - **WSL: distro controls** — Tools → **WSL** opens on your distros: state, open a shell, open files, IP, and stop. Stopping says how many AI Shelf terminals are open in the distro.
+- **One view failing no longer blanks the window** — If a view cannot be shown, only that area reports the error. Your terminals keep running.
+- **Sidebar: close any terminal** — Terminals of any profile can be closed from the sidebar, also with the keyboard.
 
 ### Changed
 
 - **Safer stop** — Before stopping, AI Shelf checks that the same process still owns the port. System, WSL and Docker processes are protected, and Enter no longer confirms.
+- **Closing a terminal ends what it was running** — On macOS and Linux, a foreground program that ignores the request is ended 5 seconds after its terminal closes, or 1 second after the app quits. Programs left in the background on purpose, such as with `nohup` or `tmux`, keep running.
+- **Broken tool configs are left alone** — Editing MCP servers in a config file with a syntax error now fails and names the file. A Codex `config.toml` with an error shows no servers until it is fixed by hand.
+- **Older versions and large layouts** — Version 6.0.0 and earlier cannot read a profile saved with more than 4 panes. Keep this in mind if you downgrade or sync with a computer on an older version.
 
 ### Fixed
 
@@ -27,6 +34,21 @@ GitHub Releases use the matching `## [x.y.z]` section here as the release descri
 - **Ports** — A WSL port was listed once per running distro. IPv4 and IPv6 rows of one server are now a single row.
 - **System** — Network speed was empty on Windows in languages other than English. The AI report is kept when you switch tools.
 - **WSL** — Paths and commands use your default distro instead of assuming Ubuntu, `//wsl$/…` paths convert correctly, and **Get IP** no longer starts a stopped distro.
+- **Terminals** — Panes no longer get lost when you switch profile while one is starting. Deleting a workspace closes its terminals. If a folder is missing at startup, the pane keeps its settings and offers to try again.
+- **Layouts** — Profiles with 5 to 8 panes are saved. Before, they went back to the last layout with 4 or fewer.
+- **MCP servers** — Adding a server could replace a config file that had a syntax error, turning a Codex server on or off could break Windows paths and multi-line lists, and changing one OpenCode server removed settings from the others.
+- **Backup** — A damaged backup is refused before anything is replaced, restored layouts are no longer overwritten at restart, and exporting an older config snapshot gives that snapshot instead of the current file.
+- **WSL start** — The app no longer freezes while WSL starts, and Claude panes continue their conversation.
+- **Cost page** — Reading a long Codex history no longer freezes the app. GitHub Copilot totals now match the chosen period.
+- **Profiles** — Renaming or deleting a group no longer brings back old copies of its profiles. Copies that already exist can be deleted by hand.
+- **Open in external terminal** — When a terminal program is not installed, the next one is tried instead of reporting success.
+
+### Security
+
+- **Sign-in window** — Pages in the sign-in window can no longer reach the app's own functions, such as opening terminals or editing config files.
+- **Dependencies** — Removed unused packages and updated others. Known advisories in shipped packages went from 83 to 1, which is low severity.
+
+[6.1.0]: https://github.com/MomentaryChen/ai-shelf/releases/tag/v6.1.0
 
 ## [6.0.0] - 2026-12-29
 
