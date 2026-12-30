@@ -37,7 +37,13 @@ import { recordImeAnchor } from "../terminal/ime-anchor-log";
 import { attachImeCommitGuard } from "../terminal/ime-commit-guard";
 import { attachImeInputTrace, recordImeInputData } from "../terminal/ime-input-trace";
 import { shouldRespawnLostSession, shouldWakeShellWithEnter } from "../terminal/pty-attach-session";
-import { paintTerminalGrid, terminalFitAction } from "../terminal/terminal-fit";
+import {
+  MIN_TERMINAL_FIT_HEIGHT,
+  MIN_TERMINAL_FIT_WIDTH,
+  paintTerminalGrid,
+  phoneSizedFontSize,
+  terminalFitAction,
+} from "../terminal/terminal-fit";
 import {
   completePtyReplay,
   createPtyReplayGate,
@@ -197,6 +203,8 @@ function EmbeddedTerminalInner({
   cwdRef.current = cwd;
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
   const parkedRef = useRef(parked);
   parkedRef.current = parked;
   /** Set by the xterm effect: release / restore what a parked pane does not need. */
@@ -705,6 +713,13 @@ function EmbeddedTerminalInner({
     let fitTimer = 0;
     let sentCols = -1;
     let sentRows = -1;
+    /**
+     * Grid a paired phone gave the PTY. The pane draws exactly that grid: programs
+     * address the cursor for it, so any other width scrambles the screen.
+     */
+    let phoneGrid: { cols: number; rows: number } | null = null;
+    /** Pane box when the phone took over; a different box means the user resized it here. */
+    let phoneBox: { width: number; height: number } | null = null;
     const replayGate = createPtyReplayGate();
 
     const syncNewOutputHint = () => {
@@ -758,6 +773,64 @@ function EmbeddedTerminalInner({
       ptySizeTimer = window.setTimeout(flushPtySize, 50);
     };
 
+    const setTermFontSize = (px: number) => {
+      if (term.options.fontSize !== px) term.options.fontSize = px;
+    };
+
+    /** Draw the phone's grid. False when the pane was resized here and takes the PTY back. */
+    const fitPhoneGrid = (
+      grid: { cols: number; rows: number },
+      target: HTMLElement,
+    ): boolean => {
+      const box = { width: target.clientWidth, height: target.clientHeight };
+      if (box.width < MIN_TERMINAL_FIT_WIDTH || box.height < MIN_TERMINAL_FIT_HEIGHT) return true;
+      if (phoneBox && (phoneBox.width !== box.width || phoneBox.height !== box.height)) {
+        return false;
+      }
+      phoneBox = box;
+      // Measure at the user's own font size, so repeated fits give the same answer.
+      setTermFontSize(fontSizeRef.current);
+      const proposal = fitAddon.proposeDimensions();
+      if (proposal) {
+        setTermFontSize(
+          phoneSizedFontSize({ baseFontSize: fontSizeRef.current, proposal, ...grid }),
+        );
+      }
+      const same = term.cols === grid.cols && term.rows === grid.rows;
+      paintTerminalGrid(term, same ? "remeasure" : "resize", grid.cols, grid.rows);
+      return true;
+    };
+
+    const setPhoneGrid = (grid: { cols: number; rows: number } | null) => {
+      if (grid) {
+        if (!phoneGrid) {
+          // A pane still mounting or parked has no settled box; its first fit records one.
+          const target = replayed && !parkedRef.current ? containerRef.current : null;
+          phoneBox =
+            target &&
+            target.clientWidth >= MIN_TERMINAL_FIT_WIDTH &&
+            target.clientHeight >= MIN_TERMINAL_FIT_HEIGHT
+              ? { width: target.clientWidth, height: target.clientHeight }
+              : null;
+        }
+        phoneGrid = grid;
+        // The PTY has this size now, so taking it back must send ours again.
+        window.clearTimeout(ptySizeTimer);
+        ptySizeTimer = 0;
+        sentCols = grid.cols;
+        sentRows = grid.rows;
+        // At once, parked or not: output for the new width is right behind.
+        if (replayed && (term.cols !== grid.cols || term.rows !== grid.rows)) {
+          paintTerminalGrid(term, "resize", grid.cols, grid.rows);
+        }
+      } else {
+        phoneGrid = null;
+        phoneBox = null;
+        setTermFontSize(fontSizeRef.current);
+      }
+      scheduleFit(true);
+    };
+
     // Hold the grid until the backlog is parsed at the PTY's own size.
     // Fitting first (often the default 80x24, or a not-yet-laid-out pane)
     // wraps Claude's cursor-addressed frame so one row paints as many.
@@ -768,6 +841,12 @@ function EmbeddedTerminalInner({
       if (!target) return;
       let proposal: { cols: number; rows: number } | undefined;
       try {
+        if (phoneGrid) {
+          if (fitPhoneGrid(phoneGrid, target)) return;
+          phoneGrid = null;
+          phoneBox = null;
+          setTermFontSize(fontSizeRef.current);
+        }
         proposal = fitAddon.proposeDimensions();
       } catch {
         return;
@@ -816,6 +895,8 @@ function EmbeddedTerminalInner({
       window.clearTimeout(webglReleaseTimer);
       webglReleaseTimer = 0;
       if (nowParked) {
+        // The box may differ when shown again; that is not the user resizing it.
+        phoneBox = null;
         if (webgl) {
           webglReleaseTimer = window.setTimeout(() => {
             webglReleaseTimer = 0;
@@ -909,6 +990,19 @@ function EmbeddedTerminalInner({
       if (text) writeSafe(text);
     });
 
+    const offMeta = window.api.onPtyMeta((meta) => {
+      if (meta.sessionId !== sessionId || cancelled) return;
+      if (meta.phoneSized && meta.alive) {
+        if (phoneGrid?.cols === meta.cols && phoneGrid.rows === meta.rows) return;
+        setPhoneGrid({ cols: meta.cols, rows: meta.rows });
+      } else if (phoneGrid) {
+        // Handed back (or resized by another window): fill the pane again.
+        sentCols = meta.cols;
+        sentRows = meta.rows;
+        setPhoneGrid(null);
+      }
+    });
+
     const offExit = window.api.onPtyExit(({ sessionId: sid, exitCode }) => {
       if (sid !== sessionId) return;
       markExited(exitCode);
@@ -932,6 +1026,8 @@ function EmbeddedTerminalInner({
       endSeq?: number;
       cols: number | null;
       rows: number | null;
+      alive: boolean;
+      phoneSized?: boolean;
     }) => {
       // Parse the backlog on the grid that produced it. The default 80×24
       // wraps a Claude frame into a stack of repeated rows, and a later fit
@@ -949,7 +1045,12 @@ function EmbeddedTerminalInner({
       for (const chunk of writes) writeSafe(chunk);
       term.write("", () => commandMarks.setLive(true));
       replayed = true;
-      scheduleFit(true);
+      if (r.alive && r.phoneSized && r.cols && r.rows) {
+        setPhoneGrid({ cols: r.cols, rows: r.rows });
+      } else {
+        phoneGrid = null;
+        scheduleFit(true);
+      }
     };
 
     void window.api.ptyAttach(sessionId).then((r) => {
@@ -1063,6 +1164,7 @@ function EmbeddedTerminalInner({
       unregisterPreview();
       for (const d of previewListeners) d.dispose();
       offData();
+      offMeta();
       offExit();
       el.removeEventListener("wheel", onWheel, { capture: true });
       el.removeEventListener("pointerdown", onPointerDown);

@@ -1532,6 +1532,8 @@ type PtySessionMeta = {
   exitCode: number | null;
   /** OSC 133 command state (true = command executing, null = never reported). */
   osc133: Osc133StreamState;
+  /** A paired phone fitted the PTY to its screen; desktop panes draw that grid. */
+  phoneSized?: boolean;
 };
 const PTY_META = new Map<string, PtySessionMeta>();
 
@@ -1866,6 +1868,7 @@ function ptyMetaPayload(sessionId: string) {
     rows: meta.rows,
     exitCode: meta.exitCode,
     commandRunning: meta.osc133.running,
+    phoneSized: meta.phoneSized === true,
   };
 }
 
@@ -2443,6 +2446,7 @@ ipcMain.handle(
       cols: meta?.cols ?? null,
       rows: meta?.rows ?? null,
       exitCode: meta?.exitCode ?? null,
+      phoneSized: meta?.phoneSized === true,
     };
   },
 );
@@ -2609,6 +2613,7 @@ ipcMain.handle("pty-resize", (e, sessionId: string, cols: number, rows: number) 
     if (meta) {
       meta.cols = cols;
       meta.rows = rows;
+      meta.phoneSized = false;
       broadcastPtyMeta(sessionId);
     }
     return { success: true as const };
@@ -2635,7 +2640,12 @@ function remotePtyWrite(sessionId: string, data: string): boolean {
   }
 }
 
-function remotePtyResize(sessionId: string, cols: number, rows: number): boolean {
+function remotePtyResize(
+  sessionId: string,
+  cols: number,
+  rows: number,
+  phoneSized: boolean,
+): boolean {
   const proc = PTY_SESSIONS.get(sessionId);
   if (!proc) return false;
   try {
@@ -2645,6 +2655,7 @@ function remotePtyResize(sessionId: string, cols: number, rows: number): boolean
     if (meta) {
       meta.cols = cols;
       meta.rows = rows;
+      meta.phoneSized = phoneSized;
       broadcastPtyMeta(sessionId);
     }
     return true;

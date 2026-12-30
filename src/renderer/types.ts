@@ -1028,6 +1028,8 @@ export interface ElectronAPI {
     cols: number | null;
     rows: number | null;
     exitCode: number | null;
+    /** A paired phone fitted the PTY to its screen. */
+    phoneSized?: boolean;
   }>;
   ptyGetOutputBuffer: (sessionId: string)                            => Promise<{ buffer: string }>;
   ptyExportOutput: (
@@ -1095,6 +1097,8 @@ export interface ElectronAPI {
       exitCode: number | null;
       /** OSC 133: true while a shell command executes, null when unknown. */
       commandRunning?: boolean | null;
+      /** A paired phone fitted the PTY to its screen. */
+      phoneSized?: boolean;
     }) => void,
   ) => (() => void);
   /** Main process recovered from sleep, unlock, a stuck window, or a GPU reset. */
