@@ -125,7 +125,7 @@ export function updateProfile(
     defaultTool?: string;
     broadcastInput?: boolean;
     accentColor?: string | null;
-      remote?: import("ai-shelf").ProfileRemoteConfig | null;
+    remote?: import("ai-shelf").ProfileRemoteConfig | null;
     savedCommands?: {
       id: string;
       name: string;

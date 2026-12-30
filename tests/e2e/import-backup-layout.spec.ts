@@ -27,7 +27,11 @@ test("quitting after a backup import keeps the restored layout", async () => {
     const ids = await page.evaluate(async (cwd) => {
       const { forest } = await window.api.profileGroupGetForest();
       const groupId = forest!.groups[0]!.id;
-      await window.api.profileCreate("Restored", { groupId, defaultCwd: cwd, defaultTool: "shell" });
+      await window.api.profileCreate("Restored", {
+        groupId,
+        defaultCwd: cwd,
+        defaultTool: "shell",
+      });
       window.dispatchEvent(new Event("ai-shelf-profiles-changed"));
       const after = await window.api.profileGroupGetForest();
       const profile = after.forest!.groups[0]!.profiles.find((p) => p.name === "Restored")!;
@@ -47,11 +51,13 @@ test("quitting after a backup import keeps the restored layout", async () => {
     await expect.poll(savedPanes, { timeout: 30_000 }).toBe(1);
 
     const backupPath = test.info().outputPath("layout.aishelf");
-    const dbPath = await app.evaluate(({ dialog }, filePath) => {
-      dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
-      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [filePath] });
-      return process.env.AISHELF_APP_DATA_DIR!;
-    }, backupPath).then((dir) => join(dir, "workspaces.db"));
+    const dbPath = await app
+      .evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
+        dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [filePath] });
+        return process.env.AISHELF_APP_DATA_DIR!;
+      }, backupPath)
+      .then((dir) => join(dir, "workspaces.db"));
     expect(await page.evaluate(() => window.api.exportBackup({}))).toMatchObject({ success: true });
 
     await page.getByRole("button", { name: /^\+ (窗格|Pane)$/ }).click();

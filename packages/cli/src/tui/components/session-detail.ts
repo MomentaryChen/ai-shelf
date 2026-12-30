@@ -2,7 +2,10 @@ import blessed from "neo-blessed";
 import type { Widgets } from "blessed";
 import type { SessionModel } from "../../models/session.js";
 
-export function createSessionDetail(parent: Widgets.Node, height: number | string = 14): Widgets.BoxElement {
+export function createSessionDetail(
+  parent: Widgets.Node,
+  height: number | string = 14,
+): Widgets.BoxElement {
   return blessed.box({
     parent,
     top: 0,

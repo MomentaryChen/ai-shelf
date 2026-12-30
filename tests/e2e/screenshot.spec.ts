@@ -52,7 +52,12 @@ async function dismissBlockingDialog(page: Page) {
   const closeButton = page.getByRole("button", {
     name: /Skip for now|暫時略過|Close|Skip|Later|關閉|略過|稍後|之後/i,
   });
-  if (await closeButton.first().isVisible().catch(() => false)) {
+  if (
+    await closeButton
+      .first()
+      .isVisible()
+      .catch(() => false)
+  ) {
     await closeButton.first().click();
   } else {
     await page.keyboard.press("Escape");

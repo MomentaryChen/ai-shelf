@@ -295,10 +295,7 @@ export class ProfileService {
     const next: GroupLayoutSnapshot = {
       ...snap,
       defaultCwd: nextDefaultCwd,
-      defaultTool:
-        patch.defaultTool !== undefined
-          ? patch.defaultTool
-          : snap.defaultTool,
+      defaultTool: patch.defaultTool !== undefined ? patch.defaultTool : snap.defaultTool,
       broadcastInput:
         patch.broadcastInput !== undefined ? patch.broadcastInput : snap.broadcastInput,
       accentColor: nextAccent,
@@ -502,7 +499,9 @@ export class ProfileService {
 }
 
 /** Validate a remote from callers; a non-null value that fails validation is rejected loudly. */
-function resolveRemoteInput(remote: ProfileRemoteConfig | null | undefined): ProfileRemoteConfig | null {
+function resolveRemoteInput(
+  remote: ProfileRemoteConfig | null | undefined,
+): ProfileRemoteConfig | null {
   if (remote === undefined || remote === null) return null;
   const safe = normalizeProfileRemote(remote);
   if (!safe) throw new AppError("Invalid WSL / SSH configuration", "INVALID_REMOTE");

@@ -38,7 +38,9 @@ export function registerWorkspaceCommands(program: Command, getCtx: () => AppCon
         }
         console.log(chalk.bold("\nWorkspaces\n"));
         for (const ws of list) {
-          console.log(`  ${chalk.cyan(ws.name)}${ws.root_path ? chalk.dim(`  ${ws.root_path}`) : ""}`);
+          console.log(
+            `  ${chalk.cyan(ws.name)}${ws.root_path ? chalk.dim(`  ${ws.root_path}`) : ""}`,
+          );
         }
         console.log();
       } catch (err) {

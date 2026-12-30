@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, describe, it } from "node:test";
 import { LocalUsageNotFoundError } from "../local-sqlite.js";
-import { crushGlobalDataDir, fetchCrushUsage, parseCrushProjects, parseCrushSession } from "./crush.js";
+import {
+  crushGlobalDataDir,
+  fetchCrushUsage,
+  parseCrushProjects,
+  parseCrushSession,
+} from "./crush.js";
 
 const tmpRoots: string[] = [];
 const savedGlobal = process.env["CRUSH_GLOBAL_DATA"];
@@ -17,9 +22,15 @@ after(() => {
 
 describe("crushGlobalDataDir", () => {
   it("follows CRUSH_GLOBAL_DATA → XDG_DATA_HOME → LOCALAPPDATA (win) → ~/.local/share", () => {
-    assert.equal(crushGlobalDataDir({ CRUSH_GLOBAL_DATA: "/g", XDG_DATA_HOME: "/x" }, "linux", "/h"), "/g");
+    assert.equal(
+      crushGlobalDataDir({ CRUSH_GLOBAL_DATA: "/g", XDG_DATA_HOME: "/x" }, "linux", "/h"),
+      "/g",
+    );
     assert.equal(crushGlobalDataDir({ XDG_DATA_HOME: "/x" }, "win32", "/h"), join("/x", "crush"));
-    assert.equal(crushGlobalDataDir({ LOCALAPPDATA: "C:\\L" }, "win32", "/h"), join("C:\\L", "crush"));
+    assert.equal(
+      crushGlobalDataDir({ LOCALAPPDATA: "C:\\L" }, "win32", "/h"),
+      join("C:\\L", "crush"),
+    );
     assert.equal(crushGlobalDataDir({}, "darwin", "/h"), join("/h", ".local", "share", "crush"));
   });
 });
@@ -27,7 +38,10 @@ describe("crushGlobalDataDir", () => {
 describe("parseCrushProjects", () => {
   it("accepts { projects: [] }, bare arrays and id-keyed objects", () => {
     const expected = [join("/p/a", ".crush", "crush.db")];
-    assert.deepEqual(parseCrushProjects({ projects: [{ path: "/p/a", data_dir: ".crush" }] }), expected);
+    assert.deepEqual(
+      parseCrushProjects({ projects: [{ path: "/p/a", data_dir: ".crush" }] }),
+      expected,
+    );
     assert.deepEqual(parseCrushProjects([{ path: "/p/a" }]), expected);
     assert.deepEqual(parseCrushProjects({ abc: { path: "/p/a", data_dir: ".crush" } }), expected);
   });
@@ -54,10 +68,22 @@ describe("parseCrushSession", () => {
   it("maps session totals and treats timestamps as epoch seconds", () => {
     assert.deepEqual(
       parseCrushSession(
-        { prompt_tokens: 1200, completion_tokens: 300, cost: 0.04, created_at: 1_760_000_000, updated_at: 1_760_000_600 },
+        {
+          prompt_tokens: 1200,
+          completion_tokens: 300,
+          cost: 0.04,
+          created_at: 1_760_000_000,
+          updated_at: 1_760_000_600,
+        },
         "gpt-5",
       ),
-      { timestampMs: 1_760_000_600_000, costUsd: 0.04, inputTokens: 1200, outputTokens: 300, model: "gpt-5" },
+      {
+        timestampMs: 1_760_000_600_000,
+        costUsd: 0.04,
+        inputTokens: 1200,
+        outputTokens: 300,
+        model: "gpt-5",
+      },
     );
   });
 
@@ -77,7 +103,9 @@ describe("fetchCrushUsage", () => {
     mkdirSync(join(root, "global"));
     writeFileSync(
       join(root, "global", "projects.json"),
-      JSON.stringify({ projects: [{ path: project, data_dir: ".crush" }, { path: join(root, "gone") }] }),
+      JSON.stringify({
+        projects: [{ path: project, data_dir: ".crush" }, { path: join(root, "gone") }],
+      }),
     );
 
     const db = new DatabaseSync(join(project, ".crush", "crush.db"));

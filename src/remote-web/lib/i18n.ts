@@ -236,7 +236,8 @@ const en: Messages = {
   retry: "Try again",
 
   crashedTitle: "Something went wrong",
-  crashedBody: "This page ran into a problem. Reload it to keep going. Terminals on the computer keep running.",
+  crashedBody:
+    "This page ran into a problem. Reload it to keep going. Terminals on the computer keep running.",
 
   outdatedTitle: "Reload needed",
   outdatedBody: "AI Shelf was updated on the computer. Reload this page to keep going.",

@@ -113,7 +113,12 @@ export const INSTRUCTION_KINDS: readonly InstructionKind[] = [
   },
   { id: "codex-project", scope: "project", label: "CODEX.md", readers: ["codex"] },
   { id: "opencode-project", scope: "project", label: "OPENCODE.md", readers: ["opencode"] },
-  { id: "aider-conventions-project", scope: "project", label: "CONVENTIONS.md", readers: ["aider"] },
+  {
+    id: "aider-conventions-project",
+    scope: "project",
+    label: "CONVENTIONS.md",
+    readers: ["aider"],
+  },
   { id: "aider-md-project", scope: "project", label: ".aider.md", readers: ["aider"] },
 ];
 
@@ -462,7 +467,13 @@ export function planInstructionSync(opts: {
     });
     const action: InstructionSyncAction =
       target.content == null ? "create" : target.content === next ? "unchanged" : "overwrite";
-    out.push({ ref: target.ref, path: target.path, action, currentContent: current, nextContent: next });
+    out.push({
+      ref: target.ref,
+      path: target.path,
+      action,
+      currentContent: current,
+      nextContent: next,
+    });
   }
   return out;
 }

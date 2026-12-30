@@ -71,7 +71,9 @@ export class GroupLayoutRepository {
 
     let savedCommands: GroupLayoutSnapshot["savedCommands"] = [];
     try {
-      savedCommands = JSON.parse(row.saved_commands_json ?? "[]") as GroupLayoutSnapshot["savedCommands"];
+      savedCommands = JSON.parse(
+        row.saved_commands_json ?? "[]",
+      ) as GroupLayoutSnapshot["savedCommands"];
     } catch {
       savedCommands = [];
     }

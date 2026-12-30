@@ -2,10 +2,7 @@ import blessed from "neo-blessed";
 import type { Widgets } from "blessed";
 import { stripAnsi } from "../../shared/strip-ansi.js";
 
-export function createOutputPreview(
-  parent: Widgets.Node,
-  top: number,
-): Widgets.BoxElement {
+export function createOutputPreview(parent: Widgets.Node, top: number): Widgets.BoxElement {
   return blessed.box({
     parent,
     top,
@@ -23,11 +20,7 @@ export function createOutputPreview(
   });
 }
 
-export function updateOutputPreview(
-  box: Widgets.BoxElement,
-  raw: string,
-  running: boolean,
-): void {
+export function updateOutputPreview(box: Widgets.BoxElement, raw: string, running: boolean): void {
   if (!raw) {
     box.setContent(
       running

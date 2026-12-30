@@ -63,7 +63,13 @@ describe("goose row parsers", () => {
   });
 
   it("parses ledger rows with second or millisecond timestamps", () => {
-    const row = { created_timestamp: 1_760_000_000, model: "m", input_tokens: 10, output_tokens: 2, cost: 0.01 };
+    const row = {
+      created_timestamp: 1_760_000_000,
+      model: "m",
+      input_tokens: 10,
+      output_tokens: 2,
+      cost: 0.01,
+    };
     assert.deepEqual(parseGooseLedgerRow(row), {
       timestampMs: 1_760_000_000_000,
       costUsd: 0.01,
@@ -71,8 +77,15 @@ describe("goose row parsers", () => {
       outputTokens: 2,
       model: "m",
     });
-    assert.equal(parseGooseLedgerRow({ ...row, created_timestamp: 1_760_000_000_000 })?.timestampMs, 1_760_000_000_000);
-    assert.equal(parseGooseLedgerRow({ cost: null, input_tokens: 5, created_timestamp: 1_760_000_000 })?.costUsd, 0);
+    assert.equal(
+      parseGooseLedgerRow({ ...row, created_timestamp: 1_760_000_000_000 })?.timestampMs,
+      1_760_000_000_000,
+    );
+    assert.equal(
+      parseGooseLedgerRow({ cost: null, input_tokens: 5, created_timestamp: 1_760_000_000 })
+        ?.costUsd,
+      0,
+    );
   });
 
   it("parses session rows with SQLite UTC text timestamps", () => {
@@ -127,7 +140,9 @@ describe("fetchGooseUsage", () => {
     db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_dir TEXT, accumulated_input_tokens INTEGER,
       accumulated_output_tokens INTEGER, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`);
-    db.prepare("INSERT INTO sessions (id, working_dir, accumulated_input_tokens, accumulated_output_tokens) VALUES ('a', '/w', 300, 40)").run();
+    db.prepare(
+      "INSERT INTO sessions (id, working_dir, accumulated_input_tokens, accumulated_output_tokens) VALUES ('a', '/w', 300, 40)",
+    ).run();
     db.close();
 
     const result = await fetchGooseUsage(7);

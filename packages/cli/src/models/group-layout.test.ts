@@ -23,7 +23,8 @@ describe("GroupLayoutSnapshotSchema panes", () => {
   });
 
   it("accepts as many panes as the desktop app can open, and no more", () => {
-    const panes = (count: number) => Array.from({ length: count }, () => ({ tool: "shell", cwd: "" }));
+    const panes = (count: number) =>
+      Array.from({ length: count }, () => ({ tool: "shell", cwd: "" }));
     const parsed = GroupLayoutSnapshotSchema.parse({ ...base, panes: panes(MAX_LAYOUT_PANES) });
     assert.equal(parsed.panes.length, 8);
     assert.throws(() =>

@@ -82,10 +82,7 @@ export async function verifyWindowsUpdateSignature(
       return null;
     }
 
-    return (
-      data.StatusMessage ??
-      `Authenticode status ${data.Status} is not Valid or HashValid.`
-    );
+    return data.StatusMessage ?? `Authenticode status ${data.Status} is not Valid or HashValid.`;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }

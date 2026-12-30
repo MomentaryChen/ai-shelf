@@ -46,7 +46,13 @@ function runTui(ctx: AppContext, onExit: () => void): void {
 
   const left = blessed.box({ parent: layout, width: "25%", height: "100%", tags: true });
   const center = blessed.box({ parent: layout, width: "35%", height: "100%", left: "25%" });
-  const right = blessed.box({ parent: layout, width: "40%", height: "100%", left: "60%", tags: true });
+  const right = blessed.box({
+    parent: layout,
+    width: "40%",
+    height: "100%",
+    left: "60%",
+    tags: true,
+  });
 
   const statusBar = createStatusBar(screen);
   const refreshCoordinator = new RefreshCoordinator();
@@ -63,20 +69,15 @@ function runTui(ctx: AppContext, onExit: () => void): void {
   }
 
   let forest = loadForest();
-  let selectedGroupId =
-    forest.lastActiveGroupId ?? forest.groups[0]?.id ?? null;
+  let selectedGroupId = forest.lastActiveGroupId ?? forest.groups[0]?.id ?? null;
 
-  const profileGroupTree = createProfileGroupTree(
-    left,
-    { forest, selectedGroupId },
-    (group) => {
-      state.group = group;
-      selectedGroupId = group.id;
-      refreshProfileList();
-      setStatusMessage(statusBar, group.name);
-      screen.render();
-    },
-  );
+  const profileGroupTree = createProfileGroupTree(left, { forest, selectedGroupId }, (group) => {
+    state.group = group;
+    selectedGroupId = group.id;
+    refreshProfileList();
+    setStatusMessage(statusBar, group.name);
+    screen.render();
+  });
 
   const profileListBox = blessed.box({
     parent: left,
@@ -150,8 +151,7 @@ function runTui(ctx: AppContext, onExit: () => void): void {
 
   function refreshProfileList() {
     forest = loadForest();
-    const group =
-      forest.groups.find((g) => g.id === selectedGroupId) ?? forest.groups[0] ?? null;
+    const group = forest.groups.find((g) => g.id === selectedGroupId) ?? forest.groups[0] ?? null;
     state.group = group;
     selectedGroupId = group?.id ?? null;
     profileTreeData = {
@@ -223,11 +223,7 @@ function runTui(ctx: AppContext, onExit: () => void): void {
   function stopSelectedSession() {
     if (!state.profile || !state.selectedSession) return;
     try {
-      ctx.sessionService.stop(
-        currentGroupName(),
-        state.profile.name,
-        state.selectedSession.name,
-      );
+      ctx.sessionService.stop(currentGroupName(), state.profile.name, state.selectedSession.name);
       refreshSessions();
       setStatusMessage(statusBar, `Stopped ${state.selectedSession.name}`);
     } catch (err) {

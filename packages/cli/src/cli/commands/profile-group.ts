@@ -23,7 +23,9 @@ export function registerProfileGroupCommands(program: Command, getCtx: () => App
       try {
         const list = getCtx().profileGroupService.list();
         if (list.length === 0) {
-          console.log(chalk.yellow("No profile groups yet. Run: ai-shelf profile-group create <name>"));
+          console.log(
+            chalk.yellow("No profile groups yet. Run: ai-shelf profile-group create <name>"),
+          );
           return;
         }
         console.log(chalk.bold("\nProfile groups\n"));

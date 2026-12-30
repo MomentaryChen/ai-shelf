@@ -46,9 +46,7 @@ export async function detectTool(
 }
 
 export async function detectAll(opts: DetectOptions = {}): Promise<ProviderEntry[]> {
-  const results = await Promise.allSettled(
-    DETECTORS.map((detect) => detect(opts)),
-  );
+  const results = await Promise.allSettled(DETECTORS.map((detect) => detect(opts)));
 
   return sortProviderEntries(
     results

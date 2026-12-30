@@ -10,7 +10,11 @@ function unixDayStart(daysAgo: number): number {
   return Math.floor(d.getTime() / 1000);
 }
 
-async function openaiAdminGet(path: string, adminApiKey: string, params: Record<string, string>): Promise<unknown> {
+async function openaiAdminGet(
+  path: string,
+  adminApiKey: string,
+  params: Record<string, string>,
+): Promise<unknown> {
   const url = new URL(`${API_BASE}${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.append(k, v);
   const res = await fetch(url, {
@@ -28,7 +32,10 @@ async function openaiAdminGet(path: string, adminApiKey: string, params: Record<
   return body;
 }
 
-function parseCostBuckets(data: unknown): { daily: UsageDayBucket[]; byModel: UsageModelBreakdown[] } {
+function parseCostBuckets(data: unknown): {
+  daily: UsageDayBucket[];
+  byModel: UsageModelBreakdown[];
+} {
   const daily: UsageDayBucket[] = [];
   const modelTotals = new Map<string, number>();
   const rows = (data as { data?: unknown[] })?.data;

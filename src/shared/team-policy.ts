@@ -70,9 +70,12 @@ export function parseTeamPolicy(raw: unknown): TeamPolicy {
     data.sourceOfTruth && typeof data.sourceOfTruth === "object"
       ? (data.sourceOfTruth as Record<string, unknown>)
       : undefined;
-  const mcp = data.mcp && typeof data.mcp === "object" ? (data.mcp as Record<string, unknown>) : undefined;
+  const mcp =
+    data.mcp && typeof data.mcp === "object" ? (data.mcp as Record<string, unknown>) : undefined;
   const skills =
-    data.skills && typeof data.skills === "object" ? (data.skills as Record<string, unknown>) : undefined;
+    data.skills && typeof data.skills === "object"
+      ? (data.skills as Record<string, unknown>)
+      : undefined;
 
   const policy: TeamPolicy = { version: TEAM_POLICY_VERSION };
 
@@ -119,12 +122,12 @@ export function normalizeTeamPolicy(policy: TeamPolicy): TeamPolicy {
 export function hasPolicyRules(policy: TeamPolicy): boolean {
   return Boolean(
     policy.name ||
-      policy.sourceOfTruth?.mcp ||
-      policy.sourceOfTruth?.skills ||
-      policy.mcp?.required?.length ||
-      policy.mcp?.forbidden?.length ||
-      policy.skills?.required?.length ||
-      policy.skills?.forbidden?.length,
+    policy.sourceOfTruth?.mcp ||
+    policy.sourceOfTruth?.skills ||
+    policy.mcp?.required?.length ||
+    policy.mcp?.forbidden?.length ||
+    policy.skills?.required?.length ||
+    policy.skills?.forbidden?.length,
   );
 }
 

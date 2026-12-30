@@ -143,7 +143,10 @@ export function removeCodexMcpServer(configPath: string, name: string): boolean 
 
   if (!removedAny) return false;
 
-  let result = out.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "");
+  let result = out
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+/, "");
   if (result.length > 0 && !result.endsWith("\n")) result += "\n";
   writeFileSync(configPath, result, "utf-8");
   return true;
@@ -308,7 +311,10 @@ function parseTomlInlineTable(raw: string): Record<string, unknown> {
   for (const pair of pairs) {
     const eq = pair.indexOf("=");
     if (eq === -1) continue;
-    const key = pair.slice(0, eq).trim().replace(/^["']|["']$/g, "");
+    const key = pair
+      .slice(0, eq)
+      .trim()
+      .replace(/^["']|["']$/g, "");
     out[key] = parseTomlValue(pair.slice(eq + 1).trim());
   }
   return out;

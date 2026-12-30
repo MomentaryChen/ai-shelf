@@ -16,7 +16,8 @@ export type LocalUsageResult = Pick<
 
 /** Coerce SQLite / JSON numeric values (number, bigint, numeric string) to a finite non-negative number. */
 export function toNumber(value: unknown): number {
-  const n = typeof value === "bigint" ? Number(value) : typeof value === "string" ? Number(value) : value;
+  const n =
+    typeof value === "bigint" ? Number(value) : typeof value === "string" ? Number(value) : value;
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0;
 }
 
@@ -70,7 +71,11 @@ export function createLocalUsageSummary(days: number, nowMs = Date.now()): Local
   return {
     add(records) {
       for (const rec of records) {
-        if (!Number.isFinite(rec.timestampMs) || rec.timestampMs < startMs || rec.timestampMs > nowMs + 86_400_000) {
+        if (
+          !Number.isFinite(rec.timestampMs) ||
+          rec.timestampMs < startMs ||
+          rec.timestampMs > nowMs + 86_400_000
+        ) {
           continue;
         }
         if (rec.costUsd <= 0 && rec.inputTokens <= 0 && rec.outputTokens <= 0) continue;
@@ -83,7 +88,12 @@ export function createLocalUsageSummary(days: number, nowMs = Date.now()): Local
         byDate.set(date, day);
 
         const modelKey = rec.model?.trim() || "unknown";
-        const model = byModel.get(modelKey) ?? { model: modelKey, costUsd: 0, inputTokens: 0, outputTokens: 0 };
+        const model = byModel.get(modelKey) ?? {
+          model: modelKey,
+          costUsd: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+        };
         model.costUsd += rec.costUsd;
         model.inputTokens = (model.inputTokens ?? 0) + rec.inputTokens;
         model.outputTokens = (model.outputTokens ?? 0) + rec.outputTokens;

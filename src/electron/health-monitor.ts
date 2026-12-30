@@ -4,10 +4,7 @@ import type { ProviderEntry } from "../inventory/types.js";
 import { isVersionOlder } from "../utils/version.js";
 import { fetchRemoteLatestVersion } from "../utils/latest-version.js";
 import { runChecksForEntry, type DoctorToolResult } from "./doctor-checks.js";
-import {
-  getDesktopSelfLatestVersion,
-  isDesktopAutoUpdateEnabled,
-} from "./app-updater.js";
+import { getDesktopSelfLatestVersion, isDesktopAutoUpdateEnabled } from "./app-updater.js";
 import {
   readHealthMonitorPrefs,
   readLastWeeklySummaryAt,
@@ -265,9 +262,12 @@ function scheduleIntervalTimer(): void {
   if (intervalTimer && intervalMinutesScheduled === minutes) return;
   if (intervalTimer) clearInterval(intervalTimer);
   intervalMinutesScheduled = minutes;
-  intervalTimer = setInterval(() => {
-    void runHealthCheck();
-  }, minutes * 60 * 1000);
+  intervalTimer = setInterval(
+    () => {
+      void runHealthCheck();
+    },
+    minutes * 60 * 1000,
+  );
 }
 
 export function applyHealthMonitorPrefs(partial: Partial<HealthMonitorPrefs>): HealthMonitorPrefs {

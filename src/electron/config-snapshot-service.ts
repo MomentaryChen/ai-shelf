@@ -1,7 +1,4 @@
-import {
-  createHash,
-  randomUUID,
-} from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -142,10 +139,7 @@ function isSafeRelativeTail(tail: string): boolean {
  *  - any other absolute path is restored only when it already resolves inside
  *    the current home; anything outside is refused (returns `null`).
  */
-function safeRestoreTarget(
-  entry: ConfigSnapshotEntry,
-  sourceHome?: string,
-): string | null {
+function safeRestoreTarget(entry: ConfigSnapshotEntry, sourceHome?: string): string | null {
   const home = resolve(homedir());
   const key = normalizeSlashes(entry.archiveKey);
 
@@ -175,10 +169,7 @@ function safeRestoreTarget(
  * safe to restore so the UI can still show their origin. Never used as a write
  * sink — restore writes go through {@link safeRestoreTarget}.
  */
-export function resolveRestorePath(
-  entry: ConfigSnapshotEntry,
-  sourceHome?: string,
-): string {
+export function resolveRestorePath(entry: ConfigSnapshotEntry, sourceHome?: string): string {
   return safeRestoreTarget(entry, sourceHome) ?? entry.absolutePath;
 }
 
@@ -430,10 +421,7 @@ export function deleteConfigSnapshot(id: string): void {
   rmSync(dir, { recursive: true, force: true });
 }
 
-function contentHashForEntry(
-  entry: ConfigSnapshotEntry,
-  bundle: Map<string, Buffer>,
-): string {
+function contentHashForEntry(entry: ConfigSnapshotEntry, bundle: Map<string, Buffer>): string {
   if (entry.kind === "file") {
     const content = bundle.get(entry.archiveKey);
     return content ? sha256(content) : "";

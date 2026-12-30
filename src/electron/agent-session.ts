@@ -98,10 +98,7 @@ export interface CodexRolloutRef {
   mtimeMs: number;
 }
 
-function walkCodexSessionFiles(
-  home: string,
-  onFile: (file: CodexRolloutRef) => boolean,
-): void {
+function walkCodexSessionFiles(home: string, onFile: (file: CodexRolloutRef) => boolean): void {
   const visit = (dir: string, depth: number): boolean => {
     let names: string[];
     try {

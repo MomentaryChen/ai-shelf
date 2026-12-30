@@ -1,5 +1,9 @@
 import { MCP_SYNC_TOOL_IDS, SKILL_SYNC_TOOL_IDS } from "../tools.js";
-import { filterAllowedMcpNames, filterAllowedSkillNames, type TeamPolicy } from "../shared/team-policy.js";
+import {
+  filterAllowedMcpNames,
+  filterAllowedSkillNames,
+  type TeamPolicy,
+} from "../shared/team-policy.js";
 import { readMcpServers } from "./mcp-sync.js";
 import { readSkillsForTool } from "./skills-sync.js";
 
@@ -25,9 +29,7 @@ export function mcpMissingFromTargets(opts: {
   policy?: TeamPolicy;
 }): { serverNames: string[]; byTarget: Record<string, string[]> } {
   const sourceServers = Object.keys(readMcpServers(opts.sourceTool));
-  const allowed = opts.policy
-    ? filterAllowedMcpNames(opts.policy, sourceServers)
-    : sourceServers;
+  const allowed = opts.policy ? filterAllowedMcpNames(opts.policy, sourceServers) : sourceServers;
   const byTarget: Record<string, string[]> = {};
   const allMissing = new Set<string>();
 
@@ -48,9 +50,7 @@ export function skillsMissingFromTargets(opts: {
   policy?: TeamPolicy;
 }): { skillNames: string[]; byTarget: Record<string, string[]> } {
   const sourceSkills = Object.keys(readSkillsForTool(opts.sourceTool));
-  const allowed = opts.policy
-    ? filterAllowedSkillNames(opts.policy, sourceSkills)
-    : sourceSkills;
+  const allowed = opts.policy ? filterAllowedSkillNames(opts.policy, sourceSkills) : sourceSkills;
   const byTarget: Record<string, string[]> = {};
   const allMissing = new Set<string>();
 

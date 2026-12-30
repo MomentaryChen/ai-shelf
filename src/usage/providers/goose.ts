@@ -38,7 +38,8 @@ export function gooseSessionDbCandidates(
   } else {
     const xdg = env["XDG_DATA_HOME"]?.trim();
     dataDirs.push(join(xdg || join(home, ".local", "share"), "goose"));
-    if (platform === "darwin") dataDirs.push(join(home, "Library", "Application Support", "Block", "goose"));
+    if (platform === "darwin")
+      dataDirs.push(join(home, "Library", "Application Support", "Block", "goose"));
   }
   return dataDirs.map((d) => join(d, "sessions", "sessions.db"));
 }
@@ -48,7 +49,9 @@ export function gooseModelFromConfig(json: unknown): string | undefined {
   if (typeof json !== "string" || !json.trim()) return undefined;
   try {
     const parsed = JSON.parse(json) as { model_name?: unknown };
-    return typeof parsed.model_name === "string" && parsed.model_name.trim() ? parsed.model_name.trim() : undefined;
+    return typeof parsed.model_name === "string" && parsed.model_name.trim()
+      ? parsed.model_name.trim()
+      : undefined;
   } catch {
     return undefined;
   }

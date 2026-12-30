@@ -98,8 +98,7 @@ export class PtyRuntime {
     };
 
     let proc: IPty | undefined;
-    const candidates =
-      plan.platform === "win32" ? plan.windowsCandidates : plan.unixCandidates;
+    const candidates = plan.platform === "win32" ? plan.windowsCandidates : plan.unixCandidates;
     for (const [sh, args] of candidates) {
       try {
         proc = pty.spawn(sh, args, ptyOpts);
@@ -110,9 +109,7 @@ export class PtyRuntime {
     }
     if (!proc) {
       throw new RuntimeError(
-        plan.platform === "win32"
-          ? NO_SUITABLE_WINDOWS_SHELL_ERROR
-          : NO_SUITABLE_UNIX_SHELL_ERROR,
+        plan.platform === "win32" ? NO_SUITABLE_WINDOWS_SHELL_ERROR : NO_SUITABLE_UNIX_SHELL_ERROR,
       );
     }
 

@@ -14,11 +14,11 @@
 
 ## 專案組成
 
-| 元件 | 指令 / 進入點 | 用途 |
-|---|---|---|
-| **清單 CLI** | `ai` | 掃描模型、技能、MCP、設定；執行 doctor / update / raw |
-| **Profile CLI** | `ai-shelf` | 管理 Profile、CLI session、廣播執行；TUI |
-| **桌面應用** | `pnpm electron` | Terminal · Inventory · Tools · Tasks（Electron + React） |
+| 元件            | 指令 / 進入點   | 用途                                                     |
+| --------------- | --------------- | -------------------------------------------------------- |
+| **清單 CLI**    | `ai`            | 掃描模型、技能、MCP、設定；執行 doctor / update / raw    |
+| **Profile CLI** | `ai-shelf`      | 管理 Profile、CLI session、廣播執行；TUI                 |
+| **桌面應用**    | `pnpm electron` | Terminal · Inventory · Tools · Tasks（Electron + React） |
 
 桌面應用與 `ai-shelf` 共用同一 SQLite 資料庫。**Profile Group** 用來分割與整理 **Profile**（名稱、預設值、窗格版面），兩邊資料一致。
 
@@ -65,15 +65,15 @@
 
 ## 支援工具
 
-| 工具 | 執行檔 | 清單 id |
-|---|---|---|
-| Claude Code | `claude` | `claude` |
-| GitHub Copilot CLI | `copilot` / `gh copilot` | `copilot` |
-| Cursor | `agent` | `cursor` |
-| OpenAI Codex CLI | `codex` | `codex` |
-| Google Gemini CLI | `gemini` | `gemini` |
-| Aider | `aider` | `aider` |
-| OpenCode | `opencode` | `opencode` |
+| 工具               | 執行檔                   | 清單 id    |
+| ------------------ | ------------------------ | ---------- |
+| Claude Code        | `claude`                 | `claude`   |
+| GitHub Copilot CLI | `copilot` / `gh copilot` | `copilot`  |
+| Cursor             | `agent`                  | `cursor`   |
+| OpenAI Codex CLI   | `codex`                  | `codex`    |
+| Google Gemini CLI  | `gemini`                 | `gemini`   |
+| Aider              | `aider`                  | `aider`    |
+| OpenCode           | `opencode`               | `opencode` |
 
 ---
 
@@ -95,11 +95,11 @@
 
 依作業系統從 [GitHub Releases](https://github.com/MomentaryChen/ai-shelf/releases) 下載對應檔案：
 
-| 平台 | 檔案 | 說明 |
-|---|---|---|
-| **Windows** | `AI-Shelf-Setup-<version>.exe` | 僅 NSIS 安裝程式（勿用 portable）。SmartScreen 可能警告 — 自簽憑證；請點 **詳細資訊** → **仍要執行**。詳見 [docs/WINDOWS_CODE_SIGNING.md](docs/WINDOWS_CODE_SIGNING.md)。 |
-| **macOS** | `AI-Shelf-<version>-arm64.dmg` 或 `-x64.dmg` | 未簽名 — 首次開啟可能需右鍵 → **打開**，或清除隔離屬性（`xattr -dr com.apple.quarantine "/Applications/AI Shelf.app"`）。 |
-| **Linux** | `AI-Shelf-<version>.AppImage` | 未簽名 — `chmod +x` 後執行。使用靜態 AppImage runtime（不需 libfuse2）。 |
+| 平台        | 檔案                                         | 說明                                                                                                                                                                      |
+| ----------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Windows** | `AI-Shelf-Setup-<version>.exe`               | 僅 NSIS 安裝程式（勿用 portable）。SmartScreen 可能警告 — 自簽憑證；請點 **詳細資訊** → **仍要執行**。詳見 [docs/WINDOWS_CODE_SIGNING.md](docs/WINDOWS_CODE_SIGNING.md)。 |
+| **macOS**   | `AI-Shelf-<version>-arm64.dmg` 或 `-x64.dmg` | 未簽名 — 首次開啟可能需右鍵 → **打開**，或清除隔離屬性（`xattr -dr com.apple.quarantine "/Applications/AI Shelf.app"`）。                                                 |
+| **Linux**   | `AI-Shelf-<version>.AppImage`                | 未簽名 — `chmod +x` 後執行。使用靜態 AppImage runtime（不需 libfuse2）。                                                                                                  |
 
 安裝後包含 Terminal、Inventory、Tools、Tasks 與內嵌終端機，**不需要**在本機安裝 Node.js。
 
@@ -200,11 +200,11 @@ ai update self
 
 #### 全域選項
 
-| 旗標 | 說明 |
-|---|---|
-| `--json` | 以 JSON 格式輸出 |
-| `-h, --help` | 顯示說明 |
-| `-v, --version` | 顯示版本 |
+| 旗標            | 說明             |
+| --------------- | ---------------- |
+| `--json`        | 以 JSON 格式輸出 |
+| `-h, --help`    | 顯示說明         |
+| `-v, --version` | 顯示版本         |
 
 ---
 
@@ -212,11 +212,11 @@ ai update self
 
 持久化路徑（Windows）：
 
-| 路徑 | 用途 |
-|---|---|
-| `%APPDATA%/ai-shelf/config.yaml` | 應用設定 |
+| 路徑                               | 用途                            |
+| ---------------------------------- | ------------------------------- |
+| `%APPDATA%/ai-shelf/config.yaml`   | 應用設定                        |
 | `%APPDATA%/ai-shelf/workspaces.db` | SQLite 資料庫（Profile + 版面） |
-| `%APPDATA%/ai-shelf/logs/app.log` | 日誌 |
+| `%APPDATA%/ai-shelf/logs/app.log`  | 日誌                            |
 
 儲存對應說明見 [docs/data-model.zh-TW.md](docs/data-model.zh-TW.md)（[English](docs/data-model.md)）。
 
@@ -306,12 +306,12 @@ ai-shelf/                 # 根 workspace（Electron + 清單 CLI）
 
 ### 技術棧
 
-| 層級 | 技術 |
-|---|---|
-| 清單 CLI | Node.js、原生 `parseArgs` |
-| Profile CLI | Commander、better-sqlite3、node-pty、RxJS、Zod、Pino |
-| 桌面應用 | Electron 41、React 19、Vite 8、Tailwind CSS 4、xterm.js |
-| 測試 | Playwright |
+| 層級        | 技術                                                    |
+| ----------- | ------------------------------------------------------- |
+| 清單 CLI    | Node.js、原生 `parseArgs`                               |
+| Profile CLI | Commander、better-sqlite3、node-pty、RxJS、Zod、Pino    |
+| 桌面應用    | Electron 41、React 19、Vite 8、Tailwind CSS 4、xterm.js |
+| 測試        | Playwright                                              |
 
 ---
 

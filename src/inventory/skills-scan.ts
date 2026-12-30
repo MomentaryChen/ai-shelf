@@ -155,11 +155,7 @@ export function getLocalAppData(...segments: string[]): string {
 }
 
 function readCrushConfigSkillsPaths(): SkillScanRoot[] {
-  const configFiles = [
-    cwd(".crush.json"),
-    cwd("crush.json"),
-    xdgConfigHome("crush", "crush.json"),
-  ];
+  const configFiles = [cwd(".crush.json"), cwd("crush.json"), xdgConfigHome("crush", "crush.json")];
   const roots: SkillScanRoot[] = [];
 
   for (const file of configFiles) {

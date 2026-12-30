@@ -1,7 +1,11 @@
 import { Notification } from "electron";
 import { isHeadless } from "./headless.js";
 import type { TrayDeps } from "./tray.js";
-import { getTrayAttentionCount, setTrayAttentionCount, showTerminalFromNotification } from "./tray.js";
+import {
+  getTrayAttentionCount,
+  setTrayAttentionCount,
+  showTerminalFromNotification,
+} from "./tray.js";
 
 export interface PaneAgentNotificationPayload {
   title: string;

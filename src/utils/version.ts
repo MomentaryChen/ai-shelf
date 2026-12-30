@@ -6,10 +6,7 @@ export function parseCliVersionLine(line: string): string {
 }
 
 /** Compare version strings after normalizing CLI/npm output. */
-export function versionsEqual(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): boolean {
+export function versionsEqual(a: string | null | undefined, b: string | null | undefined): boolean {
   if (a == null || b == null) return false;
   return parseCliVersionLine(a) === parseCliVersionLine(b);
 }

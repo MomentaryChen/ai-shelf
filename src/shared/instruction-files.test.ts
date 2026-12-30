@@ -113,11 +113,17 @@ describe("ref validation", () => {
       resolveInstructionRef({ kindId: "cursor-rule", rulePath: "x/y.mdc" }, posixRoots),
       "/work/proj/.cursor/rules/x/y.mdc",
     );
-    assert.equal(resolveInstructionRef({ kindId: "cursor-rule", rulePath: "../a.mdc" }, posixRoots), null);
+    assert.equal(
+      resolveInstructionRef({ kindId: "cursor-rule", rulePath: "../a.mdc" }, posixRoots),
+      null,
+    );
     assert.equal(resolveInstructionRef({ kindId: "nope" }, posixRoots), null);
     assert.equal(resolveInstructionRef("/etc/passwd", posixRoots), null);
     assert.equal(resolveInstructionRef(null, posixRoots), null);
-    assert.equal(resolveInstructionRef({ kindId: "agents-project" }, posixRoots), "/work/proj/AGENTS.md");
+    assert.equal(
+      resolveInstructionRef({ kindId: "agents-project" }, posixRoots),
+      "/work/proj/AGENTS.md",
+    );
   });
 });
 
@@ -128,27 +134,48 @@ describe("cursor rule names", () => {
     assert.equal(cursorRuleFileName("../.."), "rules.mdc");
     assert.equal(cursorRuleNameForSource({ kindId: "claude-project" }), "claude.mdc");
     assert.equal(cursorRuleNameForSource({ kindId: "claude-global" }), "claude-global.mdc");
-    assert.equal(cursorRuleNameForSource({ kindId: "copilot-project" }), "copilot-instructions.mdc");
-    assert.equal(cursorRuleNameForSource({ kindId: "cursor-rule", rulePath: "a/b.mdc" }), "a/b.mdc");
+    assert.equal(
+      cursorRuleNameForSource({ kindId: "copilot-project" }),
+      "copilot-instructions.mdc",
+    );
+    assert.equal(
+      cursorRuleNameForSource({ kindId: "cursor-rule", rulePath: "a/b.mdc" }),
+      "a/b.mdc",
+    );
   });
 });
 
 describe("copilot instruction directory", () => {
   it("resolves only *.instructions.md under .github/instructions", () => {
     assert.equal(
-      resolveInstructionRef({ kindId: "copilot-instruction", rulePath: "ts/a.instructions.md" }, posixRoots),
+      resolveInstructionRef(
+        { kindId: "copilot-instruction", rulePath: "ts/a.instructions.md" },
+        posixRoots,
+      ),
       "/work/proj/.github/instructions/ts/a.instructions.md",
     );
-    assert.equal(resolveInstructionRef({ kindId: "copilot-instruction", rulePath: "a.md" }, posixRoots), null);
     assert.equal(
-      resolveInstructionRef({ kindId: "copilot-instruction", rulePath: "../x.instructions.md" }, posixRoots),
+      resolveInstructionRef({ kindId: "copilot-instruction", rulePath: "a.md" }, posixRoots),
+      null,
+    );
+    assert.equal(
+      resolveInstructionRef(
+        { kindId: "copilot-instruction", rulePath: "../x.instructions.md" },
+        posixRoots,
+      ),
       null,
     );
   });
 
   it("names, keys and labels directory refs", () => {
-    assert.equal(directoryFileName("copilot-instruction", "React Hooks"), "react-hooks.instructions.md");
-    assert.equal(directoryFileName("copilot-instruction", "x.instructions.md"), "x.instructions.md");
+    assert.equal(
+      directoryFileName("copilot-instruction", "React Hooks"),
+      "react-hooks.instructions.md",
+    );
+    assert.equal(
+      directoryFileName("copilot-instruction", "x.instructions.md"),
+      "x.instructions.md",
+    );
     const ref = { kindId: "copilot-instruction" as const, rulePath: "a.instructions.md" };
     assert.equal(instructionRefKey(ref), "copilot-instruction:a.instructions.md");
     assert.equal(instructionRefLabel(ref), ".github/instructions/a.instructions.md");
@@ -158,7 +185,12 @@ describe("copilot instruction directory", () => {
   it("gives a new file applyTo front-matter and keeps an existing one", () => {
     const target = { kindId: "copilot-instruction" as const, rulePath: "a.instructions.md" };
     assert.equal(
-      buildSyncedContent({ sourceContent: "X\n", sourceLabel: "AGENTS.md", target, targetContent: null }),
+      buildSyncedContent({
+        sourceContent: "X\n",
+        sourceLabel: "AGENTS.md",
+        target,
+        targetContent: null,
+      }),
       '---\napplyTo: "**"\n---\nX\n',
     );
     assert.equal(
@@ -188,7 +220,10 @@ describe("front-matter", () => {
   });
 
   it("ignores text without a leading block", () => {
-    assert.deepEqual(splitFrontMatter("# Title\n---\n"), { frontMatter: null, body: "# Title\n---\n" });
+    assert.deepEqual(splitFrontMatter("# Title\n---\n"), {
+      frontMatter: null,
+      body: "# Title\n---\n",
+    });
   });
 
   it("copies verbatim into non-rule targets, front-matter included", () => {
@@ -221,7 +256,10 @@ describe("front-matter", () => {
       target: { kindId: "cursor-rule", rulePath: "claude.mdc" },
       targetContent: null,
     });
-    assert.equal(out, "---\r\ndescription: Synced from CLAUDE.md\r\nalwaysApply: true\r\n---\r\nbody\r\n");
+    assert.equal(
+      out,
+      "---\r\ndescription: Synced from CLAUDE.md\r\nalwaysApply: true\r\n---\r\nbody\r\n",
+    );
   });
 
   it("source front-matter wins over the target's", () => {

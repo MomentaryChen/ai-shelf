@@ -16,10 +16,7 @@ export async function detectCrush(_opts: DetectOptions = {}): Promise<ProviderEn
     cwd("crush.json"),
     xdgConfigHome("crush", "crush.json"),
   ];
-  const instructionCandidates = [
-    cwd("AGENTS.md"),
-    cwd("CLAUDE.md"),
-  ];
+  const instructionCandidates = [cwd("AGENTS.md"), cwd("CLAUDE.md")];
 
   const scanned = withScannedSkills(crushSkillRoots());
 
@@ -45,8 +42,6 @@ export async function detectCrush(_opts: DetectOptions = {}): Promise<ProviderEn
       paths: findExistingPaths(configCandidates),
       instructionFiles: findExistingPaths(instructionCandidates),
     },
-    recommendation: available
-      ? undefined
-      : "Install: https://github.com/charmbracelet/crush",
+    recommendation: available ? undefined : "Install: https://github.com/charmbracelet/crush",
   };
 }

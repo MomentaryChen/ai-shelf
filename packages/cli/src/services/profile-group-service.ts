@@ -44,7 +44,8 @@ export class ProfileGroupService {
 
   create(name: string): ProfileGroupInfo {
     const trimmed = name.trim();
-    if (!trimmed) throw new AppError("Profile group name is required", "INVALID_PROFILE_GROUP_NAME");
+    if (!trimmed)
+      throw new AppError("Profile group name is required", "INVALID_PROFILE_GROUP_NAME");
     const existing = this.workspaces.findByName(trimmed);
     if (existing) {
       throw new AppError(`Profile group "${trimmed}" already exists`, "PROFILE_GROUP_EXISTS");
@@ -57,7 +58,8 @@ export class ProfileGroupService {
   rename(idOrName: string, newName: string): ProfileGroupInfo {
     const ws = this.resolve(idOrName);
     const trimmed = newName.trim();
-    if (!trimmed) throw new AppError("Profile group name is required", "INVALID_PROFILE_GROUP_NAME");
+    if (!trimmed)
+      throw new AppError("Profile group name is required", "INVALID_PROFILE_GROUP_NAME");
     if (trimmed !== ws.name) {
       const conflict = this.workspaces.findByName(trimmed);
       if (conflict && conflict.id !== ws.id) {
@@ -78,7 +80,10 @@ export class ProfileGroupService {
       orderedGroupIds = [...orderedGroupIds, hiddenId];
     }
     if (orderedGroupIds.length !== all.length) {
-      throw new AppError("Reorder list must include every profile group", "INVALID_PROFILE_GROUP_ORDER");
+      throw new AppError(
+        "Reorder list must include every profile group",
+        "INVALID_PROFILE_GROUP_ORDER",
+      );
     }
     const known = new Set(all.map((w) => w.id));
     for (const id of orderedGroupIds) {

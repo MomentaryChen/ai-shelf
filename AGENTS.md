@@ -5,6 +5,7 @@
 ### Overview
 
 AI Shelf is a pnpm monorepo with two workspaces:
+
 - **Root** (`/workspace`): Electron desktop app + Inventory CLI (`ai`)
 - **`packages/cli`**: Profile CLI (`ai-shelf`) using Commander, better-sqlite3, node-pty
 
@@ -15,20 +16,20 @@ AI Shelf is a pnpm monorepo with two workspaces:
 
 ### Dev commands (see README.md "Development" section for full list)
 
-| Task | Command |
-|------|---------|
-| Install deps | `pnpm install` (runs `postinstall` → rebuilds native modules for Electron) |
-| Build all | `pnpm build` (tsup CLI + tsc main + Vite renderer) |
-| Watch main process | `pnpm dev` (tsc --watch) |
-| Watch renderer | `pnpm dev:renderer` (Vite at localhost:5173) |
-| Watch CLI package | `pnpm dev:cli` (tsx watch) |
-| Lint | `pnpm lint` (recursive ESLint across workspaces) |
-| Format check | `pnpm format:check` (Prettier) |
-| Run Electron | `pnpm electron` (builds first) or `pnpm electron:dev` (skips build) |
+| Task                    | Command                                                                                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Install deps            | `pnpm install` (runs `postinstall` → rebuilds native modules for Electron)                                         |
+| Build all               | `pnpm build` (tsup CLI + tsc main + Vite renderer)                                                                 |
+| Watch main process      | `pnpm dev` (tsc --watch)                                                                                           |
+| Watch renderer          | `pnpm dev:renderer` (Vite at localhost:5173)                                                                       |
+| Watch CLI package       | `pnpm dev:cli` (tsx watch)                                                                                         |
+| Lint                    | `pnpm lint` (recursive ESLint across workspaces)                                                                   |
+| Format check            | `pnpm format:check` (Prettier)                                                                                     |
+| Run Electron            | `pnpm electron` (builds first) or `pnpm electron:dev` (skips build)                                                |
 | Unit tests for a change | `pnpm test:related` (tests the current branch's changes can affect, against `origin/develop`; `--list` to preview) |
-| All unit tests | `pnpm test` (releases; CI runs it only on PRs into `main`) |
-| E2E tests | `pnpm test:e2e` (Playwright + Electron; requires display server) |
-| Docs screenshots | `pnpm gen:docs-assets` (Windows + ffmpeg; before release — see `docs/RELEASE.md`) |
+| All unit tests          | `pnpm test` (releases; CI runs it only on PRs into `main`)                                                         |
+| E2E tests               | `pnpm test:e2e` (Playwright + Electron; requires display server)                                                   |
+| Docs screenshots        | `pnpm gen:docs-assets` (Windows + ffmpeg; before release — see `docs/RELEASE.md`)                                  |
 
 ### Non-obvious caveats
 

@@ -14,11 +14,11 @@
 
 ## What's in the repo
 
-| Deliverable | Binary / entry | Role |
-|---|---|---|
-| **Inventory CLI** | `ai` | Scan models, skills, MCP, config; run doctor/update/raw |
-| **Profile CLI** | `ai-shelf` | Manage profiles, CLI sessions, broadcast exec; TUI |
-| **Desktop app** | `pnpm electron` | Terminal · Inventory · Tools · Tasks (Electron + React) |
+| Deliverable       | Binary / entry  | Role                                                    |
+| ----------------- | --------------- | ------------------------------------------------------- |
+| **Inventory CLI** | `ai`            | Scan models, skills, MCP, config; run doctor/update/raw |
+| **Profile CLI**   | `ai-shelf`      | Manage profiles, CLI sessions, broadcast exec; TUI      |
+| **Desktop app**   | `pnpm electron` | Terminal · Inventory · Tools · Tasks (Electron + React) |
 
 The desktop app and `ai-shelf` share one SQLite database. **Profile Groups** split and organize **Profiles** (names, defaults, pane layouts) across both surfaces.
 
@@ -67,15 +67,15 @@ The desktop app and `ai-shelf` share one SQLite database. **Profile Groups** spl
 
 ## Supported tools
 
-| Tool | Binary | Inventory id |
-|---|---|---|
-| Claude Code | `claude` | `claude` |
-| GitHub Copilot CLI | `copilot` / `gh copilot` | `copilot` |
-| Cursor | `agent` | `cursor` |
-| OpenAI Codex CLI | `codex` | `codex` |
-| Google Gemini CLI | `gemini` | `gemini` |
-| Aider | `aider` | `aider` |
-| OpenCode | `opencode` | `opencode` |
+| Tool               | Binary                   | Inventory id |
+| ------------------ | ------------------------ | ------------ |
+| Claude Code        | `claude`                 | `claude`     |
+| GitHub Copilot CLI | `copilot` / `gh copilot` | `copilot`    |
+| Cursor             | `agent`                  | `cursor`     |
+| OpenAI Codex CLI   | `codex`                  | `codex`      |
+| Google Gemini CLI  | `gemini`                 | `gemini`     |
+| Aider              | `aider`                  | `aider`      |
+| OpenCode           | `opencode`               | `opencode`   |
 
 ---
 
@@ -97,11 +97,11 @@ Switch **Terminal**, **Inventory**, **Tools**, and **Tasks** from the header. **
 
 Download the asset for your OS from [GitHub Releases](https://github.com/MomentaryChen/ai-shelf/releases):
 
-| Platform | Asset | Notes |
-|---|---|---|
-| **Windows** | `AI-Shelf-Setup-<version>.exe` | NSIS installer only (not portable). SmartScreen may warn — self-signed; **More info** → **Run anyway**. See [docs/WINDOWS_CODE_SIGNING.md](docs/WINDOWS_CODE_SIGNING.md). |
-| **macOS** | `AI-Shelf-<version>-arm64.dmg` or `-x64.dmg` | Unsigned — first launch may need right-click → **Open**, or clear quarantine (`xattr -dr com.apple.quarantine "/Applications/AI Shelf.app"`). |
-| **Linux** | `AI-Shelf-<version>.AppImage` | Unsigned — `chmod +x` then run. Static AppImage runtime (no libfuse2). |
+| Platform    | Asset                                        | Notes                                                                                                                                                                     |
+| ----------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Windows** | `AI-Shelf-Setup-<version>.exe`               | NSIS installer only (not portable). SmartScreen may warn — self-signed; **More info** → **Run anyway**. See [docs/WINDOWS_CODE_SIGNING.md](docs/WINDOWS_CODE_SIGNING.md). |
+| **macOS**   | `AI-Shelf-<version>-arm64.dmg` or `-x64.dmg` | Unsigned — first launch may need right-click → **Open**, or clear quarantine (`xattr -dr com.apple.quarantine "/Applications/AI Shelf.app"`).                             |
+| **Linux**   | `AI-Shelf-<version>.AppImage`                | Unsigned — `chmod +x` then run. Static AppImage runtime (no libfuse2).                                                                                                    |
 
 The installed app includes Terminal, Inventory, Tools, Tasks, and embedded terminals. You do **not** need Node.js on the machine.
 
@@ -202,11 +202,11 @@ ai update self
 
 #### Global options
 
-| Flag | Description |
-|---|---|
-| `--json` | Output as JSON |
-| `-h, --help` | Show help |
-| `-v, --version` | Show version |
+| Flag            | Description    |
+| --------------- | -------------- |
+| `--json`        | Output as JSON |
+| `-h, --help`    | Show help      |
+| `-v, --version` | Show version   |
 
 ---
 
@@ -214,11 +214,11 @@ ai update self
 
 Persistent data (Windows):
 
-| Path | Purpose |
-|---|---|
-| `%APPDATA%/ai-shelf/config.yaml` | App config |
+| Path                               | Purpose                              |
+| ---------------------------------- | ------------------------------------ |
+| `%APPDATA%/ai-shelf/config.yaml`   | App config                           |
 | `%APPDATA%/ai-shelf/workspaces.db` | SQLite database (profiles + layouts) |
-| `%APPDATA%/ai-shelf/logs/app.log` | Logs |
+| `%APPDATA%/ai-shelf/logs/app.log`  | Logs                                 |
 
 See [docs/data-model.md](docs/data-model.md) for how profiles map to storage. [繁體中文版](docs/data-model.zh-TW.md)
 
@@ -311,12 +311,12 @@ ai-shelf/                 # root workspace (Electron app + inventory CLI)
 
 ### Tech stack
 
-| Layer | Stack |
-|---|---|
-| Inventory CLI | Node.js, native `parseArgs` |
-| Profile CLI | Commander, better-sqlite3, node-pty, RxJS, Zod, Pino |
-| Desktop | Electron 41, React 19, Vite 8, Tailwind CSS 4, xterm.js |
-| Tests | Playwright |
+| Layer         | Stack                                                   |
+| ------------- | ------------------------------------------------------- |
+| Inventory CLI | Node.js, native `parseArgs`                             |
+| Profile CLI   | Commander, better-sqlite3, node-pty, RxJS, Zod, Pino    |
+| Desktop       | Electron 41, React 19, Vite 8, Tailwind CSS 4, xterm.js |
+| Tests         | Playwright                                              |
 
 ---
 

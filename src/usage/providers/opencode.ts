@@ -54,13 +54,15 @@ export function parseOpencodeMessage(data: unknown, fallbackMs = 0): LocalUsageR
   if (msg.role !== "assistant") return null;
 
   const tokens = msg.tokens ?? {};
-  const inputTokens = toNumber(tokens.input) + toNumber(tokens.cache?.read) + toNumber(tokens.cache?.write);
+  const inputTokens =
+    toNumber(tokens.input) + toNumber(tokens.cache?.read) + toNumber(tokens.cache?.write);
   const outputTokens = toNumber(tokens.output) + toNumber(tokens.reasoning);
   const costUsd = toNumber(msg.cost);
   const timestampMs = epochToMs(msg.time?.created) || epochToMs(msg.time?.completed) || fallbackMs;
   if (!timestampMs) return null;
 
-  const model = typeof msg.modelID === "string" && msg.modelID.trim() ? msg.modelID.trim() : undefined;
+  const model =
+    typeof msg.modelID === "string" && msg.modelID.trim() ? msg.modelID.trim() : undefined;
   return { timestampMs, costUsd, inputTokens, outputTokens, model };
 }
 
