@@ -134,8 +134,11 @@ export interface AgentSessionLaunchInput {
   extraArgs?: string;
   /** Id saved on the pane from its previous launch. */
   resumeId?: string;
-  /** Whether a transcript for `id` exists for this cwd. */
-  transcriptExists: (id: string) => boolean;
+  /**
+   * Whether a transcript for `id` exists for this cwd. `"unknown"` means the
+   * store could not be read (a WSL distro that did not answer).
+   */
+  transcriptExists: (id: string) => boolean | "unknown";
   newId: () => string;
   /** Id created out of band (Cursor `agent create-chat`) for a new conversation. */
   freshId?: string;
@@ -177,7 +180,11 @@ export function planAgentSessionLaunch(input: AgentSessionLaunchInput): AgentSes
     return launcher.leading ? `${flags} ${base}` : `${base} ${flags}`;
   };
   const resumeId = input.resumeId;
-  if (isValidAgentSessionId(resumeId) && input.transcriptExists(resumeId)) {
+  // "unknown" resumes as well. If the transcript is gone after all, the CLI says
+  // so and exits, and the pane keeps its id for the next try. A new id would drop
+  // the conversation silently, and `--session-id` with the saved id is refused
+  // while its transcript exists.
+  if (isValidAgentSessionId(resumeId) && input.transcriptExists(resumeId) !== false) {
     return {
       extraArgs: withFlags(launcher.resumeArgs(resumeId)),
       sessionId: resumeId,
