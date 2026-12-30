@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { paintTerminalGrid, terminalFitAction } from "./terminal-fit.js";
+import { paintTerminalGrid, phoneSizedFontSize, terminalFitAction } from "./terminal-fit.js";
 
 const base = {
   proposal: { cols: 120, rows: 40 },
@@ -79,5 +79,21 @@ describe("paintTerminalGrid", () => {
       1,
     );
     assert.equal(resized, false);
+  });
+});
+
+describe("phoneSizedFontSize", () => {
+  const pane = { baseFontSize: 14, proposal: { cols: 117, rows: 36 } };
+
+  it("keeps the user's size when the phone grid fits the pane", () => {
+    assert.equal(phoneSizedFontSize({ ...pane, cols: 49, rows: 30 }), 14);
+  });
+
+  it("shrinks so a taller phone grid stays whole", () => {
+    assert.equal(phoneSizedFontSize({ ...pane, cols: 49, rows: 48 }), 10);
+  });
+
+  it("stops shrinking before the text disappears", () => {
+    assert.equal(phoneSizedFontSize({ ...pane, cols: 49, rows: 400 }), 5);
   });
 });

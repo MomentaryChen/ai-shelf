@@ -49,6 +49,8 @@ class FakeBridge implements RemotePtyBridge {
   readonly buffers = new Map<string, string>();
   readonly writes: Array<[string, string]> = [];
   readonly resizes: Array<[string, number, number]> = [];
+  /** Per resize: whether it was a phone's own size. */
+  readonly phoneSized: boolean[] = [];
   readonly sizes = new Map<string, { cols: number; rows: number }>();
   readonly listeners = new Set<(event: RemotePtyEvent) => void>();
   readonly previews = new Map<string, RemoteTerminalPreview>();
@@ -94,9 +96,10 @@ class FakeBridge implements RemotePtyBridge {
     this.writes.push([sessionId, data]);
     return true;
   }
-  resize(sessionId: string, cols: number, rows: number): boolean {
+  resize(sessionId: string, cols: number, rows: number, phoneSized: boolean): boolean {
     if (!this.writable || !this.buffers.has(sessionId)) return false;
     this.resizes.push([sessionId, cols, rows]);
+    this.phoneSized.push(phoneSized);
     this.sizes.set(sessionId, { cols, rows });
     return true;
   }
@@ -203,6 +206,25 @@ describe("RemoteHubConnection size hand-back", () => {
     say({ t: "resize", sessionId: "s1", cols: 80, rows: 24 });
     conn.dispose();
     assert.equal(bridge.resizes.length, 2);
+  });
+
+  it("tells the desktop which sizes are the phone's own", () => {
+    const dropped = fitted();
+    dropped.conn.dispose();
+    assert.deepEqual(dropped.bridge.phoneSized, [true, false]);
+
+    const toggled = fitted();
+    toggled.say({ t: "resize", sessionId: "s1", cols: 80, rows: 24 });
+    assert.deepEqual(toggled.bridge.phoneSized, [true, false]);
+  });
+
+  it("hands back the size the desktop chose between two fits", () => {
+    const { bridge, conn, say } = fitted();
+    bridge.sizes.set("s1", { cols: 132, rows: 40 });
+    say({ t: "resize", sessionId: "s1", cols: 45, rows: 25 });
+    conn.dispose();
+    assert.deepEqual(bridge.resizes.at(-1), ["s1", 132, 40]);
+    assert.deepEqual(bridge.phoneSized, [true, true, false]);
   });
 
   it("does nothing for a connection that never resized", () => {

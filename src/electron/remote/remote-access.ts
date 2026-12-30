@@ -56,7 +56,7 @@ export interface RemotePtyAccess {
   /** Buffer and endSeq read in one synchronous step, pending tail left alone. */
   snapshot(sessionId: string): RemotePtySnapshot | null;
   write(sessionId: string, data: string): boolean;
-  resize(sessionId: string, cols: number, rows: number): boolean;
+  resize(sessionId: string, cols: number, rows: number, phoneSized: boolean): boolean;
 }
 
 export interface RemoteAccessDeps {
@@ -247,8 +247,8 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     write(sessionId, data) {
       return registry.get(sessionId) ? deps.pty.write(sessionId, data) : false;
     },
-    resize(sessionId, cols, rows) {
-      return registry.get(sessionId) ? deps.pty.resize(sessionId, cols, rows) : false;
+    resize(sessionId, cols, rows, phoneSized) {
+      return registry.get(sessionId) ? deps.pty.resize(sessionId, cols, rows, phoneSized) : false;
     },
     subscribe(listener) {
       listeners.add(listener);

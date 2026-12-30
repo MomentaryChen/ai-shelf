@@ -626,7 +626,8 @@ export interface RemotePtyBridge {
   snapshot(sessionId: string): RemotePtySnapshot | null;
   /** False when the session is gone. */
   write(sessionId: string, data: string): boolean;
-  resize(sessionId: string, cols: number, rows: number): boolean;
+  /** `phoneSized`: the size is a phone's own fit, not the desktop's size handed back. */
+  resize(sessionId: string, cols: number, rows: number, phoneSized: boolean): boolean;
   /** Events arrive in PTY order; `data` events carry every byte exactly once. */
   subscribe(listener: (event: RemotePtyEvent) => void): () => void;
   /** What a phone may start right now (Revision 4). Absent: nothing can be started. */

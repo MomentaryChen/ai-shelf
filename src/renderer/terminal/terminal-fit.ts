@@ -34,6 +34,24 @@ export function terminalFitAction(input: {
   return "skip";
 }
 
+const MIN_PHONE_SIZED_FONT_PX = 5;
+
+/**
+ * Font size that shows a whole phone-sized grid in the pane. `proposal` is the
+ * grid the pane holds at `baseFontSize`; the text only ever shrinks.
+ */
+export function phoneSizedFontSize(input: {
+  baseFontSize: number;
+  proposal: { cols: number; rows: number };
+  cols: number;
+  rows: number;
+}): number {
+  const { baseFontSize, proposal, cols, rows } = input;
+  const scale = Math.min(proposal.cols / cols, proposal.rows / rows);
+  if (!Number.isFinite(scale) || scale >= 1) return baseFontSize;
+  return Math.min(baseFontSize, Math.max(MIN_PHONE_SIZED_FONT_PX, Math.floor(baseFontSize * scale)));
+}
+
 type GridTerminal = {
   cols: number;
   rows: number;
