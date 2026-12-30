@@ -282,7 +282,10 @@ registerSyncHandlers();
 registerUsageHandlers();
 registerPortsHandlers();
 registerOpenInEditorHandlers();
-registerWslHandlers();
+registerWslHandlers({
+  openPaneShells: () =>
+    [...PTY_META.values()].filter((meta) => meta.exitCode == null).map((meta) => meta.shell),
+});
 registerGitHandlers();
 registerConversationHistoryHandlers();
 registerWeekSheetHandlers();

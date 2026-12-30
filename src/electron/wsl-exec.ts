@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
 import { platform } from "node:os";
-import { parseWslListQuiet } from "../shared/wsl-paths.js";
+import { decodeWslListOutput, parseWslListQuiet } from "../shared/wsl-paths.js";
 
 export const WSL_TIMEOUT_MS = 12_000;
 
 export type WslRunResult =
   | { ok: true; stdout: Buffer | string }
-  | { ok: false; error: string; code?: string };
+  | { ok: false; error: string; code?: string; stdout?: string };
 
 /** Run `wsl.exe` without a shell. Buffer output by default (wsl.exe speaks UTF-16LE). */
 export function runWsl(
@@ -27,14 +27,16 @@ export function runWsl(
       (err, stdout, stderr) => {
         if (err) {
           const message =
-            (typeof stderr === "string" ? stderr : stderr.toString("utf8")) ||
+            decodeWslListOutput(stderr).trim() ||
+            decodeWslListOutput(stdout).trim() ||
             err.message ||
             "wsl.exe failed";
           const code = "code" in err ? String(err.code) : undefined;
           resolve({
             ok: false,
-            error: message.replace(/\0/gu, "").trim() || "wsl.exe failed",
+            error: message.trim(),
             code,
+            stdout: decodeWslListOutput(stdout),
           });
           return;
         }

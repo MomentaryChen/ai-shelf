@@ -17,9 +17,14 @@ import {
   type HostResourceSnapshot,
 } from "../shared/host-env.js";
 import { filterListeners } from "../shared/port-listeners.js";
-import { listAllListeners } from "./ports-list.js";
+import { groupProcesses } from "../shared/host-processes.js";
+import { listHostProcesses } from "./host-processes-list.js";
+import { listAllListeners, listWslListeners } from "./ports-list.js";
 
 const SAMPLE_MS = 300;
+/** A sample older than this no longer describes "now". */
+const SAMPLE_MAX_AGE_MS = 30_000;
+const TOP_PROCESSES_IN_SNAPSHOT = 12;
 const ANALYZE_TIMEOUT_MS = 90_000;
 
 let analyzeInFlight = false;
@@ -41,7 +46,10 @@ function cpuIdleTotal(list: CpuInfo[]): { idle: number; total: number } {
   return { idle, total };
 }
 
-function cpuUsageFromDelta(a: { idle: number; total: number }, b: { idle: number; total: number }): number | null {
+function cpuUsageFromDelta(
+  a: { idle: number; total: number },
+  b: { idle: number; total: number },
+): number | null {
   const idle = b.idle - a.idle;
   const total = b.total - a.total;
   if (total <= 0) return null;
@@ -51,7 +59,7 @@ function cpuUsageFromDelta(a: { idle: number; total: number }, b: { idle: number
 async function readNetBytes(): Promise<{ rx: number; tx: number } | null> {
   const os = platform();
   if (os === "win32") {
-    const result = await run("netstat", ["-e"], 8_000);
+    const result = await run("netstat.exe", ["-e"], 8_000);
     return parseNetstatE(result.stdout);
   }
   if (os === "linux") {
@@ -90,15 +98,36 @@ function rate(before: number, after: number, elapsedMs: number): number | null {
   return Math.round((delta * 1000) / elapsedMs);
 }
 
+type LoadSample = {
+  at: number;
+  cpu: { idle: number; total: number };
+  net: { rx: number; tx: number } | null;
+};
+
+let lastSample: LoadSample | null = null;
+
+async function takeSample(): Promise<LoadSample> {
+  const net = await readNetBytes();
+  return { at: Date.now(), cpu: cpuIdleTotal(cpus()), net };
+}
+
+/** Rates since the previous poll, so a poll costs one reading instead of two and a sleep. */
+async function sampleLoad(): Promise<{ before: LoadSample; after: LoadSample }> {
+  let before = lastSample;
+  const age = before ? Date.now() - before.at : Infinity;
+  if (!before || age < SAMPLE_MS || age > SAMPLE_MAX_AGE_MS) {
+    before = await takeSample();
+    await sleep(SAMPLE_MS);
+  }
+  const after = await takeSample();
+  lastSample = after;
+  return { before, after };
+}
+
 export async function collectHostResources(): Promise<HostResourceSnapshot> {
   const cpuList = cpus();
-  const cpuA = cpuIdleTotal(cpuList);
-  const netA = await readNetBytes();
-  const t0 = Date.now();
-  await sleep(SAMPLE_MS);
-  const cpuB = cpuIdleTotal(cpus());
-  const netB = await readNetBytes();
-  const elapsedMs = Math.max(1, Date.now() - t0);
+  const [{ before, after }, gpu] = await Promise.all([sampleLoad(), readGpu()]);
+  const elapsedMs = Math.max(1, after.at - before.at);
 
   const total = totalmem();
   const free = freemem();
@@ -111,29 +140,53 @@ export async function collectHostResources(): Promise<HostResourceSnapshot> {
     cpu: {
       model: cpuList[0]?.model.trim() || "unknown",
       cores: cpuList.length,
-      usagePercent: cpuUsageFromDelta(cpuA, cpuB),
+      usagePercent: cpuUsageFromDelta(before.cpu, after.cpu),
     },
     memory: {
       totalBytes: total,
       usedBytes: Math.max(0, total - free),
     },
     network: {
-      rxBytesPerSec: netA && netB ? rate(netA.rx, netB.rx, elapsedMs) : null,
-      txBytesPerSec: netA && netB ? rate(netA.tx, netB.tx, elapsedMs) : null,
+      rxBytesPerSec: before.net && after.net ? rate(before.net.rx, after.net.rx, elapsedMs) : null,
+      txBytesPerSec: before.net && after.net ? rate(before.net.tx, after.net.tx, elapsedMs) : null,
     },
-    gpu: await readGpu(),
+    gpu,
   };
 }
 
 export async function collectHostEnvSnapshot(): Promise<HostEnvSnapshot> {
-  const resources = await collectHostResources();
-  const listeners = filterListeners(await listAllListeners(null), null).slice(0, MAX_LISTENERS_IN_SNAPSHOT);
-  return { ...resources, listeners };
+  const [resources, hostRows, wsl, processes] = await Promise.all([
+    collectHostResources(),
+    listAllListeners(),
+    listWslListeners().catch(() => ({ listeners: [] })),
+    listHostProcesses().catch(() => []),
+  ]);
+  const listeners = filterListeners([...wsl.listeners, ...hostRows], null).slice(
+    0,
+    MAX_LISTENERS_IN_SNAPSHOT,
+  );
+  const rows = processes.map((row) => ({ ...row, canKill: false }));
+  const half = TOP_PROCESSES_IN_SNAPSHOT / 2;
+  const top = new Set(
+    [
+      ...groupProcesses(rows, "cpu").slice(0, half),
+      ...groupProcesses(rows, "memory").slice(0, half),
+    ].map((group) => group.name),
+  );
+  const topProcesses = groupProcesses(rows, "memory")
+    .filter((group) => top.has(group.name))
+    .map(({ name, cpuPercent, memoryBytes, processes: members }) => ({
+      name,
+      cpuPercent,
+      memoryBytes,
+      count: members.length,
+    }));
+  return { ...resources, listeners, topProcesses };
 }
 
 export type AnalyzeEnvResult =
   | { ok: true; report: string }
-  | { ok: false; error: string; code: "no-claude" | "timeout" | "failed" };
+  | { ok: false; error: string; code: "no-claude" | "timeout" | "already-running" | "failed" };
 
 function isMissingClaude(err: string): boolean {
   return /ENOENT|not recognized|not found|cannot find/iu.test(err);
@@ -149,7 +202,7 @@ function stopChildTree(child: { pid?: number; kill: () => void }): void {
 
 export async function analyzeHostEnv(locale: "en" | "zh"): Promise<AnalyzeEnvResult> {
   if (analyzeInFlight) {
-    return { ok: false, error: "already running", code: "failed" };
+    return { ok: false, error: "already running", code: "already-running" };
   }
   analyzeInFlight = true;
 
@@ -222,4 +275,3 @@ export async function analyzeHostEnv(locale: "en" | "zh"): Promise<AnalyzeEnvRes
     analyzeInFlight = false;
   }
 }
-

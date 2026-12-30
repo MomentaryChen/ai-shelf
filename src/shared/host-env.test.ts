@@ -53,6 +53,20 @@ Unicast packets               11111             22222
   });
 });
 
+describe("parseNetstatE on localized Windows", () => {
+  it("does not depend on the English label", () => {
+    const text = `介面統計資料
+
+                           已收到             已傳送
+
+位元組                 1841526573       330098647
+Unicast 封包             58797548        45071763
+捨棄                            0              16`;
+    assert.deepEqual(parseNetstatE(text), { rx: 1841526573, tx: 330098647 });
+    assert.equal(parseNetstatE("no counters here"), null);
+  });
+});
+
 describe("parseProcNetDev", () => {
   it("sums non-loopback interfaces", () => {
     const parsed = parseProcNetDev(`
@@ -94,10 +108,21 @@ describe("formatHostEnvMarkdown", () => {
       gpu: null,
       listeners: [
         { protocol: "tcp", port: 3000, address: "0.0.0.0", pid: 12345, processName: "node.exe" },
+        {
+          protocol: "tcp",
+          port: 5173,
+          address: "127.0.0.1",
+          pid: 42,
+          processName: "vite",
+          wslDistro: "Ubuntu",
+        },
       ],
+      topProcesses: [{ name: "zen", cpuPercent: 9.7, memoryBytes: 2 * 1024 ** 3, count: 14 }],
     });
     assert.match(text, /cpu usage: 12.5%/u);
     assert.match(text, /node\.exe/u);
+    assert.match(text, /vite {2}\(WSL Ubuntu\)/u);
+    assert.match(text, /zen ×14 {2}cpu 9\.7% {2}memory 2\.0 GB/u);
     assert.match(text, /not detected/u);
   });
 });

@@ -406,9 +406,9 @@ Open **Inventory → Costs** from the header, or jump via the command palette.
 | **JWT**         | Decode / inspect tokens                                                   |
 | **UUID**        | Generate / validate UUID and NanoID                                       |
 | **Diff**        | Side-by-side text compare                                                 |
-| **System**      | Live cpu, memory, network, and gpu                                        |
-| **Ports**       | Who is listening on a port, with optional stop                            |
-| **WSL**         | Windows ↔ WSL path convert, distro list / IP, everyday `wsl.exe` commands |
+| **System**      | Live load, the heaviest processes with stop, and an AI report             |
+| **Ports**       | Running dev servers: search, open, or stop, also inside WSL               |
+| **WSL**         | Distro state, shell, files, IP and stop; path convert; `wsl.exe` commands |
 
 Dual-pane Tools layouts adapt with container queries on narrower windows.
 
