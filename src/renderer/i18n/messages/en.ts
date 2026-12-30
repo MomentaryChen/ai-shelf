@@ -940,6 +940,24 @@ export const en = {
   "pane.reopenClosed.named": "Reopen closed pane: {name}",
   "pane.reopenClosed.empty": "No recently closed panes",
   "pane.reopenClosed.alreadyOpen": "That conversation is already open in another pane",
+  "errorBoundary.view.title": "Couldn't show {name}",
+  "errorBoundary.view.desc": "The rest of the app keeps working. Try again, or carry on without it.",
+  "errorBoundary.view.loadDesc":
+    "A file of the app could not be loaded. The rest keeps working. Try again; if that doesn't help, restart AI Shelf once your terminals are done.",
+  "errorBoundary.view.terminalNote":
+    "The other tabs still work. Trying again starts your saved terminals as new sessions. Programs in terminals that were already open keep running, but can't be shown here again; they end when you quit AI Shelf.",
+  "errorBoundary.dialog.title": "Couldn't show this dialog",
+  "errorBoundary.root.title": "This window ran into a problem",
+  "errorBoundary.root.desc": "Reload the window to continue.",
+  "errorBoundary.root.terminalsNote":
+    "Reloading starts your saved terminals as new sessions. Programs in the terminals that are open now keep running, but can't be shown here again; they end when you quit AI Shelf.",
+  "errorBoundary.root.popoutNote": "The terminals in this window keep running and are shown again after the reload.",
+  "errorBoundary.details": "Show details",
+  "errorBoundary.copy": "Copy error",
+  "errorBoundary.copied": "Copied",
+  "errorBoundary.retry": "Try again",
+  "errorBoundary.close": "Close",
+  "errorBoundary.reload": "Reload window",
   "pane.restoreFailed.title": "Couldn't restore this terminal ({tool})",
   "pane.restoreFailed.desc":
     "Its folder may be missing or unavailable. The pane stays in your saved layout until you close it. Click the folder in the pane header to pick another one.",

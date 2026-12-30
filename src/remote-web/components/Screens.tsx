@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { describeError } from "../../shared/error-details.js";
 import type { Messages } from "../lib/i18n.js";
 import type { PairFailure } from "../pairing.js";
 import { ConfirmButton } from "./ConfirmButton.js";
@@ -271,6 +272,22 @@ export function OutdatedScreen(props: { messages: Messages; onReload: () => void
   return (
     <Notice messages={messages} title={messages.outdatedTitle} shelves={1}>
       <p className="notice-lead">{messages.outdatedBody}</p>
+      <button type="button" className="primary-button" onClick={props.onReload}>
+        {messages.reload}
+      </button>
+    </Notice>
+  );
+}
+
+/** The page itself failed to draw. */
+export function CrashedScreen(props: { messages: Messages; error: unknown; onReload: () => void }) {
+  const { messages } = props;
+  return (
+    <Notice messages={messages} title={messages.crashedTitle} shelves={1}>
+      <p className="notice-lead" role="alert">
+        {messages.crashedBody}
+      </p>
+      <p className="notice-error">{describeError(props.error).summary}</p>
       <button type="button" className="primary-button" onClick={props.onReload}>
         {messages.reload}
       </button>
