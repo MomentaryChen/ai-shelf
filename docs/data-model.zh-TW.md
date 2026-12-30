@@ -13,6 +13,8 @@ AI Shelf 使用**同一個 SQLite 資料庫**（Windows：`%APPDATA%/ai-shelf/wo
 | **Pane / 終端機** | 一個內嵌終端機（工具 + cwd + 可選標題），每 Profile 最多 8 個 |
 | **Layout** | 每 Profile 持久化的分割窗格樹 |
 
+Profile 也會儲存終端機在哪裡執行：這台電腦、WSL 發行版（僅限 Windows）或 SSH 主機。
+
 建立與管理：
 
 - 桌面：**Profile Group + Profile** 側欄

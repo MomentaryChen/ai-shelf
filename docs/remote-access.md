@@ -116,7 +116,7 @@ Other differences in this mode:
 
 - A device paired this way is labelled in the device list and expires sooner. See [Managing devices](#7-managing-devices).
 - The phone page shows **Plain HTTP: this connection is only protected against eavesdropping.**
-- The pairing QR code uses a local network address only when there is no entered address and no Tailscale address.
+- **Add device** makes a pairing QR code for the address shown under **Address**. That is a local network address only when there is no entered address and no Tailscale address. When an entered or Tailscale address exists, a second button, **Add device over local network**, makes a QR code for the first local network address in the list instead. It appears only while this option is on and the computer has a local network address.
 - The **Paste** button needs HTTPS and does not appear.
 
 ---
@@ -145,7 +145,7 @@ Unticking the checkbox stops the server and disconnects every phone. Paired devi
 
 Each phone browser is paired once. You need the computer and the phone side by side.
 
-1. **On the computer**, go to **Settings → Remote access → Devices** and choose **Add device**. A dialog shows a QR code, the same link as text with a **Copy** button, and a countdown.
+1. **On the computer**, go to **Settings → Remote access → Devices** and choose **Add device** (or [**Add device over local network**](#local-network-over-http-optional), when it is there, to pair over plain HTTP). A dialog shows a QR code, the same link as text with a **Copy** button, and a countdown.
 2. **On the phone**, scan the QR code with the camera and open the link in the browser. You can also open the copied link on the phone instead.
 3. **The phone** shows **Type this code on your computer** and a 6-digit code. It also shows the name the computer will list it under, for example "Chrome on Android".
 4. **On the computer**, the dialog changes to **Confirm this device**. It shows the device name and what the browser reports itself as (not verified). Type the 6 digits into **Code shown on the device** and choose **Pair device**.
@@ -171,11 +171,12 @@ After pairing, open the same address (without the pairing link) to come back. Bo
 
 ### The terminal list
 
-The first screen lists the terminals that are open in the desktop app, one row each.
+The first screen lists your profiles and, under each, the terminals that are open in the desktop app, one row each.
 
 - The top row shows **AI Shelf Remote**, the hostname you opened, and the connection state: **Connected**, **Connecting…**, **Reconnecting…** or **Offline**.
 - The headline says how many of the listed terminals need your input, or **No terminal is waiting for you**. The browser tab title carries the count for all workspaces.
-- Rows are grouped under the name of their profile. **+** beside a profile name starts a new terminal in that profile; **New terminal** under the list lets you choose the profile first.
+- Rows are grouped under the name of their profile. A profile with nothing open is listed too, with **No terminal open**.
+- **+** beside a profile name, or **New terminal** under the list, starts a terminal. See [Starting a terminal](#starting-a-terminal).
 - A row shows the terminal's name, its state, the tool it runs, and one line of text: the last line on its screen, or its folder when the computer has not sent the screen yet.
 - Terminals that need input come first in their profile and are highlighted. Profiles with such a terminal come first.
 - **×** at the end of a row closes that terminal. See [Closing a terminal](#closing-a-terminal).
@@ -201,6 +202,15 @@ When AI Shelf has more than one workspace, a row of workspace names appears unde
 The settings button at the top right opens **Settings**, with **Theme**, **Paired as …** and **Unpair this phone**.
 
 **Theme** changes the colours of the phone page, terminals included: **Warm dark** (the default), **Classic dark**, **Classic light**, or **Match system**, which uses Classic light or Classic dark with the phone's own light/dark setting and follows it when it changes. The choice is remembered in the phone browser and affects only that phone. In **Classic light**, colours a program picked for a dark terminal are darkened where needed so that they stay readable on white.
+
+### Starting a terminal
+
+Tap **+** beside a profile name, or **New terminal** under the list to choose the profile first. Then choose what to start: a plain shell or one of the AI CLIs installed on the computer. The profile's default is marked **Default**.
+
+- The terminal starts in the profile's default folder, and the phone opens it.
+- The window on the computer switches to that profile.
+- One phone can start one terminal at a time and up to 4 a minute, and can have up to 8 terminals it started open at once. The profile's own limit on terminals applies as well.
+- If nothing was started, the phone says why.
 
 ### Opening a terminal
 
@@ -274,15 +284,29 @@ Tap **×** on a row, or **×** in the header of an open terminal. The phone asks
 
 **Settings → Remote access → Devices** lists every paired device with its name, a **Connected** badge while it is connected, and **Last seen**.
 
+### Connected devices in the title bar
+
+While a paired device is connected, the title bar of the main window shows how many, for example **1 device connected**. It is not there when no device is connected.
+
+Click it to see the connected devices. **Disconnect** beside a name ends that device's connection, and **Remote access settings…** opens the settings.
+
+### Disconnect
+
+**Disconnect** is in the title bar menu and, for a connected device, in the device list. It ends the connection at once and keeps the device out: the device stays paired, but the computer refuses it until you allow it again. Restarting AI Shelf does not change that.
+
+In the device list it is marked **Disconnected by you**. Choose **Allow again** there to let it connect. The phone keeps trying meanwhile, shows **Reconnecting…**, and connects by itself once it is allowed.
+
+Use **Disconnect** to stop a device for now, and **Revoke** to remove it for good.
+
 ### Revoke
 
 **Revoke** asks for confirmation, then disconnects the device and signs it out at once. To use it again, pair it with a new code.
 
-You can also unpair from the phone: tap **Unpair this phone** under the list, then tap again to confirm. If the phone cannot reach the computer at that moment, only the key on the phone is deleted. Revoke the device on the computer as well.
+You can also unpair from the phone: open **Settings** with the button at the top right of the list, tap **Unpair this phone**, then tap again to confirm. If the phone cannot reach the computer at that moment, only the key on the phone is deleted. Revoke the device on the computer as well.
 
 ### Expiry
 
-A device that does not connect for **30 days** must pair again. A device paired over plain HTTP has **7 days**. A device that keeps connecting does not expire.
+A device that does not connect for **30 days** must pair again. A device paired over plain HTTP has **7 days**. A device that keeps connecting does not expire. A device you disconnected still does, because it cannot connect.
 
 ### The HTTP label
 
@@ -335,6 +359,10 @@ The phone shows **Can't reach your computer**, or the browser cannot load the pa
 - **The local server did not start** in Settings usually means the port is in use. Set the environment variable `AI_SHELF_REMOTE_PORT` to a free port, restart AI Shelf, and point Tailscale or the tunnel at that port.
 - `Misdirected request` in the browser means you opened a hostname the app does not know. Open the address shown under **Address**, or save the tunnel's hostname under **Use a different address**.
 
+### The phone stays on "Reconnecting…"
+
+If the computer is on and the address works, look at the device list in **Settings → Remote access**. A device marked **Disconnected by you** is refused until you choose **Allow again**.
+
 ### Settings says "No address yet"
 
 Start Tailscale and run the `tailscale serve` command, or enter your tunnel's HTTPS address, or turn on the local network option.
@@ -367,5 +395,5 @@ Pairing itself can fail too:
 - A Tailscale address works from any network, as long as Tailscale is connected on the phone.
 - A local network address works only while the phone is on the same network as the computer.
 - **The computer that answered is not the one whose QR code you scanned** means the address led to a different machine on the phone's current network. Nothing was saved. Check which network the phone is on and scan a new code.
-- The browser stores a pairing for the exact address it was made at. If the computer's local address changes, or you switch between the Tailscale address and a local one, pair again at the new address.
+- The browser stores a pairing for the exact address it was made at. If the computer's local address changes, or you switch between the Tailscale address and a local one, pair again at the new address. To pair at the local one while an HTTPS address is set, use **Add device over local network**.
 - After a change between Wi-Fi and mobile data, the page reconnects by itself.

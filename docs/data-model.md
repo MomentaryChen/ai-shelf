@@ -13,6 +13,8 @@ A **profile group** is the top-level category, and **profiles** are organized un
 | **Pane / terminal** | One embedded terminal (tool + cwd + optional title), up to 8 per profile |
 | **Layout** | Split-pane tree persisted per profile |
 
+A profile also stores where its terminals run: this computer, a WSL distro (Windows only), or an SSH host.
+
 Create and manage profiles with:
 
 - Desktop: **Profile Groups + Profiles** sidebar
