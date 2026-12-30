@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { access, appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { execSync, spawn } from "node:child_process";
+import { execSync } from "node:child_process";
 import {
   createPtyDataPendingState,
   dropPtyDataPending,
@@ -272,6 +272,7 @@ import {
 } from "./task-run-store.js";
 import type { TaskInput } from "../shared/task-types.js";
 import { isHeadless } from "./headless.js";
+import { launchDetached, launchFirst } from "./launch-detached.js";
 import { InitialInputGate, bracketedPaste } from "../shared/pty-initial-input.js";
 import { previewMcpSync } from "../utils/mcp-sync-preview.js";
 
@@ -2788,24 +2789,26 @@ ipcMain.on("pty-kill", (_e, sessionId: string) => {
 
 // --- Launch in Terminal ---
 
-/** Memoized `where.exe wt` probe (blocking spawn) — answer is stable for the process. */
-let hasWindowsTerminalCache: boolean | null = null;
+const onWindowsPath = new Map<string, boolean>();
 
-function hasWindowsTerminal(): boolean {
-  if (hasWindowsTerminalCache == null) {
+/** Memoized `where.exe` probe (blocking spawn) — answer is stable for the process. */
+function isOnWindowsPath(program: "wt" | "pwsh"): boolean {
+  let found = onWindowsPath.get(program);
+  if (found === undefined) {
     try {
-      execSync("where.exe wt", { stdio: "ignore" });
-      hasWindowsTerminalCache = true;
+      execSync(`where.exe ${program}`, { stdio: "ignore" });
+      found = true;
     } catch {
-      hasWindowsTerminalCache = false;
+      found = false;
     }
+    onWindowsPath.set(program, found);
   }
-  return hasWindowsTerminalCache;
+  return found;
 }
 
 ipcMain.handle(
   "launch-in-terminal",
-  (_event, tool: string, terminal: string = "auto", cwd?: string, extraArgs?: string) => {
+  async (_event, tool: string, terminal: string = "auto", cwd?: string, extraArgs?: string) => {
     const cmd = resolveToolLaunchCommand(tool, extraArgs);
     if (!cmd) return { success: false, error: `Unknown tool: ${tool}` };
 
@@ -2816,7 +2819,7 @@ ipcMain.handle(
     try {
       const plat = process.platform;
       if (plat === "win32") {
-        const hasWt = hasWindowsTerminal();
+        const hasWt = isOnWindowsPath("wt");
         if (terminal === "wt" || terminal === "auto") {
           if (hasWt) {
             const wtArgs = cwd
@@ -2831,61 +2834,44 @@ ipcMain.handle(
                   cmd,
                 ]
               : ["new-tab", "--", "pwsh.exe", "-NoExit", "-Command", cmd];
-            spawn("wt", wtArgs, { detached: true, stdio: "ignore" }).unref();
-            return { success: true };
+            const ok = await launchDetached("wt", wtArgs);
+            return ok
+              ? { success: true }
+              : { success: false, error: "Windows Terminal could not be started" };
           }
           if (terminal === "wt")
             return { success: false, error: "Windows Terminal (wt) not found in PATH" };
           // auto: fall through to pwsh/cmd
         }
-        if (terminal === "pwsh") {
-          spawn(
-            "cmd",
-            ["/c", "start", "pwsh.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`],
-            { detached: true, stdio: "ignore" },
-          ).unref();
-        } else if (terminal === "powershell") {
-          spawn(
-            "cmd",
-            ["/c", "start", "powershell.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`],
-            { detached: true, stdio: "ignore" },
-          ).unref();
-        } else {
-          // auto fallback (wt failed) or cmd: try pwsh first, then cmd.exe
-          try {
-            spawn(
-              "cmd",
-              ["/c", "start", "pwsh.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`],
-              { detached: true, stdio: "ignore" },
-            ).unref();
-          } catch {
-            spawn("cmd", ["/c", "start", "cmd", "/k", `${cdPrefix}${cmd}`], {
-              detached: true,
-              stdio: "ignore",
-            }).unref();
-          }
+        const start =
+          terminal === "powershell"
+            ? ["powershell.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`]
+            : // `start` cannot report a missing program, so look for pwsh first.
+              terminal === "pwsh" || isOnWindowsPath("pwsh")
+              ? ["pwsh.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`]
+              : ["cmd", "/k", `${cdPrefix}${cmd}`];
+        if (!(await launchDetached("cmd", ["/c", "start", ...start]))) {
+          return { success: false, error: "The terminal could not be started" };
         }
       } else if (plat === "darwin") {
         const script = cwd ? `cd "${cwd}" && ${cmd}` : cmd;
-        spawn("osascript", ["-e", `tell application "Terminal" to do script "${script}"`], {
-          detached: true,
-          stdio: "ignore",
-        }).unref();
+        const appleScript = `tell application "Terminal" to do script "${script}"`;
+        if (!(await launchDetached("osascript", ["-e", appleScript]))) {
+          return { success: false, error: "The terminal could not be started" };
+        }
       } else {
         const bashCmd = `${cdPrefix}${cmd}`;
-        const linuxTerms: [string, ...string[]][] = [
+        const started = await launchFirst([
           ["gnome-terminal", "--", "bash", "-c", `${bashCmd}; exec bash`],
           ["xfce4-terminal", "-e", `bash -c '${bashCmd}; exec bash'`],
           ["konsole", "-e", `bash -c '${bashCmd}; exec bash'`],
           ["xterm", "-e", `bash -c '${bashCmd}; exec bash'`],
-        ];
-        for (const [bin, ...args] of linuxTerms) {
-          try {
-            spawn(bin, args, { detached: true, stdio: "ignore" }).unref();
-            break;
-          } catch {
-            /* try next */
-          }
+        ]);
+        if (!started) {
+          return {
+            success: false,
+            error: "No terminal found (gnome-terminal, xfce4-terminal, konsole or xterm)",
+          };
         }
       }
       return { success: true };
