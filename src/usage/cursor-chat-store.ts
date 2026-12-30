@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { isValidAgentSessionId } from "../shared/agent-session-resume.js";
 import { cursorProjectSlug } from "../shared/cursor-transcript.js";
 import { sqliteTableNames, withReadOnlySqlite } from "./local-sqlite.js";
+import { createPauser } from "./pause.js";
 
 export function cursorTranscriptPath(
   projectsDir: string,
@@ -54,19 +55,28 @@ function blobText(data: unknown): string | null {
   return buf.subarray(i).toString("utf8");
 }
 
+/** Pass on each JSON blob of a chat store, giving the event loop turns. Rejects when unreadable. */
+export async function scanCursorStoreTexts(
+  dbPath: string,
+  onText: (text: string) => void,
+): Promise<void> {
+  await withReadOnlySqlite(dbPath, async (db) => {
+    if (!sqliteTableNames(db).has("blobs")) return;
+    const pause = createPauser();
+    for (const row of db.prepare("SELECT data FROM blobs").iterate()) {
+      const text = blobText(row.data);
+      if (text) onText(text);
+      await pause();
+    }
+  });
+}
+
 /** JSON blobs from a chat store. Empty when the file is missing or unreadable. */
 export async function readCursorStoreTexts(dbPath: string): Promise<string[]> {
+  const out: string[] = [];
   try {
-    return await withReadOnlySqlite(dbPath, (db) => {
-      if (!sqliteTableNames(db).has("blobs")) return [];
-      const rows = db.prepare("SELECT data FROM blobs").all() as Array<{ data?: unknown }>;
-      const out: string[] = [];
-      for (const row of rows) {
-        const text = blobText(row.data);
-        if (text) out.push(text);
-      }
-      return out;
-    });
+    await scanCursorStoreTexts(dbPath, (text) => out.push(text));
+    return out;
   } catch {
     return [];
   }
