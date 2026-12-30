@@ -1397,6 +1397,12 @@ ol {
   padding-left: env(safe-area-inset-left);
 }
 
+/* The finger rested: a sideways drag now goes to the program. */
+.term-scroller-held {
+  outline: 2px solid var(--clay-hi);
+  outline-offset: -2px;
+}
+
 /* Frozen output loses its colour, so it cannot be taken for live. */
 .term-area-paused .term-scroller {
   filter: grayscale(0.9);

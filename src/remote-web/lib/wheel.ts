@@ -1,18 +1,22 @@
 /** Largest coordinate the pre-SGR mouse encoding can carry (one byte, offset 32). */
 const LEGACY_MAX_CELL = 223;
 
+export type WheelDirection = "up" | "down" | "left" | "right";
+
+const WHEEL_BUTTON: Record<WheelDirection, number> = { up: 64, down: 65, left: 66, right: 67 };
+
 /**
  * The bytes a terminal sends for one wheel notch when the program has asked for
  * mouse events. `col` and `row` are 1-based cells. Null when the legacy
  * encoding cannot express the position.
  */
 export function wheelReport(
-  direction: "up" | "down",
+  direction: WheelDirection,
   col: number,
   row: number,
   sgr: boolean,
 ): string | null {
-  const button = direction === "up" ? 64 : 65;
+  const button = WHEEL_BUTTON[direction];
   const x = Math.max(1, Math.round(col));
   const y = Math.max(1, Math.round(row));
   if (sgr) return `\x1b[<${button};${x};${y}M`;

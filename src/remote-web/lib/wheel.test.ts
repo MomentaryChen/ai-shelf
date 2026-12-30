@@ -8,6 +8,11 @@ describe("wheelReport", () => {
     assert.equal(wheelReport("down", 300, 80, true), "\x1b[<65;300;80M");
   });
 
+  it("has its own buttons for sideways", () => {
+    assert.equal(wheelReport("left", 10, 5, true), "\x1b[<66;10;5M");
+    assert.equal(wheelReport("right", 10, 5, true), "\x1b[<67;10;5M");
+  });
+
   it("falls back to the one-byte form", () => {
     assert.equal(wheelReport("up", 1, 1, false), "\x1b[M`!!");
     assert.equal(wheelReport("down", 2, 3, false), '\x1b[Ma"#');

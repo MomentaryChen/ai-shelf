@@ -110,6 +110,8 @@ function writeFitPreference(fit: boolean): void {
 }
 /** Arrow keys sent per drag step in a full-screen program; keeps a fling from flooding it. */
 const MAX_ARROWS_PER_STEP = 5;
+/** The same for sideways wheel steps, which move one column each and have to keep up with the finger. */
+const MAX_COLUMNS_PER_STEP = 40;
 
 interface CharMetrics {
   /** Glyph advance width / font size. */
@@ -163,6 +165,9 @@ export class TerminalSession {
   /** Keep the cursor row in view; off while the user is panning around. */
   private followCursor = true;
   private lineRemainder = 0;
+  /** Where a held finger rests, as a 1-based cell, and the part of a column still owed. */
+  private heldCell: { col: number; row: number } | null = null;
+  private columnRemainder = 0;
   /**
    * Offset to show once xterm.js has drawn the row change it goes with. Set
    * while a `scrollLines` is waiting for its render; applying it earlier would
@@ -268,8 +273,17 @@ export class TerminalSession {
     const touchScroll = installTouchScroll(this.scroller, {
       scrollBy: (dx, dy) => this.scrollBy(dx, dy),
       settle: () => this.settleScroll(),
+      hold: {
+        begin: (x, y) => this.beginHold(x, y),
+        move: (dx) => this.scrollProgramSideways(dx),
+        end: () => {
+          this.heldCell = null;
+          this.scroller.classList.remove("term-scroller-held");
+        },
+      },
       // A sideways drag changes terminal (see lib/swipe-switch.ts). It is read
-      // here and nowhere else: nothing about it is ever sent to the PTY.
+      // here and nowhere else: nothing about it is ever sent to the PTY. Only
+      // `hold` above, a drag after a rest, reaches the program.
       side: swipe && {
         begin: () => {
           const { scrollLeft, scrollWidth, clientWidth } = this.scroller;
@@ -715,6 +729,42 @@ export class TerminalSession {
       const count = Math.min(Math.abs(lines), MAX_ARROWS_PER_STEP);
       this.connection.send({ t: "input", sessionId: this.sessionId, data: arrow.repeat(count) });
     }
+  }
+
+  /**
+   * A finger resting on a program that handles the wheel: a sideways drag now
+   * scrolls what is under it (a wide table in Claude Code). The program decides
+   * by the reported cell, so that is the one the finger rests on.
+   */
+  private beginHold(clientX: number, clientY: number): boolean {
+    const mouse = this.term.modes.mouseTrackingMode;
+    if (mouse === "none" || mouse === "x10" || !this.canSendInput()) return false;
+    const rect = this.mount.querySelector(".xterm-screen")?.getBoundingClientRect();
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return false;
+    const cell = (at: number, size: number, count: number) =>
+      Math.min(count, Math.max(1, Math.floor((at / size) * count) + 1));
+    this.heldCell = {
+      col: cell(clientX - rect.left, rect.width, this.term.cols),
+      row: cell(clientY - rect.top, rect.height, this.term.rows),
+    };
+    this.columnRemainder = 0;
+    this.scroller.classList.add("term-scroller-held");
+    navigator.vibrate?.(10);
+    return true;
+  }
+
+  private scrollProgramSideways(dx: number): void {
+    const screen = this.mount.querySelector<HTMLElement>(".xterm-screen");
+    if (!this.heldCell || !screen?.clientWidth || !this.canSendInput()) return;
+    this.columnRemainder += dx / (screen.clientWidth / this.term.cols);
+    const columns = Math.trunc(this.columnRemainder);
+    if (columns === 0) return;
+    this.columnRemainder -= columns;
+    const { col, row } = this.heldCell;
+    const report = wheelReport(columns < 0 ? "left" : "right", col, row, this.sgrMouse);
+    if (!report) return;
+    const count = Math.min(Math.abs(columns), MAX_COLUMNS_PER_STEP);
+    this.connection.send({ t: "input", sessionId: this.sessionId, data: report.repeat(count) });
   }
 
   /**

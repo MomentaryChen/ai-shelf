@@ -254,6 +254,8 @@ Drag with one finger. A flick keeps gliding. A drag keeps to the direction it st
 | A program that handles the mouse (Claude Code, vim or less with mouse) | Sends mouse-wheel steps to the program |
 | Another full-screen program                                            | Sends Up / Down arrow keys             |
 
+To scroll a wide table or code block sideways in Claude Code, rest your finger on it until the terminal is outlined, then drag left or right. This works in any program that handles the sideways mouse wheel.
+
 When you have scrolled up, **Jump to latest output** appears. Typing also returns to the latest output.
 
 ### Changing terminal with a swipe
@@ -266,7 +268,7 @@ Swipe left on the terminal for the next terminal, right for the previous one. Th
 - The list does not wrap. At the first or last terminal the screen gives a little and stays.
 - A drag that starts up or down scrolls and never changes terminal.
 - With **Fit to phone** off and a terminal wider than the screen, a sideways drag pans as before. It changes terminal only when the view was already at that edge when the drag began, and only after the full distance; a flick does not count there.
-- A swipe sends nothing to the program in the terminal.
+- A swipe sends nothing to the program in the terminal. Resting your finger first makes it a [sideways scroll](#scrolling) instead.
 
 ### Closing a terminal
 
