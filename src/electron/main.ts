@@ -261,6 +261,8 @@ import {
   readInventorySnapshotFile,
   writeInventorySnapshotFile,
 } from "../inventory/snapshot-store.js";
+import { PtyReaper } from "./pty-reaper.js";
+import { systemPtyReaperDeps } from "./pty-reaper-system.js";
 import { runPtyLogGc, type PtyLogGcResult, type PtyLogRetentionPrefs } from "./pty-log-gc.js";
 import {
   readPtyLogRetentionPrefs,
@@ -1518,7 +1520,15 @@ ipcMain.handle("open-external", async (_event, url: string) => {
 const PLAIN_SHELL_TOOL_ID = "shell";
 
 const PTY_SESSIONS = new Map<string, import("node-pty").IPty>();
-/** Bumped when quit kills every PTY, so a launch still waiting on WSL does not add one after. */
+/**
+ * What closing a session has to stop. Kept until the process exits or the session is closed,
+ * so also after a failed write took the session out of PTY_SESSIONS.
+ */
+type PtyHandle = { proc: import("node-pty").IPty; listeners: { dispose(): void }[] };
+const PTY_HANDLES = new Map<string, PtyHandle>();
+/** Closed terminals (macOS / Linux) whose processes have not exited yet. */
+const ptyReaper = new PtyReaper(systemPtyReaperDeps);
+/** Bumped when quit kills every PTY, so a launch still waiting (e.g. on WSL) does not add one. */
 let ptyTeardowns = 0;
 const claimSessionLaunch = createSessionLaunchClaims();
 const PTY_OUTPUT_BUFFERS = new Map<string, PtyChunkBuffer>();
@@ -1997,6 +2007,7 @@ ipcMain.handle(
       taskRun?: unknown;
     },
   ) => {
+    const teardowns = ptyTeardowns;
     let pty: PtyModule;
     try {
       pty = await getPty();
@@ -2057,7 +2068,7 @@ ipcMain.handle(
     // the PTY starts drop it when nobody wants it any more.
     const wslLaunch =
       inWsl && !remote && process.platform === "win32"
-        ? { claim: claimSessionLaunch(wslResumeId), teardowns: ptyTeardowns }
+        ? { claim: claimSessionLaunch(wslResumeId) }
         : null;
 
     // The pane cwd of a remote profile is a remote path (remote.cwd); the local ssh process starts in home.
@@ -2155,10 +2166,11 @@ ipcMain.handle(
     // Nothing below awaits, so these still hold when the PTY is registered.
     if (wslLaunch) {
       const newest = wslLaunch.claim.settle();
-      if (!newest || _event.sender.isDestroyed() || wslLaunch.teardowns !== ptyTeardowns) {
+      if (!newest || _event.sender.isDestroyed() || teardowns !== ptyTeardowns) {
         return { success: false, error: "The terminal was closed or restarted while WSL was starting" };
       }
     }
+    if (teardowns !== ptyTeardowns) return { success: false, error: "The app is quitting" };
 
     // Date.now() alone collides when the same tool spawns twice in one ms.
     const sessionId = `${tool}-${Date.now()}-${randomUUID().slice(0, 8)}`;
@@ -2219,6 +2231,8 @@ ipcMain.handle(
 
       PTY_OUTPUT_BUFFERS.set(sessionId, createPtyChunkBuffer());
       PTY_SESSIONS.set(sessionId, proc);
+      const listeners: PtyHandle["listeners"] = [];
+      PTY_HANDLES.set(sessionId, { proc, listeners });
       // Per-pane tokens and estimated cost, from the pinned local conversation.
       // SSH and WSL keep their transcripts on the other host, so the chip stays blank.
       if (
@@ -2256,7 +2270,7 @@ ipcMain.handle(
         osc133: INITIAL_OSC133_STREAM,
       });
 
-      proc.onData((data) => {
+      const dataListener = proc.onData((data) => {
         broadcastPtyData(sessionId, data);
         appendTaskRunOutput(sessionId, data);
         const meta = PTY_META.get(sessionId);
@@ -2267,6 +2281,7 @@ ipcMain.handle(
         meta.osc133 = next;
         if (changed) broadcastPtyMeta(sessionId);
       });
+      listeners.push(dataListener);
 
       // Kick the shell to emit a prompt after attach (some shells wait for first resize).
       try {
@@ -2288,7 +2303,7 @@ ipcMain.handle(
           ...(runAgentSessionId ? { agentSessionId: runAgentSessionId, claudeConfigDir } : {}),
         });
       }
-      if (initialInput) scheduleInitialInput(sessionId, proc, initialInput);
+      if (initialInput) listeners.push(scheduleInitialInput(sessionId, proc, initialInput));
 
       if (codexBaseline && !agentSessionId) {
         watchCodexSession({
@@ -2318,10 +2333,11 @@ ipcMain.handle(
         });
       }
 
-      proc.onExit(({ exitCode }) => {
+      const exitListener = proc.onExit(({ exitCode }) => {
         stopCodexSessionWatch(sessionId);
         finishTaskRun(sessionId, exitCode, "exited");
         PTY_SESSIONS.delete(sessionId);
+        PTY_HANDLES.delete(sessionId);
         // Keep the output buffer for Find / export until the pane is killed.
         retainPtyBufferOnExit(sessionId);
         const meta = PTY_META.get(sessionId);
@@ -2329,6 +2345,7 @@ ipcMain.handle(
         broadcastPtyExit(sessionId, exitCode);
         broadcastPtyMeta(sessionId);
       });
+      listeners.push(exitListener);
 
       broadcastPtyMeta(sessionId);
       // Remote panes report `[user@]host:dir` so the status bar shows where the shell really is.
@@ -2356,7 +2373,7 @@ function scheduleInitialInput(
   sessionId: string,
   proc: import("node-pty").IPty,
   text: string,
-): void {
+): { dispose(): void } {
   const gate = new InitialInputGate(Date.now());
   const sub = proc.onData((data) => gate.noteOutput(data, Date.now()));
   const timer = setInterval(() => {
@@ -2382,6 +2399,7 @@ function scheduleInitialInput(
     clearInterval(timer);
     sub.dispose();
   }
+  return { dispose: stop };
 }
 
 /** Private key picker for SSH profiles; starts in ~/.ssh (hidden files shown). */
@@ -2678,19 +2696,44 @@ ipcMain.handle("pty-command-states", (_event, sessionIds: unknown) => {
   return out;
 });
 
+/**
+ * Stop listening to these sessions and end their processes. Nothing of them is reported
+ * afterwards (late output, node-pty's exit): the caller has to tell the windows.
+ */
+function endPtyProcesses(sessionIds: string[]): void {
+  const procs: import("node-pty").IPty[] = [];
+  for (const sessionId of sessionIds) {
+    stopCodexSessionWatch(sessionId);
+    const handle = PTY_HANDLES.get(sessionId);
+    if (!handle) continue;
+    const listed = PTY_SESSIONS.has(sessionId);
+    PTY_HANDLES.delete(sessionId);
+    PTY_SESSIONS.delete(sessionId);
+    for (const listener of handle.listeners) listener.dispose();
+    // On Windows a failed write or resize means the console is gone already.
+    if (listed || process.platform !== "win32") procs.push(handle.proc);
+  }
+  if (process.platform !== "win32") {
+    ptyReaper.end(procs);
+    return;
+  }
+  for (const proc of procs) {
+    try {
+      proc.kill();
+    } catch {
+      /* already dead */
+    }
+  }
+}
+
 function killPtySession(sessionId: string): void {
   finishTaskRun(sessionId, -1, "closed");
-  try {
-    PTY_SESSIONS.get(sessionId)?.kill();
-  } catch {
-    /* already dead */
-  }
-  PTY_SESSIONS.delete(sessionId);
+  endPtyProcesses([sessionId]);
   clearPtyBuffer(sessionId);
   forgetAgentSessionUsage(sessionId);
   // Keep PTY_META so the status bar can still show shell / last size / exit.
-  // Emit exit immediately so the UI never sits in a stale "live" gap waiting
-  // for node-pty's onExit (which may arrive later with the real code).
+  // Emit exit here: the UI must not sit in a stale "live" gap, and node-pty's own
+  // exit is no longer listened to.
   const meta = PTY_META.get(sessionId);
   if (meta && meta.exitCode == null) meta.exitCode = -1;
   broadcastPtyExit(sessionId, meta?.exitCode ?? -1);
@@ -3410,7 +3453,26 @@ app.whenReady().then(async () => {
   onAppUpdateCheckSettled(() => onAppUpdateStateChanged());
 });
 
-app.on("will-quit", () => {
+/** Longest wait on quit for closed terminals; the windows are gone by then. */
+const QUIT_PTY_GRACE_MS = 1_000;
+/** An update may have started the new version already, which gives up if this one still runs. */
+const UPDATE_PTY_GRACE_MS = 250;
+let quitWaitsForPtys = false;
+
+app.on("will-quit", (e) => {
+  // Here and not in before-quit: with the windows closed, nobody sees the wait and no
+  // renderer can react to it.
+  if (quitWaitsForPtys || ptyReaper.busy()) {
+    e.preventDefault();
+    if (quitWaitsForPtys) return;
+    quitWaitsForPtys = true;
+    const updating = getAppUpdateState().status === "installing";
+    void ptyReaper.drain(updating ? UPDATE_PTY_GRACE_MS : QUIT_PTY_GRACE_MS).finally(() => {
+      quitWaitsForPtys = false;
+      app.quit();
+    });
+    return;
+  }
   void remoteAccess?.stop();
   stopRendererServer();
 });
@@ -3465,10 +3527,7 @@ function flushProfileLayoutsFromRenderer(): Promise<void> {
 function tearDownOnQuit(): void {
   setAppQuitting(true);
   interruptAllTaskRuns();
-  for (const [, proc] of PTY_SESSIONS) {
-    try { proc.kill(); } catch { /* already dead */ }
-  }
-  PTY_SESSIONS.clear();
+  endPtyProcesses([...PTY_HANDLES.keys()]);
   ptyTeardowns += 1;
   closeWorkspaceContext();
 }
