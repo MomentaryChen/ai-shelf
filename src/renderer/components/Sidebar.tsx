@@ -764,10 +764,14 @@ export function Sidebar({
                           const terminalTitle = terminal.description
                             ? `${terminal.label}\n${terminal.description}`
                             : terminal.label;
+                          const statusLabel = terminal.agentAttention
+                            ? t(`pane.agent.bg.kind.${terminal.agentAttention}` as const)
+                            : terminal.agentStatus && terminal.agentStatus !== "idle"
+                              ? t(`pane.agent.status.${terminal.agentStatus}` as const)
+                              : null;
                           return (
-                            <button
+                            <div
                               key={terminal.id}
-                              type="button"
                               draggable={terminal.live === true}
                               onDragStart={(e) => {
                                 if (terminal.live !== true) return;
@@ -826,7 +830,7 @@ export function Sidebar({
                                 setDraggingTerminal(null);
                                 setDragOverTerminal(null);
                               }}
-                              className={`group/term relative flex w-full items-start gap-1.5 rounded-md px-1.5 py-1 text-left transition-[background-color,box-shadow,color] duration-200 ${
+                              className={`group/term relative flex w-full select-none items-start gap-1.5 rounded-md px-1.5 py-1 text-left transition-[background-color,box-shadow,color] duration-200 ${
                                 terminalActive
                                   ? "text-chrome-text"
                                   : "text-chrome-text-muted hover:bg-chrome-hover hover:text-chrome-text"
@@ -848,6 +852,15 @@ export function Sidebar({
                                 })
                               }
                             >
+                              {/* Fills the row as its keyboard target; its click bubbles to the row. The
+                                  content is `relative` so the title and actions stay above it. */}
+                              <button
+                                type="button"
+                                className="absolute inset-0 rounded-md"
+                                aria-label={[terminal.label, terminal.description, statusLabel]
+                                  .filter(Boolean)
+                                  .join(", ")}
+                              />
                               {dragOverTerminal?.profileId === terminal.profileId &&
                                 dragOverTerminal.terminalId === terminal.id && (
                                   <span
@@ -856,10 +869,10 @@ export function Sidebar({
                                     }`}
                                   />
                                 )}
-                              <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center">
+                              <span className="relative mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center">
                                 <ToolLogo tool={terminal.tool ?? "shell"} size={12} />
                               </span>
-                              <span className="min-w-0 flex-1">
+                              <span className="relative min-w-0 flex-1">
                                 <span className="flex items-center gap-1">
                                   {terminal.live && onTerminalRename ? (
                                     <EditablePaneTitle
@@ -881,10 +894,12 @@ export function Sidebar({
                                     <PaneAgentStatusLight status={terminal.agentStatus} />
                                   )}
                                   {terminal.live && (
-                                    <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/term:opacity-100">
-                                      {terminal.minimized ? (
+                                    <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/term:opacity-100 group-has-[button:focus-visible]/term:opacity-100">
+                                      {/* Minimizing only means something for the profile on screen. */}
+                                      {!profileActive ? null : terminal.minimized ? (
                                         <IconAction
-                                          title="Restore pane"
+                                          title={t("profile.restoreToDisplay")}
+                                          label={`${t("profile.restoreToDisplay")}: ${terminal.label}`}
                                           onClick={() =>
                                             onTerminalRestore?.(terminal.profileId, terminal.id)
                                           }
@@ -893,7 +908,8 @@ export function Sidebar({
                                         </IconAction>
                                       ) : (
                                         <IconAction
-                                          title="Minimize pane"
+                                          title={t("pane.minimize")}
+                                          label={`${t("pane.minimize")}: ${terminal.label}`}
                                           onClick={() =>
                                             onTerminalMinimize?.(terminal.profileId, terminal.id)
                                           }
@@ -903,6 +919,7 @@ export function Sidebar({
                                       )}
                                       <IconAction
                                         title={t("pane.close")}
+                                        label={`${t("pane.close")}: ${terminal.label}`}
                                         onClick={() =>
                                           onTerminalClose?.(terminal.profileId, terminal.id)
                                         }
@@ -921,7 +938,7 @@ export function Sidebar({
                                   </span>
                                 ) : null}
                               </span>
-                            </button>
+                            </div>
                           );
                         })}
                         {(item.savedCommands ?? []).length > 0 && (
@@ -1022,10 +1039,13 @@ export function Sidebar({
 
 function IconAction({
   title,
+  label = title,
   onClick,
   children,
 }: {
   title: string;
+  /** Accessible name, when `title` does not say which row the action is for. */
+  label?: string;
   onClick?: () => void;
   children: ReactNode;
 }) {
@@ -1033,6 +1053,7 @@ function IconAction({
     <button
       type="button"
       title={title}
+      aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
         onClick?.();

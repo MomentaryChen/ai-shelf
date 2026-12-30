@@ -1,3 +1,4 @@
+import type { ProfileForest } from "../types";
 import { collectPanes, findPane, type LayoutNode, type PaneInfo } from "./split-tree";
 
 /** Drag payload MIME for moving a pane from profile sidebar onto the main display. */
@@ -136,4 +137,28 @@ export function shouldShowSavedTerminalPreview(
   isActiveProfile: boolean,
 ): boolean {
   return liveCount === 0 && !isActiveProfile;
+}
+
+/**
+ * The forest with a profile's pane count as it is live now. At zero its saved rows
+ * go too, or the sidebar would keep previewing terminals the user just closed.
+ * Same object back when nothing changes.
+ */
+export function withProfilePaneCount(
+  forest: ProfileForest,
+  profileId: string,
+  paneCount: number,
+): ProfileForest {
+  let changed = false;
+  const groups = forest.groups.map((g) => ({
+    ...g,
+    profiles: g.profiles.map((p) => {
+      if (p.id !== profileId) return p;
+      const terminals = paneCount === 0 && p.terminals.length > 0 ? [] : p.terminals;
+      if (p.paneCount === paneCount && terminals === p.terminals) return p;
+      changed = true;
+      return { ...p, paneCount, terminals };
+    }),
+  }));
+  return changed ? { ...forest, groups } : forest;
 }
