@@ -58,6 +58,7 @@ export function OnboardingModal({
   const [mcpLoading, setMcpLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncDone, setSyncDone] = useState(false);
+  const [syncErrors, setSyncErrors] = useState<string[]>([]);
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
 
@@ -99,11 +100,14 @@ export function OnboardingModal({
     if (serverNames.length === 0 || targetTools.length === 0) return;
     setSyncing(true);
     setSyncDone(false);
+    setSyncErrors([]);
     try {
-      await window.api.syncMcp({ serverNames, targetTools });
+      const results = await window.api.syncMcp({ serverNames, targetTools });
+      const errors = results.flatMap((r) => (r.error ? [`${r.tool}: ${r.error}`] : []));
+      setSyncErrors(errors);
       const raw = await window.api.getMcpRaw();
       setMcpRaw(raw);
-      setSyncDone(true);
+      setSyncDone(errors.length === 0);
     } finally {
       setSyncing(false);
     }
@@ -291,6 +295,11 @@ export function OnboardingModal({
                       {t("onboarding.connect.syncDone")}
                     </p>
                   )}
+                  {syncErrors.map((message) => (
+                    <p key={message} className="mt-2 break-all text-center text-xs text-fail">
+                      {message}
+                    </p>
+                  ))}
                 </section>
               ) : null}
 

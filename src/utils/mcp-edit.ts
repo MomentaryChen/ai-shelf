@@ -1,9 +1,15 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { backupFile, getMcpConfigPath, tryReadJson, writeJson } from "./config.js";
+import {
+  backupFile,
+  getMcpConfigPath,
+  objectForEdit,
+  readJsonForEdit,
+  writeJson,
+} from "./config.js";
 import {
   adaptMcpFromCodex,
-  readCodexMcpServers,
+  readCodexMcpServersStrict,
   removeCodexMcpServer,
   setCodexMcpServerEnabled,
   upsertCodexMcpServer,
@@ -79,12 +85,15 @@ function readJsonMaps(
   enabled: Record<string, McpServerEntry>;
   disabled: Record<string, McpServerEntry>;
 } {
-  const data = existsSync(configPath)
-    ? (tryReadJson<Record<string, unknown>>(configPath) ?? {})
-    : {};
-  if (tool === "opencode") return readOpenCodeMaps(data);
-  const enabled = (data["mcpServers"] as Record<string, McpServerEntry> | null | undefined) ?? {};
-  const disabled = (data[DISABLED_KEY] as Record<string, McpServerEntry> | null | undefined) ?? {};
+  const data = readJsonForEdit(configPath);
+  const section = (key: string) =>
+    objectForEdit<McpServerEntry>(data[key], `"${key}" in ${configPath}`);
+  const enabled = section("mcpServers");
+  const disabled = section(DISABLED_KEY);
+  if (tool === "opencode") {
+    section(OPENCODE_MCP_KEY);
+    return readOpenCodeMaps(data);
+  }
   return { data, enabled, disabled };
 }
 
@@ -157,7 +166,7 @@ export function listMcpServersDetailed(tool: string): McpListResult {
 
   try {
     if (format === "toml") {
-      const raw = readCodexMcpServers(configPath);
+      const raw = readCodexMcpServersStrict(configPath);
       const servers = Object.entries(raw).map(([name, entry]) => ({
         name,
         entry: adaptMcpFromCodex(entry),
@@ -201,7 +210,6 @@ export function upsertMcpServer(
   try {
     const format = formatFor(tool, configPath);
     if (format === "toml") {
-      if (existsSync(configPath)) backupFile(configPath);
       upsertCodexMcpServer(configPath, serverName, { ...entry, enabled });
       return { success: true };
     }
@@ -228,7 +236,6 @@ export function deleteMcpServer(tool: string, name: string): McpEditResult {
   try {
     const format = formatFor(tool, configPath);
     if (format === "toml") {
-      backupFile(configPath);
       const removed = removeCodexMcpServer(configPath, name);
       return removed ? { success: true } : { success: false, error: `Server "${name}" not found` };
     }
@@ -256,7 +263,6 @@ export function setMcpServerEnabled(tool: string, name: string, enabled: boolean
   try {
     const format = formatFor(tool, configPath);
     if (format === "toml") {
-      backupFile(configPath);
       const ok = setCodexMcpServerEnabled(configPath, name, enabled);
       return ok ? { success: true } : { success: false, error: `Server "${name}" not found` };
     }
