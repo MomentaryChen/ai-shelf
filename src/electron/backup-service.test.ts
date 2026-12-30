@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createRequire } from "node:module";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +17,25 @@ import {
 import { closeWorkspaceContext, createProfileGroup, getProfileForest } from "./workspace-host.js";
 
 const INVENTORY = { "ai-inventory-sidebar-width": "240" };
+
+/**
+ * `pnpm install` builds better-sqlite3 for Electron, which plain Node cannot load, so
+ * these tests are skipped in a normal checkout. CI installs the Node build and never skips.
+ */
+function sqliteSkipReason(): string | false {
+  if (process.env.CI) return false;
+  try {
+    const require = createRequire(import.meta.resolve("ai-shelf"));
+    const Sqlite = require("better-sqlite3") as new (path: string) => { close: () => void };
+    new Sqlite(":memory:").close();
+    return false;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ERR_DLOPEN_FAILED") throw err;
+    return "better-sqlite3 is built for Electron, not for this Node";
+  }
+}
+
+const skip = sqliteSkipReason();
 
 const WORKSPACE_ID = "6f1c1a52-7d0e-4c55-9d8b-0a7f2f5b9e11";
 
@@ -80,7 +100,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("creating a backup", () => {
+describe("creating a backup", { skip }, () => {
   it("includes commits that are still in the WAL while another connection is open", () => {
     createProfileGroup("first");
     const other = openDatabase();
@@ -101,7 +121,7 @@ describe("creating a backup", () => {
   });
 });
 
-describe("applying a backup", () => {
+describe("applying a backup", { skip }, () => {
   for (const format of ["zip", "json"] as const) {
     it(`restores the database and config from a ${format} backup`, () => {
       createProfileGroup("original");
@@ -184,7 +204,7 @@ describe("applying a backup", () => {
   });
 });
 
-describe("rejecting a backup", () => {
+describe("rejecting a backup", { skip }, () => {
   beforeEach(() => {
     createProfileGroup("original");
   });
