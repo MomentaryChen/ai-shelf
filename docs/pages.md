@@ -102,6 +102,7 @@ A profile view window lists its terminals in a sidebar: the folder under the tit
 
 - Create, rename, delete, and reorder profiles
 - Per-profile **Profile 設定** (gear icon): display name, **default folder** (with folder picker), **default tool**, **同步輸入至所有 terminal** (broadcast typing to every pane), and accent color
+- **Connection (WSL / SSH)** tab in the same dialog: run every terminal of the profile over SSH or, on Windows, in WSL. **Open every terminal in WSL** uses the distro you pick for this profile only; the shell in Settings stays as it is. With a distro chosen, the default folder can be a Linux path such as `/home/you/project`. Install the AI CLIs inside the distro. Panes already open keep their connection until you close and reopen them
 - Choose **Settings** at the bottom of the sidebar to open the **Terminal Settings** window (see below)
 
 ### Terminal Settings window
@@ -113,6 +114,10 @@ Opened via **Settings** in the profiles sidebar (window title **Terminal Setting
 | **Working directory**            | Dropdown of `~ (home directory)` plus recent folders; **Browse…** adds a path; up to **10** folders are remembered; **Clear history** resets the list |
 | **External terminal preference** | Same choices as the in-app selector, shown as pill buttons                                                                                            |
 | **Terminal background**          | Presets: Windows Terminal black, App theme, Pure black, PowerShell blue, VS Code; optional custom hex color                                           |
+
+### Remote access
+
+The **Remote access** category in Settings lets a paired phone browser see and type into the open terminals. It is off by default. While a device is connected, the title bar shows how many; click it to disconnect one. Setup, pairing, and security: [Remote Access](remote-access.md).
 
 ### Toolbar (active profile)
 

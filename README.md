@@ -56,6 +56,7 @@ The desktop app and `ai-shelf` share one SQLite database. **Profile Groups** spl
 - **Tools** — everyday utilities: Codec, Crypto, Time, Cron, Regex, JSON, Markdown, Mermaid, YAML ↔ JSON, JWT, UUID, Diff, System, Ports, WSL
 - **Tasks** — saved prompts: pick a profile, click the card, and a new pane starts its agent CLI and sends the prompt; a task keeps one terminal, so a second click switches to it. Prompts can use `{{name}}` placeholders, and each run is kept with its output (built-in templates)
 - **Profiles sidebar** — create/rename/delete profiles; each profile stores split-pane layout in SQLite
+- **WSL per profile** — on Windows, open every terminal of one profile in a chosen WSL distro; the global shell and other profiles stay as they are
 - **External launch** — Windows Terminal / PowerShell / CMD on Windows; `$SHELL` (bash / zsh / fish / sh) on macOS and Linux
 - **Remote access** — a paired phone browser can see and type into the open terminals; off by default, end-to-end encrypted, reached through Tailscale or another HTTPS address → [docs/remote-access.md](docs/remote-access.md) · [繁體中文版](docs/remote-access.zh-TW.md)
 - **Cloud backup** — optional Google sign-in to back up profiles (manual sync; see in-app Account settings)
