@@ -22,7 +22,14 @@ import {
   trimPtyChunkBuffer,
   type PtyChunkBuffer,
 } from "../shared/pty-chunk-buffer.js";
-import { externalNavigationDecision, USAGE_PROBE_PARTITION } from "./external-navigation-policy.js";
+import {
+  externalNavigationDecision,
+  isOAuthNavigationUrl,
+  USAGE_PROBE_PARTITION,
+} from "./external-navigation-policy.js";
+import { isAppPageUrl } from "./app-page-policy.js";
+import { bundledFirebaseConfig } from "./bundled-firebase-config.js";
+import { installIpcGuard } from "./ipc-guard.js";
 import {
   detectAll,
   detectTool,
@@ -196,7 +203,12 @@ import { registerAuthHandlers } from "./auth-handlers.js";
 import { registerSettingsHandlers } from "./settings-handlers.js";
 import { registerClaudeSettingsHandlers } from "./claude-settings-handlers.js";
 import { registerSyncHandlers } from "./sync-handlers.js";
-import { getRendererPageUrl, startRendererServer, stopRendererServer } from "./renderer-server.js";
+import {
+  getRendererOrigin,
+  getRendererPageUrl,
+  startRendererServer,
+  stopRendererServer,
+} from "./renderer-server.js";
 import { initRemoteAccess, type RemoteAccessTap } from "./remote/remote-access.js";
 import { RENDERER_SESSION_PARTITION } from "./session-partition.js";
 import { registerUsageHandlers } from "./usage-handlers.js";
@@ -274,6 +286,12 @@ import type { TaskInput } from "../shared/task-types.js";
 import { isHeadless } from "./headless.js";
 import { InitialInputGate, bracketedPaste } from "../shared/pty-initial-input.js";
 import { previewMcpSync } from "../utils/mcp-sync-preview.js";
+
+/** Sign-in can take a window to Google or Firebase; those pages are not the app. */
+const isAppPage = (url: string): boolean => isAppPageUrl(url, getRendererOrigin());
+
+// Must stay ahead of every ipcMain.handle, here and in the register* calls below.
+installIpcGuard(ipcMain, isAppPage);
 
 registerAuthHandlers();
 registerSettingsHandlers();
@@ -504,18 +522,11 @@ function setupAppMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function isOAuthNavigationUrl(url: string): boolean {
-  try {
-    const { hostname, protocol } = new URL(url);
-    if (protocol === "http:" && (hostname === "localhost" || hostname === "127.0.0.1")) return true;
-    if (hostname.endsWith(".firebaseapp.com")) return true;
-    if (hostname.endsWith(".google.com") || hostname === "google.com") return true;
-    if (hostname.endsWith(".googleapis.com")) return true;
-    if (hostname.endsWith(".gstatic.com")) return true;
-  } catch {
-    return false;
-  }
-  return false;
+function isAllowedSignInUrl(url: string): boolean {
+  return isOAuthNavigationUrl(url, {
+    appOrigin: getRendererOrigin(),
+    firebaseAuthDomain: bundledFirebaseConfig().authDomain,
+  });
 }
 
 function isUsageProbeWindow(win: BrowserWindow): boolean {
@@ -536,15 +547,23 @@ function allowOAuthPopupWindows(win: BrowserWindow): void {
     width: 520,
     height: 700,
     autoHideMenuBar: true,
-    webPreferences: { ...sharedWebPreferences },
-  } as const;
+    show: !isHeadless(),
+    // Popups show third-party sign-in pages, so they get no preload. Every app
+    // window (chat, settings, views) is created by the main process instead.
+    webPreferences: {
+      preload: undefined,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  };
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     // Firebase opens about:blank before navigating to Google.
     if (!url || url === "about:blank") {
       return { action: "allow" as const, overrideBrowserWindowOptions: popupOptions };
     }
-    if (!isOAuthNavigationUrl(url)) return { action: "deny" as const };
+    if (!isAllowedSignInUrl(url)) return { action: "deny" as const };
     return { action: "allow" as const, overrideBrowserWindowOptions: popupOptions };
   });
 }
@@ -554,7 +573,7 @@ function allowOAuthNavigation(win: BrowserWindow): void {
   const onNavigate = (event: Electron.Event, url: string) => {
     const decision = externalNavigationDecision({
       usageProbe,
-      oauthAllowed: isOAuthNavigationUrl(url),
+      oauthAllowed: isAllowedSignInUrl(url),
     });
     if (decision !== "open-external") return;
     event.preventDefault();
@@ -644,7 +663,7 @@ function createWindow() {
 
 function createChatWindow(opener?: BrowserWindow | null) {
   if (chatWindow && !chatWindow.isDestroyed()) {
-    chatWindow.focus();
+    if (!isHeadless()) chatWindow.focus();
     return;
   }
   const { isMaximized, ...bounds } = getInitialWindowBounds(
@@ -1934,7 +1953,7 @@ ipcMain.handle("pick-folder", async (event, defaultPath?: string) => {
     ...(resolvedDefault ? { defaultPath: resolvedDefault } : {}),
   };
   const parent = BrowserWindow.fromWebContents(event.sender);
-  if (parent && !parent.isDestroyed()) {
+  if (parent && !parent.isDestroyed() && !isHeadless()) {
     if (parent.isMinimized()) parent.restore();
     parent.focus();
   }
@@ -3354,7 +3373,7 @@ app.whenReady().then(async () => {
   // Before the first window: its settings and terminal list talk to these handlers.
   remoteAccess = initRemoteAccess({
     staticRoot: REMOTE_WEB_DIR,
-    isAppPage: (url) => url.startsWith(getRendererPageUrl()),
+    isAppPage,
     pty: {
       meta: remotePtyMeta,
       snapshot: (sessionId) => {

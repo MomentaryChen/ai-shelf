@@ -10,9 +10,9 @@ export interface RemoteStateWindow {
 }
 
 /**
- * The windows showing one of the app's own pages. Sign-in popups load
- * third-party pages with the same preload, so a broadcast to every window
- * would hand them the paired devices and any pairing in progress.
+ * The windows showing one of the app's own pages. A sign-in redirect can take
+ * a window with the preload to a third-party page, so a broadcast to every window
+ * would hand it the paired devices and any pairing in progress.
  */
 export function appPageWindows<T extends RemoteStateWindow>(
   windows: readonly T[],

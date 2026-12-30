@@ -15,6 +15,7 @@ import {
   writeLastWeeklySummaryAt,
   type HealthMonitorPrefs,
 } from "./health-monitor-pref.js";
+import { isHeadless } from "./headless.js";
 import { setTrayHealthAlert } from "./tray.js";
 import { inPostResumeQuiet } from "../shared/system-resume.js";
 
@@ -187,7 +188,7 @@ function formatWeeklySummaryBody(): string {
 
 function maybeShowWeeklySummary(): void {
   if (!state.prefs.weeklyDoctorSummary) return;
-  if (!Notification.isSupported()) return;
+  if (isHeadless() || !Notification.isSupported()) return;
 
   const now = Date.now();
   const last = state.lastWeeklySummaryAt ? Date.parse(state.lastWeeklySummaryAt) : 0;

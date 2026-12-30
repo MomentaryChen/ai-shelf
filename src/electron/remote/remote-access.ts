@@ -64,8 +64,8 @@ export interface RemoteAccessDeps {
   /** Built phone bundle (dist/remote). */
   staticRoot: string;
   /**
-   * True for the app's own pages. Sign-in popups load third-party pages with
-   * the same preload, and these handlers can open the machine to a new device.
+   * True for the app's own pages. A sign-in redirect can take a window with
+   * the preload to a third-party page, and these handlers can open the machine to a new device.
    */
   isAppPage: (url: string) => boolean;
 }
@@ -344,7 +344,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     setImmediate(() => {
       broadcastQueued = false;
       const payload = state();
-      // Sign-in popups share the preload; the device list is for the app's own pages only.
+      // A window can be on a sign-in site; the device list is for the app's own pages only.
       for (const win of appPageWindows(BrowserWindow.getAllWindows(), deps.isAppPage)) {
         win.webContents.send(REMOTE_IPC.stateChanged, payload);
       }
