@@ -24,9 +24,8 @@ export function readCodexMcpServers(configPath: string): Record<string, McpServe
     const line = rawLine.trim();
     if (!line || line.startsWith("#")) continue;
 
-    const header = line.match(MCP_SERVER_HEADER);
-    if (header) {
-      const section = header[1]!;
+    const section = line.match(MCP_SERVER_HEADER)?.[1];
+    if (section) {
       const dot = section.indexOf(".");
       if (dot === -1) {
         currentServer = section.replace(/^["']|["']$/g, "");
@@ -49,7 +48,7 @@ export function readCodexMcpServers(configPath: string): Record<string, McpServe
 
     const key = line.slice(0, eq).trim();
     const value = parseTomlValue(line.slice(eq + 1).trim());
-    const entry = servers[currentServer]!;
+    const entry = (servers[currentServer] ??= {});
 
     if (currentEnv) {
       const env = (entry["env"] as Record<string, unknown> | undefined) ?? {};
@@ -99,7 +98,7 @@ function sectionBelongsToServer(section: string, name: string): boolean {
   const rest = section.slice(prefix.length);
   let serverName: string;
   if (rest.startsWith('"') || rest.startsWith("'")) {
-    const quote = rest[0]!;
+    const quote = rest.charAt(0);
     const end = rest.indexOf(quote, 1);
     serverName = end === -1 ? rest.slice(1) : rest.slice(1, end);
   } else {
@@ -126,9 +125,9 @@ export function removeCodexMcpServer(configPath: string, name: string): boolean 
   let removedAny = false;
 
   for (const line of text.split(/\r?\n/)) {
-    const header = line.match(headerRe);
-    if (header) {
-      if (sectionBelongsToServer(header[1]!, name)) {
+    const section = line.match(headerRe)?.[1];
+    if (section) {
+      if (sectionBelongsToServer(section, name)) {
         removing = true;
         removedAny = true;
         continue;
@@ -263,16 +262,16 @@ function parseTomlArray(raw: string): unknown[] {
   const items: unknown[] = [];
   let i = 0;
   while (i < inner.length) {
-    while (i < inner.length && /[\s,]/.test(inner[i]!)) i++;
+    while (i < inner.length && /[\s,]/.test(inner.charAt(i))) i++;
     if (i >= inner.length) break;
 
     if (inner[i] === '"') {
       let j = i + 1;
       let value = "";
       while (j < inner.length) {
-        const ch = inner[j]!;
+        const ch = inner.charAt(j);
         if (ch === "\\" && j + 1 < inner.length) {
-          value += inner[j + 1];
+          value += inner.charAt(j + 1);
           j += 2;
           continue;
         }
@@ -327,7 +326,7 @@ function splitTomlPairs(inner: string): string[] {
   let inString: '"' | "'" | null = null;
 
   for (let i = 0; i < inner.length; i++) {
-    const ch = inner[i]!;
+    const ch = inner.charAt(i);
     if (inString) {
       if (ch === "\\" && inString === '"') {
         i++;

@@ -86,8 +86,8 @@ function toWindowsSeparators(path: string): string {
 
 function winDriveToWsl(path: string): string | null {
   const m = path.match(DRIVE_RE);
-  if (!m) return null;
-  const drive = m[1]!.toLowerCase();
+  if (!m?.[1]) return null;
+  const drive = m[1].toLowerCase();
   const rest = toPosixSeparators(m[2] ?? "");
   if (!rest || rest === "/") return `/mnt/${drive}`;
   return `/mnt/${drive}${rest}`;
@@ -95,8 +95,8 @@ function winDriveToWsl(path: string): string | null {
 
 function wslMntToWinDrive(path: string): string | null {
   const m = path.match(MNT_RE);
-  if (!m) return null;
-  const drive = m[1]!.toUpperCase();
+  if (!m?.[1]) return null;
+  const drive = m[1].toUpperCase();
   const rest = m[2] ?? "";
   if (!rest || rest === "/") return `${drive}:\\`;
   return `${drive}:${toWindowsSeparators(rest)}`;
@@ -104,8 +104,8 @@ function wslMntToWinDrive(path: string): string | null {
 
 function winUncToLinux(path: string): { distro: string; linux: string } | null {
   const m = path.match(UNC_RE);
-  if (!m) return null;
-  const distro = m[2]!;
+  if (!m?.[2]) return null;
+  const distro = m[2];
   const rest = toPosixSeparators(m[3] ?? "");
   if (!rest || rest === "/") return { distro, linux: "/" };
   return { distro, linux: rest.startsWith("/") ? rest : `/${rest}` };
@@ -155,11 +155,8 @@ export function convertWslPath(input: string, options: WslConvertOptions = {}): 
         ? { ok: true, result: parsed.linux, kind, direction }
         : { ok: false, reason: "unsupported" };
     }
-    if (kind === "wsl-mnt" || kind === "linux") {
-      // Already a Linux path — keep as-is when forcing to-wsl.
-      return { ok: true, result: path, kind, direction };
-    }
-    return { ok: false, reason: "unsupported" };
+    // Already a Linux path — keep as-is when forcing to-wsl.
+    return { ok: true, result: path, kind, direction };
   }
 
   // to-windows
@@ -179,12 +176,8 @@ export function convertWslPath(input: string, options: WslConvertOptions = {}): 
     return result ? { ok: true, result, kind, direction } : { ok: false, reason: "unsupported" };
   }
 
-  if (kind === "win-drive" || kind === "win-unc") {
-    // Already Windows — keep as-is when forcing to-windows.
-    return { ok: true, result: path, kind, direction };
-  }
-
-  return { ok: false, reason: "unsupported" };
+  // Already Windows — keep as-is when forcing to-windows.
+  return { ok: true, result: path, kind, direction };
 }
 
 /** Convert each non-empty line; blank lines are preserved. */
@@ -224,8 +217,8 @@ export function decodeWslListOutput(buf: Buffer | string): string {
       // Rare; swap to LE then decode.
       const swapped = Buffer.alloc(buf.length - 2);
       for (let i = 2; i + 1 < buf.length; i += 2) {
-        swapped[i - 2] = buf[i + 1]!;
-        swapped[i - 1] = buf[i]!;
+        swapped[i - 2] = buf.readUInt8(i + 1);
+        swapped[i - 1] = buf.readUInt8(i);
       }
       return swapped.toString("utf16le").replace(/\0/gu, "");
     }
@@ -241,7 +234,7 @@ export function parseWslListVerbose(text: string): WslDistro[] {
   const cleaned = decodeWslListOutput(text);
   const lines = cleaned
     .split(/\r?\n/u)
-    .map((line) => line.replace(/\u0000/gu, "").trimEnd())
+    .map((line) => line.replace(/\0/gu, "").trimEnd())
     .filter((line) => line.trim().length > 0);
 
   const distros: WslDistro[] = [];
@@ -262,15 +255,15 @@ export function parseWslListVerbose(text: string): WslDistro[] {
       // Fallback: whitespace split when columns are single-spaced.
       const loose = body.split(/\s+/u).filter(Boolean);
       if (loose.length < 2) continue;
-      const version = /^\d+$/u.test(loose[loose.length - 1]!) ? loose.pop()! : "";
-      const state = loose.pop()!;
+      const version = /^\d+$/u.test(loose[loose.length - 1] ?? "") ? (loose.pop() ?? "") : "";
+      const state = loose.pop() ?? "";
       const name = loose.join(" ");
       if (!name) continue;
       distros.push({ name, state, version, isDefault });
       continue;
     }
 
-    const name = parts[0]!;
+    const name = parts[0] ?? "";
     const state = parts[1] ?? "";
     const version = parts[2] ?? "";
     // A localized header row ("名稱  狀態  版本") has no numeric version.

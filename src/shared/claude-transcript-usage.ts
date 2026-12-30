@@ -176,11 +176,12 @@ function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((block) =>
-      block && typeof block === "object" && (block as { type?: unknown }).type === "text"
-        ? String((block as { text?: unknown }).text ?? "")
-        : "",
-    )
+    .map((block) => {
+      if (!block || typeof block !== "object") return "";
+      if ((block as { type?: unknown }).type !== "text") return "";
+      const text: unknown = (block as { text?: unknown }).text ?? "";
+      return String(text);
+    })
     .filter(Boolean)
     .join("\n\n");
 }

@@ -351,8 +351,9 @@ export function buildLaunchdPlist(opts: LaunchdPlistOptions): MapResult<{ plist:
   } else {
     lines.push(`  <key>StartCalendarInterval</key>`);
     const entries = timing.startCalendarInterval;
-    if (entries.length === 1) {
-      lines.push(...plistCalendarDict(entries[0], "  "));
+    const first = entries[0];
+    if (first && entries.length === 1) {
+      lines.push(...plistCalendarDict(first, "  "));
     } else {
       lines.push(
         `  <array>`,

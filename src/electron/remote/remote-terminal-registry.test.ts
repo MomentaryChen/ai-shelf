@@ -152,8 +152,8 @@ describe("sanitizeRemoteTerminals with previews", () => {
       out.map((t) => t.sessionId),
       ["a", "b"],
     );
-    assert.equal("preview" in out[0]!, false);
-    assert.equal("preview" in out[1]!, false);
+    assert.equal("preview" in out[0], false);
+    assert.equal("preview" in out[1], false);
   });
 });
 

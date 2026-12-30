@@ -84,7 +84,7 @@ export function userArgsControlSession(tool: string, extraArgs: string | undefin
   const tokens = (extraArgs ?? "").trim().split(/\s+/).filter(Boolean);
   const shortFlags = launcher.conflictingFlags.filter((f) => /^-[a-zA-Z]$/.test(f));
   return tokens.some((token) => {
-    const flag = token.startsWith("--") ? token.split("=", 1)[0]! : token;
+    const flag = token.startsWith("--") ? (token.split("=", 1)[0] ?? token) : token;
     if (launcher.conflictingFlags.includes(flag)) return true;
     // Bundled short flags (`-cr`) — be conservative and treat any match as user-controlled.
     if (/^-[a-zA-Z]{2,}$/.test(token)) {

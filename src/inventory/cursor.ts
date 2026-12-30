@@ -44,7 +44,7 @@ async function fetchCursorModelIds(toolCmd: string, available: boolean): Promise
     if (listResult.ok) {
       models = listResult.stdout
         .split("\n")
-        .map((line) => line.split(" - ")[0].trim())
+        .map((line) => (line.split(" - ")[0] ?? "").trim())
         .filter((id) => id.length > 0 && id !== "Available models" && !id.startsWith("Tip:"));
     }
   }

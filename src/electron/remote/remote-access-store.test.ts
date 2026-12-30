@@ -220,7 +220,7 @@ describe("writeRemoteAccessPrefs", () => {
       devices: [{ ...device, token: "secret" } as RemoteDeviceRecord],
       held: [],
     });
-    const raw = JSON.parse(readFileSync(path, "utf8"));
+    const raw: unknown = JSON.parse(readFileSync(path, "utf8"));
     assert.deepEqual(raw, {
       enabled: true,
       baseUrl: "https://pc.tail1.ts.net",

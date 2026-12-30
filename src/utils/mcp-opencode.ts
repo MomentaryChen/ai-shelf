@@ -101,6 +101,7 @@ export function migrateOpenCodeLegacyMcp(data: Record<string, unknown>): boolean
     }
   }
   data[OPENCODE_MCP_KEY] = mcp;
+  // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- the key is a constant
   delete data[OPENCODE_LEGACY_MCP_KEY];
   return true;
 }

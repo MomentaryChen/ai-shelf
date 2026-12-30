@@ -42,7 +42,7 @@ export async function runUpdate(args: string[]) {
         }
       }
     }
-    await updateSelf();
+    updateSelf();
   }
 }
 
@@ -65,7 +65,7 @@ async function updateTool(tool: string) {
   }
 }
 
-async function updateSelf() {
+function updateSelf() {
   const currentVersion = getCurrentVersion();
   console.log(`\n🔄 Updating ai-shelf (current: ${currentVersion})…`);
 
@@ -89,8 +89,8 @@ async function updateSelf() {
 function getCurrentVersion(): string {
   try {
     const require = createRequire(import.meta.url);
-    const pkg = require("../../package.json");
-    return pkg.version as string;
+    const pkg = require("../../package.json") as { version: string };
+    return pkg.version;
   } catch {
     return "unknown";
   }

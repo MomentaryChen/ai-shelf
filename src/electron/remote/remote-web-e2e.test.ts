@@ -31,7 +31,6 @@ import {
   RemoteConnection,
   type ConnectionEnv,
   type ConnectionNotice,
-  type SocketLike,
   type StopReason,
 } from "../../remote-web/connection.js";
 import { nobleE2eeCrypto } from "../../remote-web/lib/e2ee-noble.js";

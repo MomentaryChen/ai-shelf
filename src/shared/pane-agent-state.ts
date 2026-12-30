@@ -228,10 +228,7 @@ export function tickPaneAgentState(
   const next = withStatus(prev, status, now);
   return {
     ...next,
-    wasRunning:
-      status === "running" ||
-      status === "stalled" ||
-      (prev.wasRunning && status !== "idle" && status !== "waiting_input"),
+    wasRunning: isActiveRunningStatus(status),
   };
 }
 

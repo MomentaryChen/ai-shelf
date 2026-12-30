@@ -52,7 +52,7 @@ async function mapLimit<T, R>(
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (next < items.length) {
       const i = next++;
-      out[i] = await fn(items[i]);
+      out[i] = await fn(items[i] as T);
     }
   });
   await Promise.all(workers);
@@ -223,7 +223,7 @@ export class CursorConversationProvider implements ConversationProvider {
     const known = new Map<string, boolean>();
     const rows = files.flatMap((file, i) => {
       const head = heads[i];
-      return head.title || this.cwdForSlug(file.slug) ? [{ file, head }] : [];
+      return head && (head.title || this.cwdForSlug(file.slug)) ? [{ file, head }] : [];
     });
     return sortByUpdated(
       await mapLimit(rows, SCAN_CONCURRENCY, async ({ file, head }) =>

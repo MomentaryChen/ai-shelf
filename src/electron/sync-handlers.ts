@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain } from "electron";
-import type { CloudSyncStateDoc, SyncBundle, SyncMeta } from "../shared/sync-types.js";
+import type { SyncBundle } from "../shared/sync-types.js";
 import { getAuthStatePublic } from "./auth-service.js";
 import { pullRemoteSyncStateMain, pushRemoteSyncStateMain } from "./firestore-sync.js";
 import { applySyncBundle } from "./sync-apply.js";
@@ -58,7 +58,7 @@ export function registerSyncHandlers(): void {
 
   ipcMain.handle("sync-push-remote", async (_event, payload: unknown) => {
     try {
-      const row = payload as { bundle?: SyncBundle; revision?: number };
+      const row = payload as { bundle?: SyncBundle; revision?: number } | null | undefined;
       const auth = getAuthStatePublic(true);
       if (!auth.signedIn || !auth.user) {
         return { ok: false as const, error: "not_signed_in" };

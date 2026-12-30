@@ -87,7 +87,7 @@ describe("ClaudeConversationProvider", () => {
   it("lists sessions with head metadata and skips empty / non-uuid files", async () => {
     const list = await provider.listSessions();
     assert.equal(list.length, 1);
-    const s = list[0]!;
+    const s = list[0];
     assert.equal(s.sessionId, idA);
     assert.equal(s.title, "Fix the flaky upload test");
     assert.equal(s.cwd, projectCwd);
@@ -102,7 +102,7 @@ describe("ClaudeConversationProvider", () => {
     assert.ok(detail);
     assert.equal(detail.messages.length, 2);
     assert.equal(detail.summary.messageCount, 2);
-    assert.equal((await provider.listSessions())[0]!.messageCount, 2);
+    assert.equal((await provider.listSessions())[0].messageCount, 2);
     assert.equal(await provider.readSession("../../etc/passwd"), null);
   });
 
@@ -112,7 +112,7 @@ describe("ClaudeConversationProvider", () => {
       shouldStop: () => false,
     });
     assert.equal(r.hits.length, 1);
-    assert.equal(r.hits[0]!.role, "assistant");
+    assert.equal(r.hits[0].role, "assistant");
     const none = await provider.searchSessions("nothing-here", {
       limit: 10,
       shouldStop: () => false,

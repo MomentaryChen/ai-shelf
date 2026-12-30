@@ -58,15 +58,15 @@ export function resolveCursorProjectSlug(
   let rest = slug;
   const sep = opts.platform === "win32" ? "\\" : "/";
   if (opts.platform === "win32") {
-    const drive = /^([A-Za-z])-(.*)$/.exec(slug);
-    if (!drive) return null;
-    root = `${drive[1].toUpperCase()}:\\`;
-    rest = drive[2];
+    const [, drive, afterDrive] = /^([A-Za-z])-(.*)$/.exec(slug) ?? [];
+    if (drive === undefined || afterDrive === undefined) return null;
+    root = `${drive.toUpperCase()}:\\`;
+    rest = afterDrive;
   } else {
     root = "/";
   }
   const found = collectSlugPaths(root, rest, listSubdirs, sep, opts.caseInsensitive);
-  return found.length === 1 ? found[0] : null;
+  return found.length === 1 ? (found[0] ?? null) : null;
 }
 
 function joinPath(dir: string, name: string, sep: string): string {
@@ -149,7 +149,7 @@ const INJECTED_PREFIXES = [
 /** The typed prompt inside a user turn, or null for harness text. */
 export function cursorUserPrompt(raw: string): string | null {
   const tagged = /<user_query>\s*([\s\S]*?)\s*<\/user_query>/.exec(raw);
-  const text = (tagged ? tagged[1] : raw).trim();
+  const text = (tagged?.[1] ?? raw).trim();
   if (!text) return null;
   if (text.includes("<task-notification>")) return null;
   if (INJECTED_PREFIXES.some((p) => text.startsWith(p))) return null;

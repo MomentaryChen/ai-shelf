@@ -188,10 +188,10 @@ function parseHttpInitialize(text: string): JsonRpcReply | null {
   // Server-Sent Events: one or more `data: {...}` lines.
   if (trimmed.includes("data:")) {
     for (const line of trimmed.split(/\r?\n/)) {
-      const m = line.match(/^data:\s*(.+)$/);
-      if (!m) continue;
+      const payload = line.match(/^data:\s*(.+)$/)?.[1];
+      if (!payload) continue;
       try {
-        const reply = JSON.parse(m[1]!) as JsonRpcReply;
+        const reply = JSON.parse(payload) as JsonRpcReply;
         if (reply.id === 1) return reply;
       } catch {
         /* keep scanning */

@@ -57,7 +57,7 @@ export function installIpcGuard(
   ipc.handleOnce = (channel, listener) => handleOnce(channel, guard(channel, listener));
 
   const emit = ipc.emit.bind(ipc);
-  ipc.emit = (channel, ...args) => {
+  ipc.emit = (channel, ...args: unknown[]) => {
     const event = args[0];
     // Emitter bookkeeping such as "newListener" carries no IPC event.
     if (isIpcEvent(event) && !allowed(event, String(channel))) return false;

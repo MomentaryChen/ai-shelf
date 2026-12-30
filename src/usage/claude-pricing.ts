@@ -67,6 +67,7 @@ export function parseClaudeModel(model: string): { family: ClaudeFamily; version
   const m = MODEL_RE.exec(model.toLowerCase());
   if (!m) return null;
   const [, family, major, minor] = m;
+  if (!major) return null; // Never true: the regex always captures it.
   return { family: family as ClaudeFamily, version: minor ? `${major}.${minor}` : major };
 }
 

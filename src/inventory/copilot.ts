@@ -130,16 +130,14 @@ export async function detectCopilot(opts: DetectOptions = {}): Promise<ProviderE
   try {
     const { readdirSync } = await import("node:fs");
     const { join } = await import("node:path");
-    if (readdirSync(ghInstructionsDir, { withFileTypes: true })) {
-      const walk = (dir: string) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-          const full = join(dir, entry.name);
-          if (entry.isDirectory()) walk(full);
-          else if (entry.name.endsWith(".instructions.md")) extraInstructions.push(full);
-        }
-      };
-      walk(ghInstructionsDir);
-    }
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith(".instructions.md")) extraInstructions.push(full);
+      }
+    };
+    walk(ghInstructionsDir);
   } catch {
     // directory doesn't exist — fine
   }

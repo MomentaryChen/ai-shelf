@@ -50,7 +50,7 @@ function settleWithin<T, F>(work: Promise<T>, ms: number, fallback: F): Promise<
 }
 
 function parseIdentity(stdout: string): WslIdentity | null {
-  const [home, name] = stdout.split(/\r?\n/u).map((line) => line.trim());
+  const [home = "", name] = stdout.split(/\r?\n/u).map((line) => line.trim());
   return home.startsWith("/") && name && isValidWslDistroName(name) ? { home, distro: name } : null;
 }
 

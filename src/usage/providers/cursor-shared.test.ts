@@ -121,7 +121,7 @@ describe("fillCursorCostsFromAggregation", () => {
   });
 
   it("keeps measured per-event dollars", () => {
-    const measured = { ...empty, totalCostUsd: 3.5, daily: [{ ...empty.daily[0]!, costUsd: 3.5 }] };
+    const measured = { ...empty, totalCostUsd: 3.5, daily: [{ ...empty.daily[0], costUsd: 3.5 }] };
     const filled = fillCursorCostsFromAggregation(
       measured,
       { totalCostCents: 99999 },

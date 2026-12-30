@@ -59,7 +59,7 @@ function readBundle(bundle: Buffer): {
       Buffer.from(bytes).toString("utf-8"),
     ]),
   );
-  const manifest = JSON.parse(files["manifest.json"]!) as ConfigSnapshotManifest;
+  const manifest = JSON.parse(files["manifest.json"]) as ConfigSnapshotManifest;
   delete files["manifest.json"];
   return { manifest, files };
 }
@@ -85,7 +85,7 @@ beforeEach(() => {
 afterEach(() => {
   ENV_KEYS.forEach((key, i) => {
     const value = previousEnv[i];
-    if (value === undefined) delete process.env[key];
+    if (value === undefined) Reflect.deleteProperty(process.env, key);
     else process.env[key] = value;
   });
   rmSync(root, { recursive: true, force: true });

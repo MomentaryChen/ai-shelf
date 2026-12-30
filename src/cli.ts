@@ -35,13 +35,13 @@ if (values.help || !command) {
 switch (command) {
   case "inventory":
   case "inv":
-    await runInventory(rest, { json: values.json ?? false });
+    await runInventory(rest, { json: values.json });
     break;
   case "doctor":
-    await runDoctor({ json: values.json ?? false });
+    await runDoctor({ json: values.json });
     break;
   case "raw":
-    await runRaw(rest);
+    runRaw(rest);
     break;
   case "update":
     await runUpdate(rest);

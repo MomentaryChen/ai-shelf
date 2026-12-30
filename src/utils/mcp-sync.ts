@@ -151,7 +151,7 @@ export function writeMcpServers(
       return { added, skipped };
     }
 
-    const existing = (data["mcpServers"] as McpServersMap) ?? {};
+    const existing = (data["mcpServers"] as McpServersMap | null | undefined) ?? {};
 
     for (const name of serverNames) {
       if (existing[name]) {

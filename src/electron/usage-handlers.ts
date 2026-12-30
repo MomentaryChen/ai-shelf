@@ -12,14 +12,8 @@ import { fetchUsageDashboard } from "../usage/fetch-dashboard.js";
 import { fetchClaudeAdminUsage } from "../usage/providers/claude.js";
 import { fetchCopilotUsage, testCopilotPat } from "../usage/providers/copilot.js";
 import { fetchCursorAdminUsage } from "../usage/providers/cursor.js";
-import {
-  fetchClaudeDashboardUsage,
-  testClaudeDashboardSession,
-} from "../usage/providers/claude-dashboard.js";
-import {
-  fetchCursorDashboardSpending,
-  fetchCursorDashboardUsage,
-} from "../usage/providers/cursor-dashboard.js";
+import { testClaudeDashboardSession } from "../usage/providers/claude-dashboard.js";
+import { fetchCursorDashboardSpending } from "../usage/providers/cursor-dashboard.js";
 import { testGeminiApiKey, testGeminiGcpCredentials } from "../usage/providers/gemini.js";
 import { USAGE_PROVIDERS } from "../usage/registry.js";
 import type { UsageToolId } from "../usage/types.js";

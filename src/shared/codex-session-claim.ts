@@ -65,8 +65,8 @@ export function claimCodexRollouts(
         if (!file.eligibleSessionIds.includes(waiter.sessionId)) return false;
         return others.every((other) => !file.eligibleSessionIds.includes(other.sessionId));
       });
-      if (exclusive.length !== 1) continue;
       const file = exclusive[0];
+      if (!file || exclusive.length !== 1) continue;
       const waiterAt = remainingWaiters.indexOf(waiter);
       const fileAt = remainingFiles.indexOf(file);
       if (waiterAt < 0 || fileAt < 0) continue;
@@ -92,9 +92,10 @@ export function claimCodexRollouts(
     const orderedFiles = [...shared].sort(
       (a, b) => a.mtimeMs - b.mtimeMs || (a.id < b.id ? -1 : 1),
     );
-    for (let i = 0; i < orderedWaiters.length; i++) {
-      const waiter = orderedWaiters[i];
+    // Both lists have the same length (checked above).
+    for (const [i, waiter] of orderedWaiters.entries()) {
       const file = orderedFiles[i];
+      if (!file) break;
       claims.push({ sessionId: waiter.sessionId, id: file.id });
     }
   }

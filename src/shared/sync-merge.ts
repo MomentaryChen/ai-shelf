@@ -1,10 +1,4 @@
-import type {
-  SyncBundle,
-  SyncLayout,
-  SyncPreferences,
-  SyncProfile,
-  SyncProfileGroup,
-} from "./sync-types.js";
+import type { SyncBundle, SyncPreferences } from "./sync-types.js";
 
 /** Per-item merge by updatedAt; whole-bundle push is still last-write-wins (no revision CAS). */
 function pickNewer<

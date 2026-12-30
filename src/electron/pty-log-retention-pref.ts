@@ -17,7 +17,9 @@ export function readPtyLogRetentionPrefs(): PtyLogRetentionPrefs {
   try {
     const path = prefPath();
     if (!existsSync(path)) return { ...DEFAULT_PTY_LOG_RETENTION };
-    return normalizePtyLogRetention(JSON.parse(readFileSync(path, "utf-8")));
+    return normalizePtyLogRetention(
+      JSON.parse(readFileSync(path, "utf-8")) as Parameters<typeof normalizePtyLogRetention>[0],
+    );
   } catch {
     return { ...DEFAULT_PTY_LOG_RETENTION };
   }

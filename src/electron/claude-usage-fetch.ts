@@ -92,7 +92,8 @@ export function fetchClaudeApiInBrowser(
     win.webContents.removeAllListeners("will-redirect");
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
-    let authFailed = false;
+    // Set by the navigation listeners, which control flow analysis does not see.
+    let authFailed = false as boolean;
     const loginNoticed = new Promise<never>((_, reject) => {
       const onUrl = (_event: Electron.Event, url: string) => {
         if (!isProviderLoginUrl(url)) return;

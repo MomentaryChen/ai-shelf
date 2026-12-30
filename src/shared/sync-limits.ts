@@ -97,7 +97,9 @@ export function validateSyncBundle(bundle: SyncBundle): SyncLimitResult {
   }
 
   for (const layout of bundle.layouts) {
-    const paneCount = layout.snapshot.panes?.length ?? 0;
+    // The bundle can come from the cloud or an older version, so `panes` may be missing.
+    const panes = layout.snapshot.panes as unknown[] | null | undefined;
+    const paneCount = panes?.length ?? 0;
     if (paneCount > MAX_SYNC_PANES_PER_LAYOUT) {
       return {
         ok: false,

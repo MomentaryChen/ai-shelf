@@ -484,7 +484,8 @@ export function createRemoteServer(options: RemoteServerOptions): RemoteServer {
       text(res, 403, "Forbidden");
       return null;
     }
-    const contentType = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    const mediaType = (req.headers["content-type"] ?? "").split(";")[0] ?? "";
+    const contentType = mediaType.trim().toLowerCase();
     if (contentType !== "application/json") {
       pairError(res, "bad_request");
       return null;
