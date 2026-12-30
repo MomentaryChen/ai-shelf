@@ -69,6 +69,8 @@ import { fetchRemoteLatestVersion, resolveToolLatestVersion } from "../utils/lat
 import {
   getMcpConfigPath,
   backupFile,
+  isReadableConfig,
+  objectForEdit,
   writeJson,
   parseJsonLoose,
   claudeConfigDir,
@@ -1470,7 +1472,8 @@ ipcMain.handle("write-config-file", (_event, filePath: string, content: string) 
         return { success: false, error: `Invalid JSON: ${(e as Error).message}` };
       }
     }
-    if (existsSync(filePath)) backupFile(filePath);
+    // Repairing a broken file must not replace the backup of the last good one.
+    if (!existsSync(`${filePath}.bak`) || isReadableConfig(filePath)) backupFile(filePath);
     mkdirSync(dirname(filePath), { recursive: true });
     writeFileSync(filePath, content, "utf-8");
     return { success: true };
@@ -2919,7 +2922,6 @@ ipcMain.handle("set-default-model", async (_event, tool: string, model: string) 
     const { readFileSync, existsSync } = await import("node:fs");
 
     if (tool === "codex") {
-      if (existsSync(settingsPath)) backupFile(settingsPath);
       setCodexModel(settingsPath, model);
       const verifyText = existsSync(settingsPath) ? readFileSync(settingsPath, "utf-8") : "";
       const match = verifyText.match(/^model\s*=\s*["']?([^"'\n]+)["']?/m);
@@ -2937,7 +2939,8 @@ ipcMain.handle("set-default-model", async (_event, tool: string, model: string) 
     let data: Record<string, unknown> = {};
     if (existsSync(settingsPath)) {
       const raw = readFileSync(settingsPath, "utf-8");
-      data = JSON.parse(raw) as Record<string, unknown>;
+      data = objectForEdit(JSON.parse(raw), settingsPath);
+      backupFile(settingsPath);
     }
 
     data[key] = model;

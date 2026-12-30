@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { canonicalToolId } from "../tools.js";
+import { parseToml } from "./toml-reader.js";
 
 export function home(...segments: string[]): string {
   return join(homedir(), ...segments);
@@ -176,6 +177,18 @@ export function readJsonForEdit(filePath: string): Record<string, unknown> {
   }
   if (data === null) throw new Error(`${filePath} is not a JSON object`);
   return objectForEdit(data, filePath);
+}
+
+/** False when a JSON or TOML file has a syntax error. Other files always count as readable. */
+export function isReadableConfig(filePath: string): boolean {
+  try {
+    const text = readTextForEdit(filePath) ?? "";
+    if (/\.jsonc?$/.test(filePath)) parseJsonLoose(text);
+    if (filePath.endsWith(".toml")) parseToml(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function envPresent(name: string): boolean {

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -130,6 +131,51 @@ function readOpenCodeMaps(data: Record<string, unknown>): {
   return { data, enabled, disabled };
 }
 
+/**
+ * The new `mcp` section. The maps hold only the fields every tool shares, so servers
+ * that did not change are taken from the file as they are, and a changed one keeps
+ * the fields the maps do not have.
+ */
+function openCodeSection(
+  current: unknown,
+  enabled: Record<string, McpServerEntry>,
+  disabled: Record<string, McpServerEntry>,
+): Record<string, unknown> {
+  const before = (current ?? {}) as Record<string, unknown>;
+  const names = new Set([before, enabled, disabled].flatMap((map) => Object.keys(map)));
+  const out: Record<string, unknown> = {};
+  for (const name of names) {
+    const old = before[name];
+    const isEntry = !!old && typeof old === "object";
+    const entry = enabled[name] ?? disabled[name];
+    if (!entry) {
+      // Deleted, unless it never was a server entry.
+      if (!isEntry) out[name] = old;
+      continue;
+    }
+    const next = adaptMcpForOpenCode(entry, name in enabled);
+    if (isEntry) out[name] = updateOpenCodeEntry(old as McpServerEntry, entry, next);
+    else out[name] = next;
+  }
+  return out;
+}
+
+function updateOpenCodeEntry(
+  old: McpServerEntry,
+  entry: McpServerEntry,
+  next: McpServerEntry,
+): McpServerEntry {
+  // Another kind of server, or a Claude-style entry: nothing of the old one fits.
+  if (old["type"] !== next["type"] || typeof old["command"] === "string") return next;
+  if (isDeepStrictEqual(adaptMcpFromOpenCode(old), entry)) {
+    const unchanged = isOpenCodeMcpEnabled(old) === next["enabled"];
+    return unchanged ? old : { ...old, enabled: next["enabled"] };
+  }
+  const extra = { ...old };
+  for (const key of ["command", "environment", "url", "headers", "timeout"]) dropKey(extra, key);
+  return { ...extra, ...next };
+}
+
 function writeJsonMaps(
   configPath: string,
   data: Record<string, unknown>,
@@ -138,12 +184,7 @@ function writeJsonMaps(
   tool = "",
 ): void {
   if (tool === "opencode") {
-    const mcp: Record<string, McpServerEntry> = {};
-    for (const [name, entry] of Object.entries(enabled))
-      mcp[name] = adaptMcpForOpenCode(entry, true);
-    for (const [name, entry] of Object.entries(disabled))
-      mcp[name] = adaptMcpForOpenCode(entry, false);
-    data[OPENCODE_MCP_KEY] = mcp;
+    data[OPENCODE_MCP_KEY] = openCodeSection(data[OPENCODE_MCP_KEY], enabled, disabled);
     delete data["mcpServers"];
     dropKey(data, DISABLED_KEY);
   } else {

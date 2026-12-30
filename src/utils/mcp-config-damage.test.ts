@@ -17,7 +17,7 @@ Object.assign(process.env, {
   COPILOT_HOME: root,
   XDG_CONFIG_HOME: root,
 });
-const { getMcpConfigPath, parseJsonLoose } = await import("./config.js");
+const { getMcpConfigPath, isReadableConfig, parseJsonLoose } = await import("./config.js");
 const { deleteMcpServer, listMcpServersDetailed, setMcpServerEnabled, upsertMcpServer } =
   await import("./mcp-edit.js");
 const { writeMcpServers } = await import("./mcp-sync.js");
@@ -267,5 +267,52 @@ describe("Codex config.toml", () => {
       assert.deepEqual(readCodexMcpServers(codexPath), { ...servers, two });
     }
     assert.ok(existsSync(`${codexPath}.bak`));
+  });
+});
+
+describe("other OpenCode servers", () => {
+  const servers = {
+    a: { type: "local", command: ["run"], enabled: true, note: "mine" },
+    b: { type: "remote", url: "https://b", oauth: { scope: "x" } },
+    c: "not a server",
+  };
+  const read = () =>
+    (JSON.parse(readFileSync(openCodePath, "utf-8")) as { mcp: Record<string, unknown> }).mcp;
+
+  beforeEach(() => {
+    put(openCodePath, JSON.stringify({ mcp: servers }));
+  });
+
+  it("keep every field when one server is toggled, added or deleted", () => {
+    assert.deepEqual(setMcpServerEnabled("opencode", "a", false), { success: true });
+    assert.deepEqual(read(), { ...servers, a: { ...servers.a, enabled: false } });
+    assert.deepEqual(upsertMcpServer("opencode", "d", { command: "new" }), { success: true });
+    assert.deepEqual(read()["b"], servers.b);
+    assert.deepEqual(deleteMcpServer("opencode", "a"), { success: true });
+    assert.deepEqual(Object.keys(read()), ["b", "c", "d"]);
+    assert.deepEqual(read()["b"], servers.b);
+  });
+
+  it("an edited server keeps the fields the editor does not show", () => {
+    upsertMcpServer("opencode", "b", { url: "https://new" });
+    assert.deepEqual(read()["b"], { ...servers.b, url: "https://new", enabled: true });
+    upsertMcpServer("opencode", "b", { command: "local" });
+    assert.deepEqual(read()["b"], { type: "local", command: ["local"], enabled: true });
+  });
+});
+
+describe("isReadableConfig", () => {
+  it("is false only for a JSON or TOML file with a syntax error", () => {
+    const check = (name: string, text: string) => {
+      const path = join(root, name);
+      writeFileSync(path, text);
+      return isReadableConfig(path);
+    };
+    assert.equal(check("a.json", '{ "a": 1 }'), true);
+    assert.equal(check("a.json", '{ "a": '), false);
+    assert.equal(check("a.jsonc", "{ // note\n}"), true);
+    assert.equal(check("a.toml", "a = 1\n"), true);
+    assert.equal(check("a.toml", "a = [\n"), false);
+    assert.equal(check("a.md", "{"), true);
   });
 });
