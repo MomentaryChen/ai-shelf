@@ -216,6 +216,24 @@ function mergeDailyCost(
   return { daily: merged, totalCostUsd };
 }
 
+/**
+ * The last `span` days with data from the 28-day reports. Totals and models cover those
+ * days only, so they match the daily chart. Null when the reports are empty.
+ */
+export function summarizeCopilotReports(orgText: string, userText: string, span: number) {
+  const dayRecords = parseReportPayload(orgText).flatMap((row) => extractDayRecords(row));
+  const credits = aggregateCredits(userText ? extractUserRows(userText) : []);
+  const allDays = mergeDailyCost(aggregateOrgDays(dayRecords).daily, credits).daily;
+  if (allDays.length === 0) return null;
+
+  const dates = new Set(allDays.slice(-span).map((d) => d.date));
+  const { daily, ...rest } = aggregateOrgDays(
+    dayRecords.filter((record) => dates.has(record.day?.slice(0, 10) ?? "")),
+  );
+  const creditsInSpan = new Map([...credits].filter(([date]) => dates.has(date)));
+  return { ...rest, ...mergeDailyCost(daily, creditsInSpan) };
+}
+
 export async function testCopilotPat(pat: string): Promise<void> {
   await githubGet("/user", pat);
 }
@@ -255,23 +273,9 @@ export async function fetchCopilotUsage(
       ).catch(() => ""),
     ]);
 
-    const dayRecords = parseReportPayload(orgText).flatMap((row) => extractDayRecords(row));
-    const userRows = userText ? extractUserRows(userText) : [];
-    const { daily, byModel, totalInputTokens, totalOutputTokens } = aggregateOrgDays(dayRecords);
-    const { daily: mergedDaily, totalCostUsd } = mergeDailyCost(daily, aggregateCredits(userRows));
-
-    if (mergedDaily.length === 0) {
-      throw new Error("No Copilot usage data in enterprise report");
-    }
-
-    return {
-      daily: mergedDaily.slice(-span),
-      byModel,
-      totalCostUsd,
-      totalInputTokens,
-      totalOutputTokens,
-      authSourceKey: "usage.copilot.auth.enterprise.title",
-    };
+    const summary = summarizeCopilotReports(orgText, userText, span);
+    if (!summary) throw new Error("No Copilot usage data in enterprise report");
+    return { ...summary, authSourceKey: "usage.copilot.auth.enterprise.title" };
   }
 
   const org = await resolveOrg(pat, creds.org);
@@ -286,21 +290,9 @@ export async function fetchCopilotUsage(
     ).catch(() => ""),
   ]);
 
-  const dayRecords = parseReportPayload(orgText).flatMap((row) => extractDayRecords(row));
-  const userRows = userText ? extractUserRows(userText) : [];
-  const { daily, byModel, totalInputTokens, totalOutputTokens } = aggregateOrgDays(dayRecords);
-  const { daily: mergedDaily, totalCostUsd } = mergeDailyCost(daily, aggregateCredits(userRows));
-
-  if (mergedDaily.length === 0) {
+  const summary = summarizeCopilotReports(orgText, userText, span);
+  if (!summary) {
     throw new Error("No Copilot usage data — enable Copilot usage metrics for your organization");
   }
-
-  return {
-    daily: mergedDaily.slice(-span),
-    byModel,
-    totalCostUsd,
-    totalInputTokens,
-    totalOutputTokens,
-    authSourceKey: "usage.copilot.auth.org.title",
-  };
+  return { ...summary, authSourceKey: "usage.copilot.auth.org.title" };
 }
