@@ -221,7 +221,9 @@ import {
   readProfilePaneDrag,
   shouldShowSavedTerminalPreview,
   visiblePanes,
+  withProfilePaneCount,
 } from "../terminal/profile-pane-display";
+import { parseProfileCacheKey } from "../terminal/background-profile-panes";
 import { applyAppTheme, useAppThemeRevision } from "../app-theme";
 import {
   profileAccentMarkerStyle,
@@ -389,7 +391,10 @@ function ChatTabInner({
   const [sidebarMotionEpoch, setSidebarMotionEpoch] = useState(0);
   const [sidebarForest, setSidebarForest] = useState<ProfileForest | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
-  const [busyClosePaneId, setBusyClosePaneId] = useState<string | null>(null);
+  /** Pane whose "still busy, close?" question is open; its profile may leave the screen meanwhile. */
+  const [busyClose, setBusyClose] = useState<{ profileKey: string | null; paneId: string } | null>(
+    null,
+  );
   const [handoffPaneId, setHandoffPaneId] = useState<string | null>(null);
   /**
    * Extra view windows of this window's profiles. Their panes stay in the profile
@@ -1028,21 +1033,7 @@ function ChatTabInner({
   // avoid full forest IPC on every split/close.
   useEffect(() => {
     if (!activeProfile?.id) return;
-    setSidebarForest((prev) => {
-      if (!prev) return prev;
-      let changed = false;
-      const groups = prev.groups.map((g) => ({
-        ...g,
-        profiles: g.profiles.map((p) => {
-          if (p.id !== activeProfile.id) return p;
-          const nextTerminals = panes.length === 0 ? [] : p.terminals;
-          if (p.paneCount === panes.length && nextTerminals === p.terminals) return p;
-          changed = true;
-          return { ...p, paneCount: panes.length, terminals: nextTerminals };
-        }),
-      }));
-      return changed ? { ...prev, groups } : prev;
-    });
+    setSidebarForest((prev) => prev && withProfilePaneCount(prev, activeProfile.id, panes.length));
   }, [activeProfile?.id, panes.length]);
 
   useEffect(() => {
@@ -1443,7 +1434,7 @@ function ChatTabInner({
       if (!opts?.skipConfirm) {
         const status = paneAgentStates[paneId];
         if (status && isPaneAgentBusy(status)) {
-          setBusyClosePaneId(paneId);
+          setBusyClose({ profileKey: activeProfileKeyRef.current, paneId });
           return;
         }
       }
@@ -2154,6 +2145,8 @@ function ChatTabInner({
       activeProfile?.id,
       isPaneMinimized,
       layout,
+      // getProfilePanes reads the stashed profiles from a ref.
+      backgroundProfilePanes,
       minimizedPaneIds,
       data,
     ],
@@ -2506,9 +2499,7 @@ function ChatTabInner({
       if (hit.where === "active") {
         closePaneAndRemember(hit.pane.id);
       } else {
-        const entry = closedPaneEntry(hit.pane, getProfileLayoutByKey(hit.profileKey), null);
-        setClosedPanes((prev) => pushClosedPane(prev, hit.profileKey, entry));
-        closeProfilePane(hit.profileKey, hit.pane.id);
+        closeProfilePaneAndRemember(hit.profileKey, hit.pane.id);
       }
       return { requestId, ok: true };
     } catch {
@@ -2608,9 +2599,24 @@ function ChatTabInner({
       performClosePane(paneId);
       return;
     }
-    closePaneInStashedProfile(paneId, (workspaceId, profileId) =>
+    const closed = closePaneInStashedProfile(paneId, (workspaceId, profileId) =>
       profileByKey(`${workspaceId}:${profileId}`),
     );
+    if (!closed) return;
+    // Without live panes the sidebar lists the saved ones: do not show the closed pane as such.
+    const left = collectPanes(getProfileLayoutByKey(profileKey)).length;
+    const { profileId } = parseProfileCacheKey(profileKey);
+    setSidebarForest((prev) => prev && withProfilePaneCount(prev, profileId, left));
+  }
+
+  /** `closePaneAndRemember` for a pane of any profile, on screen or stashed. */
+  function closeProfilePaneAndRemember(profileKey: string, paneId: string) {
+    const tree = getProfileLayoutByKey(profileKey);
+    const pane = findPane(tree, paneId);
+    // Closed meanwhile (its process ended, or from the phone).
+    if (!pane) return;
+    setClosedPanes((prev) => pushClosedPane(prev, profileKey, closedPaneEntry(pane, tree, null)));
+    closeProfilePane(profileKey, paneId);
   }
 
   /** Rename a pane wherever its profile is (active layout or stashed). */
@@ -3195,8 +3201,16 @@ function ChatTabInner({
           );
         }}
         onTerminalClose={(profileId, terminalId) => {
-          if (activeProfile?.id !== profileId) return;
-          closePane(terminalId);
+          if (activeProfile?.id === profileId) {
+            closePane(terminalId);
+            return;
+          }
+          const profile = allProfiles.find((p) => p.id === profileId);
+          if (!profile) return;
+          const profileKey = profileKeyOf(profile);
+          const status = paneAgentStates[terminalId];
+          if (status && isPaneAgentBusy(status)) setBusyClose({ profileKey, paneId: terminalId });
+          else closeProfilePaneAndRemember(profileKey, terminalId);
         }}
         onTerminalMinimize={(profileId, terminalId) => {
           if (activeProfile?.id !== profileId) return;
@@ -3408,12 +3422,15 @@ function ChatTabInner({
         onSave={activeProfile ? saveCommandToProfile : undefined}
       />
       <BusyPaneCloseDialog
-        open={busyClosePaneId !== null}
-        onCancel={() => setBusyClosePaneId(null)}
+        open={busyClose !== null}
+        onCancel={() => setBusyClose(null)}
         onConfirm={() => {
-          const paneId = busyClosePaneId;
-          setBusyClosePaneId(null);
-          if (paneId) closePaneAndRemember(paneId);
+          setBusyClose(null);
+          if (busyClose?.profileKey) {
+            closeProfilePaneAndRemember(busyClose.profileKey, busyClose.paneId);
+          } else if (busyClose) {
+            closePaneAndRemember(busyClose.paneId);
+          }
         }}
       />
       <ConfirmDialog

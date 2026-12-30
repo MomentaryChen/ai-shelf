@@ -181,6 +181,9 @@ export function useProfileWorkspace(
     const generation = (persistGenerationRef.current.get(key) ?? 0) + 1;
     persistGenerationRef.current.set(key, generation);
     const layoutNode = node !== undefined ? node : layoutRef.current;
+    // The switch on screen belongs to the active profile; a stashed one keeps its own.
+    const liveBroadcast =
+      activeProfileRef.current?.id === target.id ? broadcastRef.current : undefined;
     const collected = layoutNode ? collectPanes(layoutNode).slice(0, MAX_GROUP_PANES) : [];
     const existing = await loadGroupSnapshot(target.workspaceId, target.id);
     if (persistGenerationRef.current.get(key) !== generation) return;
@@ -192,7 +195,8 @@ export function useProfileWorkspace(
       defaultTool: existing?.defaultTool ?? target.defaultTool ?? "claude",
       panes: collected.length > 0 ? serialized.panes : [],
       layout: collected.length > 1 ? serialized.layout : null,
-      broadcastInput: broadcastRef.current,
+      broadcastInput:
+        liveBroadcast ?? existing?.broadcastInput ?? target.broadcastInput ?? false,
       accentColor: existing?.accentColor ?? target.accentColor ?? null,
       savedCommands: existing?.savedCommands ?? target.savedCommands ?? [],
       updatedAt: new Date().toISOString(),
