@@ -54,6 +54,17 @@ test("adding panes splits width evenly", async () => {
         await page.screenshot({ path: test.info().outputPath(`after-${n}-panes.png`) });
       }
     }
+
+    // Layouts over 4 panes used to be refused by the store, without an error.
+    const savedPanes = () =>
+      page.evaluate(async () => {
+        const { forest } = await window.api.profileGroupGetForest();
+        const group = forest!.groups[0]!;
+        const profile = group.profiles.find((p) => p.name === "Even Split")!;
+        const saved = await window.api.wsGroupLayoutGet(group.id, profile.id);
+        return saved.snapshot?.panes.length;
+      });
+    await expect.poll(savedPanes, { timeout: 10_000 }).toBe(8);
   } finally {
     await app?.close();
   }

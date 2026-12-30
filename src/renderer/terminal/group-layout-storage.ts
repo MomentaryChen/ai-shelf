@@ -3,6 +3,7 @@ import type { SerializedLayoutNode } from "./layout-serialize";
 export const GROUP_LAYOUTS_KEY = "ai-inventory-group-layouts";
 export const LAST_ACTIVE_GROUP_KEY = "ai-inventory-last-active-group";
 
+/** Must not exceed `MAX_LAYOUT_PANES` in packages/cli, or bigger layouts are not saved. */
 export const MAX_GROUP_PANES = 8;
 
 export interface GroupLayoutSnapshot {
@@ -40,7 +41,8 @@ export async function saveGroupSnapshot(
   groupId: string,
   snapshot: GroupLayoutSnapshot,
 ): Promise<void> {
-  await window.api.wsGroupLayoutSave(workspaceId, groupId, snapshot);
+  const r = await window.api.wsGroupLayoutSave(workspaceId, groupId, snapshot);
+  if (!r.success) console.error("[layout] Could not save the profile layout:", r.error);
   // Backward-compatibility: keep writing legacy localStorage snapshot map for older builds.
   try {
     const key = groupKey(workspaceId, groupId);
