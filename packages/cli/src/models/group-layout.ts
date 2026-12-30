@@ -10,6 +10,9 @@ export const SavedCommandSnippetSchema = z.object({
 
 export type SavedCommandSnippet = z.infer<typeof SavedCommandSnippetSchema>;
 
+/** Most panes one saved layout holds; the desktop app allows as many on screen (`MAX_GROUP_PANES`). */
+export const MAX_LAYOUT_PANES = 8;
+
 export const SavedPaneSlotSchema = z.object({
   tool: z.string().min(1),
   cwd: z.string(),
@@ -37,7 +40,7 @@ export type SerializedLayoutNode =
 export const GroupLayoutSnapshotSchema = z.object({
   defaultCwd: z.string(),
   defaultTool: z.string().min(1).optional().default("claude"),
-  panes: z.array(SavedPaneSlotSchema).max(4),
+  panes: z.array(SavedPaneSlotSchema).max(MAX_LAYOUT_PANES),
   layout: z.custom<SerializedLayoutNode | null>().nullable(),
   broadcastInput: z.boolean().optional().default(false),
   accentColor: z.string().nullable().optional(),
@@ -54,7 +57,7 @@ export type SavedPaneSlot = z.infer<typeof SavedPaneSlotSchema>;
 export type GroupLayoutSnapshot = z.infer<typeof GroupLayoutSnapshotSchema>;
 
 export const GroupLayoutMetaSchema = z.object({
-  paneCount: z.number().int().min(0).max(4),
+  paneCount: z.number().int().min(0).max(MAX_LAYOUT_PANES),
   defaultCwd: z.string(),
   defaultTool: z.string().optional().default("claude"),
   broadcastInput: z.boolean().optional().default(false),

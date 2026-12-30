@@ -157,12 +157,10 @@ import { LayoutPresetMenu } from "./LayoutPresetMenu";
 import { PaneHandoffDialog, type HandoffPane } from "./PaneHandoffDialog";
 import {
   collectPanes,
-  equalizeRunAroundPane,
   findPane,
   mapPanesInTree,
   removePaneFromTree,
   movePaneInTree,
-  splitPaneInTree,
   updateSplitRatio,
   type LayoutNode,
   type PaneInfo,
@@ -198,6 +196,13 @@ import {
   type PaneView,
 } from "../terminal/pane-views";
 import type { PaneDropZone } from "../terminal/pane-drop-zone";
+import {
+  commitSpawnedPane,
+  insertSpawnedPane,
+  respawnPaneInHost,
+} from "../terminal/pane-spawn-commit";
+import { deleteThenDiscard } from "../terminal/profile-delete";
+import { RestoreFailedPane } from "./RestoreFailedPane";
 import {
   closedPaneEntry,
   countClosedPanes,
@@ -595,6 +600,8 @@ function ChatTabInner({
     isRestoring,
     migrationDone,
     activateProfile,
+    getActiveProfile,
+    paneSpawnHost,
     restoreLastProfile,
     discardProfileSessions,
     syncActiveProfile,
@@ -609,7 +616,6 @@ function ChatTabInner({
     displayLayout,
     isPaneMinimized,
     focusPaneInDisplay,
-    showPaneInDisplay,
     placePaneInDisplay,
     minimizePane,
     unminimizePanes,
@@ -629,6 +635,7 @@ function ChatTabInner({
     settings.workingDir,
     broadcastInput,
     viewHooks,
+    respawningPaneIdsRef,
   );
   const activeProfileKey = activeProfile ? profileKeyOf(activeProfile) : null;
   const activeProfileKeyRef = useRef(activeProfileKey);
@@ -801,9 +808,11 @@ function ChatTabInner({
 
   const handoffTargets = useMemo(() => {
     if (!layout) return [];
-    return withoutPoppedOut(visiblePanes(layout, minimizedPaneIds), poppedOutPaneIds).map((pane) =>
-      toHandoffPane(pane, paneLabels[pane.id] ?? paneDisplayLabel(pane), paneAgentStates[pane.id]),
-    );
+    return withoutPoppedOut(visiblePanes(layout, minimizedPaneIds), poppedOutPaneIds)
+      .filter((pane) => !pane.restoreFailed)
+      .map((pane) =>
+        toHandoffPane(pane, paneLabels[pane.id] ?? paneDisplayLabel(pane), paneAgentStates[pane.id]),
+      );
   }, [layout, minimizedPaneIds, poppedOutPaneIds, paneLabels, paneAgentStates]);
   const handoffSource = handoffPaneId
     ? (handoffTargets.find((pane) => pane.id === handoffPaneId) ?? null)
@@ -1148,13 +1157,24 @@ function ChatTabInner({
         /** Conversation to resume (history "Resume in new pane"); bypasses the resume setting. */
         resumeAgentSessionId?: string;
         taskRun?: TaskRunStart;
+        /** Only add the pane while this profile is the open one (after awaiting a switch to it). */
+        profileId?: string;
       },
     ): Promise<PaneInfo | null> => {
       if (isRestoring()) {
         setTerminalError(t("chat.err.restoringWait"));
         return null;
       }
-      if (!canAddPane) {
+      // From the workspace refs, not this render: callers await a profile switch first.
+      const profile = getActiveProfile();
+      if (opts?.profileId && profile?.id !== opts.profileId) return null;
+      // Still opening: its saved panes must be in place first, or the new one replaces them.
+      await paneSpawnHost(profile).settle();
+      if (getActiveProfile()?.id !== profile?.id) return null;
+      const paneCount = profile
+        ? getProfilePanes(profile.id).length
+        : collectPanes(layoutRef.current).length;
+      if (paneCount >= maxPanes) {
         setTerminalError(t("chat.err.maxPanes", { max: maxPanes }));
         return null;
       }
@@ -1162,11 +1182,12 @@ function ChatTabInner({
         setTerminalError(t("chat.err.apiNotReady"));
         return null;
       }
+      const focusedAtStart = profile ? getProfileFocusedPaneId(profile.id) : focusedPaneId;
 
       const spawned = await spawnPaneResilient(
         tool || "shell",
         resolveCwd(cwd),
-        activeRemoteRef.current,
+        profile?.remote ?? null,
         opts?.initialInput || opts?.resumeAgentSessionId
           ? {
               ...(opts.initialInput
@@ -1183,32 +1204,30 @@ function ChatTabInner({
       const pane =
         opts?.taskId && spawned.tool === tool ? { ...spawned, taskId: opts.taskId } : spawned;
 
-      setLayout((prev) => {
-        if (!prev) return { kind: "pane", pane };
-        const targetId = splitTargetId ?? focusedPaneId ?? collectPanes(prev)[0]?.id;
-        if (!targetId) return { kind: "pane", pane };
-        return equalizeRunAroundPane(splitPaneInTree(prev, targetId, direction, pane), pane.id);
-      });
-      setFocusedPaneId(pane.id);
-      if (activeProfile) {
-        if (opts?.keepOthersVisible && splitTargetId) {
-          unminimizePanes(activeProfile.id, [pane.id, splitTargetId]);
-        } else {
-          showPaneInDisplay(activeProfile.id, pane.id);
-        }
-      }
-      return pane;
+      // The user may have switched profile meanwhile: the pane joins the one it was opened for.
+      const placed = await commitSpawnedPane(
+        paneSpawnHost(profile, {
+          focusPaneId: pane.id,
+          showPaneIds:
+            opts?.keepOthersVisible && splitTargetId ? [pane.id, splitTargetId] : [pane.id],
+        }),
+        pane.sessionId,
+        (prev) =>
+          insertSpawnedPane(prev, pane, [splitTargetId, focusedAtStart], direction, maxPanes),
+      );
+      return placed ? pane : null;
     },
     [
-      canAddPane,
       maxPanes,
       isRestoring,
       resolveCwd,
       spawnPaneResilient,
       focusedPaneId,
-      activeProfile,
-      showPaneInDisplay,
-      unminimizePanes,
+      getActiveProfile,
+      getProfilePanes,
+      getProfileFocusedPaneId,
+      paneSpawnHost,
+      t,
     ],
   );
 
@@ -1216,46 +1235,48 @@ function ChatTabInner({
   const addPaneRef = useRef(addPane);
   addPaneRef.current = addPane;
 
+  /** A pane of the profile on screen, with that profile (its restart must land there). */
+  const locateActivePane = useCallback(
+    (paneId: string): { profile: ProfileInfo | null; pane: PaneInfo } | null => {
+      const profile = getActiveProfile();
+      const open = profile ? getProfilePanes(profile.id) : collectPanes(layoutRef.current);
+      const pane = open.find((p) => p.id === paneId);
+      return pane ? { profile, pane } : null;
+    },
+    [getActiveProfile, getProfilePanes],
+  );
+
   const respawnPaneWithCwd = useCallback(
     async (paneId: string, cwdOverride?: string): Promise<boolean> => {
-      const layoutNow = layoutRef.current;
-      const victim = layoutNow ? findPane(layoutNow, paneId) : null;
-      if (!victim) return false;
+      const hit = locateActivePane(paneId);
+      if (!hit) return false;
+      const { profile, pane: victim } = hit;
       const cwd = cwdOverride?.trim() || victim.cwd || resolveCwd();
       if (respawningPaneIdsRef.current.has(paneId)) return false;
       respawningPaneIdsRef.current.add(paneId);
-      const title = victim.title;
       const tool = victim.tool;
       try {
-        window.api.ptyKill(victim.sessionId);
-        // Main resumes only when the transcript exists for the new cwd, else starts fresh.
-        const next = await spawnPaneResilient(tool, cwd, activeRemoteRef.current, {
-          resumeAgentSessionId: victim.agentSessionId,
-        });
-        if (!next) {
-          setTerminalError(
-            (prev) =>
-              prev ?? t("chat.err.sessionDead", { tool }),
-          );
-          return false;
-        }
-        setTerminalError(null);
-        setLayout((prev) =>
-          prev
-            ? mapPanesInTree(prev, (p) =>
-                p.id === paneId
-                  ? { ...next, id: paneId, cwd, title, ...keepTaskLink(victim, next) }
-                  : p,
-              )
-            : prev,
+        const result = await respawnPaneInHost(
+          paneSpawnHost(profile, { focusPaneId: paneId }),
+          victim,
+          cwd,
+          // Main resumes only when the transcript exists for the new cwd, else starts fresh.
+          () =>
+            spawnPaneResilient(tool, cwd, profile?.remote ?? null, {
+              resumeAgentSessionId: victim.agentSessionId,
+            }),
         );
-        setFocusedPaneId(paneId);
+        if (result === "failed") {
+          setTerminalError((prev) => prev ?? t("chat.err.sessionDead", { tool }));
+        }
+        if (result !== "ok") return false;
+        setTerminalError(null);
         return true;
       } finally {
         respawningPaneIdsRef.current.delete(paneId);
       }
     },
-    [spawnPaneResilient, resolveCwd, t],
+    [locateActivePane, paneSpawnHost, spawnPaneResilient, resolveCwd, t],
   );
 
   /**
@@ -1265,40 +1286,28 @@ function ChatTabInner({
   const respawnPane = useCallback(
     async (paneId: string, opts?: { newConversation?: boolean }) => {
       if (respawningPaneIdsRef.current.has(paneId)) return;
-      const layoutNow = layoutRef.current;
-      const victim = layoutNow ? findPane(layoutNow, paneId) : null;
-      if (!victim) return;
+      const hit = locateActivePane(paneId);
+      if (!hit) return;
+      const { profile, pane: victim } = hit;
       respawningPaneIdsRef.current.add(paneId);
-      const title = victim.title;
       const cwd = victim.cwd || resolveCwd();
       const tool = victim.tool;
       try {
-        window.api.ptyKill(victim.sessionId);
-        const next = await spawnPaneResilient(tool, cwd, activeRemoteRef.current, {
-          resumeAgentSessionId: opts?.newConversation ? undefined : victim.agentSessionId,
-        });
-        if (!next) {
-          setTerminalError(
-            (prev) =>
-              prev ?? t("chat.err.sessionDead", { tool }),
-          );
-          return;
-        }
-        setTerminalError(null);
-        setLayout((prev) =>
-          prev
-            ? mapPanesInTree(prev, (p) =>
-                p.id === paneId
-                  ? { ...next, id: paneId, cwd: cwd || next.cwd, title, ...keepTaskLink(victim, next) }
-                  : p,
-              )
-            : prev,
+        const result = await respawnPaneInHost(paneSpawnHost(profile), victim, cwd, () =>
+          spawnPaneResilient(tool, cwd, profile?.remote ?? null, {
+            resumeAgentSessionId: opts?.newConversation ? undefined : victim.agentSessionId,
+          }),
         );
+        if (result === "failed") {
+          setTerminalError((prev) => prev ?? t("chat.err.sessionDead", { tool }));
+        } else if (result === "ok") {
+          setTerminalError(null);
+        }
       } finally {
         respawningPaneIdsRef.current.delete(paneId);
       }
     },
-    [spawnPaneResilient, resolveCwd, t],
+    [locateActivePane, paneSpawnHost, spawnPaneResilient, resolveCwd, t],
   );
 
   const renamePane = useCallback((paneId: string, title: string) => {
@@ -1359,14 +1368,16 @@ function ChatTabInner({
         setTerminalError(t("chat.err.restoringWait"));
         return;
       }
-      if (!canAddPane) {
+      const profile = getActiveProfile();
+      if (profile ? getProfilePanes(profile.id).length >= maxPanes : !canAddPane) {
         setTerminalError(t("chat.err.maxPanes", { max: maxPanes }));
         return;
       }
       const picked = await window.api.pickFolder(cwdHint?.trim() || resolveCwd() || undefined);
-      if (!picked) return;
+      // The folder was picked for that profile; drop it if another one was opened meanwhile.
+      if (!picked || getActiveProfile()?.id !== profile?.id) return;
       recordDirHistory(picked);
-      const tool = resolveInstalledLaunchTool(activeProfile?.defaultTool ?? availableTools[0], data);
+      const tool = resolveInstalledLaunchTool(profile?.defaultTool ?? availableTools[0], data);
       const created = await addPane(tool, picked);
       if (!created) {
         setTerminalError((prev) => prev ?? t("chat.err.cannotOpen"));
@@ -1378,10 +1389,12 @@ function ChatTabInner({
       maxPanes,
       resolveCwd,
       recordDirHistory,
-      activeProfile?.defaultTool,
+      getActiveProfile,
+      getProfilePanes,
       availableTools,
       data,
       addPane,
+      t,
     ],
   );
 
@@ -1646,13 +1659,19 @@ function ChatTabInner({
     setAddingTerminal(true);
     setTerminalError(null);
     try {
-      if (activeProfile?.id !== profile.id) {
-        await handleActivateProfile(profile);
+      let opened: { cwd: string } | undefined;
+      if (getActiveProfile()?.id !== profile.id) {
+        opened = await handleActivateProfile(profile);
+        // It failed (shown already), or the user moved on to another profile.
+        if (getActiveProfile()?.id !== profile.id) return;
       }
-      const cwd = profile.defaultCwd?.trim() || getProfileDefaultCwd() || undefined;
+      const cwd = profile.defaultCwd?.trim() || getProfileDefaultCwd() || opened?.cwd;
       const created = await addPane(
         resolveInstalledLaunchTool(profile.defaultTool, data),
         cwd || undefined,
+        undefined,
+        "horizontal",
+        { profileId: profile.id },
       );
       if (!created) {
         setTerminalError((prev) => prev ?? t("chat.err.cannotOpen"));
@@ -1756,8 +1775,11 @@ function ChatTabInner({
     setAddingTerminal(true);
     setTerminalError(null);
     try {
-      if (profile && activeProfile?.id !== profile.id) {
-        await handleActivateProfile(profile);
+      let opened: { cwd: string } | undefined;
+      if (profile && getActiveProfile()?.id !== profile.id) {
+        opened = await handleActivateProfile(profile);
+        // The user moved on to another profile while this one was opening.
+        if (getActiveProfile()?.id !== profile.id) return { ok: false, reason: "busy" };
         // Opening the profile may have restored the task's terminal from its saved layout.
         const restored = id
           ? getProfilePanes(profile.id).find((p) => p.taskId === id)
@@ -1767,9 +1789,10 @@ function ChatTabInner({
           return { ok: true };
         }
       }
-      const cwd = profile?.defaultCwd?.trim() || getProfileDefaultCwd() || undefined;
+      const cwd = profile?.defaultCwd?.trim() || getProfileDefaultCwd() || opened?.cwd || undefined;
       const created = await addPane(launchTool, cwd, undefined, "horizontal", {
         initialInput: prompt,
+        ...(profile ? { profileId: profile.id } : {}),
         ...(id
           ? {
               taskId: id,
@@ -1814,7 +1837,7 @@ function ChatTabInner({
         withoutPoppedOut(
           getProfilePanes(profileId),
           hiddenPaneIds(viewsRef.current, profileKeyOf(profile)),
-        );
+        ).filter((p) => !p.restoreFailed);
       let targetPanes = docked();
       if (targetPanes.length === 0) {
         await handleNewTerminalRef.current(profile);
@@ -1996,12 +2019,46 @@ function ChatTabInner({
 
   const profileLabel = activeProfile?.name ?? null;
 
+  /** End a deleted profile's terminals; when it was open, no profile is open afterwards. */
   function handleProfileDeleted(profileId: string) {
+    if (getActiveProfile()?.id === profileId) setBroadcastInput(false);
     discardProfileSessions(profileId);
-    if (activeProfile?.id !== profileId) return;
-    setLayout(null);
-    setFocusedPaneId(null);
-    setBroadcastInput(false);
+    lastActiveByGroupRef.current = Object.fromEntries(
+      Object.entries(lastActiveByGroupRef.current).filter(([, id]) => id !== profileId),
+    );
+  }
+
+  async function deleteProfileGroup(groupId: string) {
+    const r = await deleteThenDiscard({
+      remove: () => window.api.profileGroupDelete(groupId),
+      profileIds: () => {
+        const open = getActiveProfile();
+        return [
+          ...allProfiles.filter((p) => p.workspaceId === groupId).map((p) => p.id),
+          ...backgroundProfilePanesRef.current
+            .filter((b) => b.workspaceId === groupId)
+            .map((b) => b.profileId),
+          ...(open?.workspaceId === groupId ? [open.id] : []),
+        ];
+      },
+      discard: handleProfileDeleted,
+    });
+    if (!r.ok) setTerminalError(t("chat.err.deleteProfileGroup", { msg: r.error }));
+    await refreshSidebarForest();
+  }
+
+  async function deleteProfile(profileId: string) {
+    setSettingsBusy(true);
+    const r = await deleteThenDiscard({
+      remove: () => window.api.profileDelete(profileId),
+      profileIds: () => [profileId],
+      discard: handleProfileDeleted,
+    });
+    setSettingsBusy(false);
+    // Closed on failure too: the error shows in the terminal area behind the dialog.
+    setSettingsProfileId(null);
+    if (!r.ok) setTerminalError(t("chat.err.deleteProfile", { msg: r.error }));
+    await refreshSidebarForest();
   }
 
   const sidebarGroups = useMemo(
@@ -2179,9 +2236,12 @@ function ChatTabInner({
     [layout, poppedOutPaneIds],
   );
 
+  /** For view windows: a pane that could not be started has no terminal, so it stays (or returns) here. */
   const lookupProfilePane = useCallback(
-    (profileKey: string, paneId: string): PaneInfo | null =>
-      findPane(getProfileLayoutByKey(profileKey), paneId),
+    (profileKey: string, paneId: string): PaneInfo | null => {
+      const pane = findPane(getProfileLayoutByKey(profileKey), paneId);
+      return pane?.restoreFailed ? null : pane;
+    },
     [getProfileLayoutByKey],
   );
 
@@ -2502,7 +2562,9 @@ function ChatTabInner({
 
   /** Drag released off this window, or "Open in new window": main decides, then sends a move intent. */
   function popOutPane(paneId: string, trigger: PanePopOutTrigger, size?: PanePopOutSize) {
-    if (!activeProfile || !layoutRef.current || !findPane(layoutRef.current, paneId)) return;
+    const pane = layoutRef.current ? findPane(layoutRef.current, paneId) : null;
+    // A pane that could not be restored has no terminal to show in another window.
+    if (!activeProfile || !pane || pane.restoreFailed) return;
     let paneSize = size;
     if (!paneSize) {
       const rect = document
@@ -3084,7 +3146,8 @@ function ChatTabInner({
           const profile = sidebarForest?.groups.flatMap((g) => g.profiles).find((p) => p.id === profileId);
           if (!profile) return;
           void (async () => {
-            if (activeProfile?.id !== profile.id) await handleActivateProfile(profile);
+            if (getActiveProfile()?.id !== profile.id) await handleActivateProfile(profile);
+            if (getActiveProfile()?.id !== profile.id) return;
             const hint =
               profile.defaultCwd?.trim() ||
               getProfileDefaultCwd() ||
@@ -3361,11 +3424,7 @@ function ChatTabInner({
         onConfirm={() => {
           const group = pendingDeleteGroup;
           setPendingDeleteGroup(null);
-          if (!group) return;
-          void (async () => {
-            await window.api.profileGroupDelete(group.id);
-            await refreshSidebarForest();
-          })();
+          if (group) void deleteProfileGroup(group.id);
         }}
       />
       <ConfirmDialog
@@ -3378,15 +3437,7 @@ function ChatTabInner({
         onConfirm={() => {
           const profile = pendingDeleteProfile;
           setPendingDeleteProfile(null);
-          if (!profile) return;
-          void (async () => {
-            setSettingsBusy(true);
-            await window.api.profileDelete(profile.id);
-            setSettingsBusy(false);
-            handleProfileDeleted(profile.id);
-            setSettingsProfileId(null);
-            await refreshSidebarForest();
-          })();
+          if (profile) void deleteProfile(profile.id);
         }}
       />
     </>
@@ -3442,6 +3493,8 @@ function ChatTabInner({
 
   /** One kept xterm per session, portaled into its host node (see TerminalHostSlot). */
   const keptTerminals = keptTerminalPanes.map((pane) => {
+    // No PTY to attach to: the pane shows RestoreFailedPane instead.
+    if (pane.restoreFailed) return null;
     const shown = shownSessionIds.has(pane.sessionId);
     return createPortal(
       <EmbeddedTerminal
@@ -3555,9 +3608,17 @@ function ChatTabInner({
         }}
         onPopOutPane={(paneId, trigger, size) => popOutPane(paneId, trigger, size)}
         onSendPane={setHandoffPaneId}
-        renderTerminal={(pane) => (
-          <TerminalHostSlot key={pane.sessionId} node={terminalHosts.get(pane.sessionId)} />
-        )}
+        renderTerminal={(pane) =>
+          pane.restoreFailed ? (
+            <RestoreFailedPane
+              pane={pane}
+              onRetry={() => void respawnPane(pane.id)}
+              onClose={() => closePane(pane.id)}
+            />
+          ) : (
+            <TerminalHostSlot key={pane.sessionId} node={terminalHosts.get(pane.sessionId)} />
+          )
+        }
       />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-chrome-border-subtle px-4 py-6 text-center text-[12px] text-chrome-text-dim">

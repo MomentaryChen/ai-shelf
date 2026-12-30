@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, shell, dialog, Menu, clipboard, session } 
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 import { join, normalize, dirname, basename } from "node:path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { execSync, spawn } from "node:child_process";
@@ -49,7 +49,8 @@ import {
 } from "./agent-session.js";
 import { stopCodexSessionWatch, watchCodexSession } from "./codex-session-watch.js";
 import { createCursorChat } from "./cursor-create-chat.js";
-import { wslSessionTranscriptExists } from "./agent-worktree-folder.js";
+import { distroFromCwd } from "../shared/open-folder-targets.js";
+import { createSessionLaunchClaims, wslSessionTranscriptExists } from "./wsl-claude-session.js";
 import {
   forgetAgentSessionUsage,
   shouldTrackPaneUsage,
@@ -1498,6 +1499,9 @@ ipcMain.handle("open-external", async (_event, url: string) => {
 const PLAIN_SHELL_TOOL_ID = "shell";
 
 const PTY_SESSIONS = new Map<string, import("node-pty").IPty>();
+/** Bumped when quit kills every PTY, so a launch still waiting on WSL does not add one after. */
+let ptyTeardowns = 0;
+const claimSessionLaunch = createSessionLaunchClaims();
 const PTY_OUTPUT_BUFFERS = new Map<string, PtyChunkBuffer>();
 
 /** Session metadata kept after exit so the status bar can show pid / shell / size / exit. */
@@ -1876,11 +1880,21 @@ function broadcastPtyAgentSession(sessionId: string, agentSessionId: string) {
   }
 }
 
-function resolvePtyWorkDir(cwd?: string): { ok: true; dir: string } | { ok: false; error: string } {
+async function resolvePtyWorkDir(
+  cwd?: string,
+): Promise<{ ok: true; dir: string } | { ok: false; error: string }> {
   const trimmed = cwd?.trim();
   if (!trimmed) return { ok: true, dir: homedir() };
   const dir = normalize(trimmed);
-  if (existsSync(dir)) return { ok: true, dir };
+  // Touching a folder in a stopped distro boots it, so that check must not block.
+  const inDistro = process.platform === "win32" && distroFromCwd(dir) !== null;
+  const exists = inDistro
+    ? await access(dir).then(
+        () => true,
+        () => false,
+      )
+    : existsSync(dir);
+  if (exists) return { ok: true, dir };
   return { ok: false, error: `Directory not found: ${trimmed}` };
 }
 
@@ -2006,10 +2020,31 @@ ipcMain.handle(
       if (converted.ok) localCwd = converted.result;
     }
 
+    const inWsl = shell === "wsl";
+    const resumeId =
+      typeof spawnOptions?.agentSession?.resumeId === "string"
+        ? spawnOptions.agentSession.resumeId
+        : undefined;
+    // The saved conversation to look up inside the distro, when the plan below may resume it.
+    const wslResumeId =
+      inWsl &&
+      !remote &&
+      tool === "claude" &&
+      isValidAgentSessionId(resumeId) &&
+      !userArgsControlSession(tool, extraArgs)
+        ? resumeId
+        : undefined;
+    // A WSL launch can wait seconds for the distro to boot; the checks before
+    // the PTY starts drop it when nobody wants it any more.
+    const wslLaunch =
+      inWsl && !remote && process.platform === "win32"
+        ? { claim: claimSessionLaunch(wslResumeId), teardowns: ptyTeardowns }
+        : null;
+
     // The pane cwd of a remote profile is a remote path (remote.cwd); the local ssh process starts in home.
     const workDirResult = remote
       ? { ok: true as const, dir: jumpConfig?.dir ?? homedir() }
-      : resolvePtyWorkDir(localCwd);
+      : await resolvePtyWorkDir(localCwd);
     if (!workDirResult.ok) {
       return { success: false, error: workDirResult.error };
     }
@@ -2033,20 +2068,18 @@ ipcMain.handle(
     // it is then kept for the run record only and not returned to the pane.
     const wantsSession = !!spawnOptions?.agentSession || !!taskRun;
     const pinForPane = !!spawnOptions?.agentSession;
-    const inWsl = shell === "wsl";
     const cursorAgent = tool === "agent" || tool === "cursor-agent";
-    const resumeId =
-      typeof spawnOptions?.agentSession?.resumeId === "string"
-        ? spawnOptions.agentSession.resumeId
-        : undefined;
     const cursorProjectsDir = join(homedir(), ".cursor", "projects");
+    // Read before planning: the lookup is async and the plan is not.
+    const wslTranscript = wslResumeId
+      ? await wslSessionTranscriptExists(wslDistro, wslResumeId)
+      : false;
+    if (wslTranscript === "unknown") {
+      console.warn("[pty-spawn] WSL did not answer; resuming without checking the transcript");
+    }
     const transcriptExists = (id: string) => {
-      if (tool === "claude") {
-        return inWsl
-          ? wslSessionTranscriptExists(wslDistro, id)
-          : claudeTranscriptExists(claudeConfigDir, workDir, id);
-      }
-      if (inWsl) return false;
+      if (inWsl) return wslTranscript;
+      if (tool === "claude") return claudeTranscriptExists(claudeConfigDir, workDir, id);
       if (tool === "codex") return codexTranscriptExists(codexHome(), workDir, id);
       if (cursorAgent) return cursorTranscriptExists(cursorProjectsDir, workDir, id);
       return false;
@@ -2099,6 +2132,14 @@ ipcMain.handle(
 
     const cmd: string = shellOnly ? "" : (resolveToolLaunchCommand(tool, launchArgs) ?? "");
     if (!shellOnly && !cmd) return { success: false, error: `Unknown tool: ${tool}` };
+
+    // Nothing below awaits, so these still hold when the PTY is registered.
+    if (wslLaunch) {
+      const newest = wslLaunch.claim.settle();
+      if (!newest || _event.sender.isDestroyed() || wslLaunch.teardowns !== ptyTeardowns) {
+        return { success: false, error: "The terminal was closed or restarted while WSL was starting" };
+      }
+    }
 
     // Date.now() alone collides when the same tool spawns twice in one ms.
     const sessionId = `${tool}-${Date.now()}-${randomUUID().slice(0, 8)}`;
@@ -2858,6 +2899,13 @@ ipcMain.handle("ws-group-layout-get", (_e, workspaceId: string, groupId: string)
   }
 });
 
+/**
+ * A backup was imported and the app is about to relaunch. The windows still show the
+ * old profiles, so nothing they save may reach the restored database.
+ */
+let backupImported = false;
+const BACKUP_IMPORTED_ERROR = "A backup was imported; restart the app to continue";
+
 ipcMain.handle(
   "ws-group-layout-save",
   (
@@ -2866,6 +2914,7 @@ ipcMain.handle(
     groupId: string,
     snapshot: GroupLayoutSnapshot,
   ) => {
+    if (backupImported) return { success: false, error: BACKUP_IMPORTED_ERROR };
     try {
       const saved = saveGroupLayout(workspaceId, groupId, snapshot);
       return { success: true, snapshot: saved };
@@ -2876,6 +2925,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle("ws-group-layout-set-active", (_e, workspaceId: string, groupId: string) => {
+  if (backupImported) return { success: false, error: BACKUP_IMPORTED_ERROR };
   try {
     setLastActiveGroup(workspaceId, groupId);
     refreshTrayMenu();
@@ -3085,6 +3135,7 @@ ipcMain.handle("import-backup", async () => {
     if (canceled || !filePaths[0]) return { success: false, canceled: true as const };
 
     const manifest = applyBackup(readFileSync(filePaths[0]));
+    backupImported = true;
     return {
       success: true,
       localStorage: manifest.localStorage,
@@ -3399,11 +3450,12 @@ function tearDownOnQuit(): void {
     try { proc.kill(); } catch { /* already dead */ }
   }
   PTY_SESSIONS.clear();
+  ptyTeardowns += 1;
   closeWorkspaceContext();
 }
 
 app.on("before-quit", (e) => {
-  if (profileLayoutFlushDone) {
+  if (profileLayoutFlushDone || backupImported) {
     tearDownOnQuit();
     return;
   }

@@ -940,6 +940,11 @@ export const en = {
   "pane.reopenClosed.named": "Reopen closed pane: {name}",
   "pane.reopenClosed.empty": "No recently closed panes",
   "pane.reopenClosed.alreadyOpen": "That conversation is already open in another pane",
+  "pane.restoreFailed.title": "Couldn't restore this terminal ({tool})",
+  "pane.restoreFailed.desc":
+    "Its folder may be missing or unavailable. The pane stays in your saved layout until you close it. Click the folder in the pane header to pick another one.",
+  "pane.restoreFailed.retry": "Try again",
+  "pane.restoreFailed.close": "Close pane",
   "pane.closeBusyTitle": "Close this pane?",
   "pane.closeBusyConfirm":
     "This pane still has an agent running or waiting for input. Closing it will stop the process.",
@@ -1311,6 +1316,8 @@ export const en = {
     "Terminal session expired and could not restart ({tool}). Close this pane and use + Terminal.",
   "chat.err.cannotOpen": "Couldn't open the terminal — press F12 to check the Console for details",
   "chat.err.enableProfile": "Could not activate profile: {msg}",
+  "chat.err.deleteProfile": "Could not delete profile: {msg}",
+  "chat.err.deleteProfileGroup": "Could not delete profile group: {msg}",
   "chat.panesLeft": "{count} panes left",
   "chat.panesLeftOne": "1 pane left",
   "chat.panesLeftTitle": "Room for {count} more (limit is {max} panes per profile)",
