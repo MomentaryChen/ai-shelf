@@ -38,7 +38,7 @@ export function registerSyncHandlers(): void {
     if (!partial || typeof partial !== "object") {
       return { ok: false as const, error: "Invalid meta" };
     }
-    const meta = writeSyncMeta(partial as Partial<SyncMeta>);
+    const meta = writeSyncMeta(partial);
     return { ok: true as const, meta };
   });
 
@@ -49,7 +49,7 @@ export function registerSyncHandlers(): void {
         return { ok: false as const, error: "not_signed_in" };
       }
       const state = await pullRemoteSyncStateMain(auth.user.uid);
-      return { ok: true as const, state: state as CloudSyncStateDoc | null };
+      return { ok: true as const, state: state };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return { ok: false as const, error: message };

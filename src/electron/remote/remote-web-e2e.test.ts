@@ -154,7 +154,7 @@ class Browser {
       ws.on("error", () => {});
       ws.on("close", (code) => this.closes.push(code));
       this.sockets.push(ws);
-      return ws as unknown as SocketLike;
+      return ws;
     },
     isOnline: () => true,
     listen: () => () => {},

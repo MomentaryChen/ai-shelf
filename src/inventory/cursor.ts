@@ -121,9 +121,9 @@ export async function detectCursor(opts: DetectOptions = {}): Promise<ProviderEn
   for (const p of mcpConfigPaths) {
     const data = tryReadJson<Record<string, unknown>>(p);
     if (data && typeof data === "object") {
-      const servers = (data as Record<string, unknown>)["mcpServers"];
+      const servers = data["mcpServers"];
       if (servers && typeof servers === "object") {
-        mcpServers.push(...Object.keys(servers as object));
+        mcpServers.push(...Object.keys(servers));
       }
     }
   }

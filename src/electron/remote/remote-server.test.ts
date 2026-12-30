@@ -806,7 +806,7 @@ describe("remote server", () => {
 
     const setCookie = polled.headers["set-cookie"];
     assert.equal(setCookie?.length, 1);
-    const attrs = setCookie![0].split("; ");
+    const attrs = setCookie[0].split("; ");
     const token = decodeURIComponent(attrs[0].slice(REMOTE_COOKIE_NAME.length + 1));
     assert.equal(auth.authenticate(token)?.id, device.id);
     assert.deepEqual(

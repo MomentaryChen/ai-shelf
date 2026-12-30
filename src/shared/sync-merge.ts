@@ -72,21 +72,21 @@ export function mergeSyncBundles(local: SyncBundle, remote: SyncBundle): SyncBun
     remote.profileGroups,
     (g) => g.updatedAt,
     (g) => g.id,
-  ) as SyncProfileGroup[];
+  );
 
   const profiles = pickNewer(
     local.profiles,
     remote.profiles,
     (p) => p.updatedAt,
     (p) => p.id,
-  ) as SyncProfile[];
+  );
 
   const layouts = pickNewer(
     local.layouts,
     remote.layouts,
     (l) => l.snapshot.updatedAt,
     (l) => l.profileId,
-  ) as SyncLayout[];
+  );
 
   const preferences = mergePreferences(local.preferences, remote.preferences);
 

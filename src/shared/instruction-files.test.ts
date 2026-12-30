@@ -210,7 +210,7 @@ describe("front-matter", () => {
     const text = "---\r\ndescription: x\r\nglobs: *.ts\r\n---\r\nBody\r\n";
     const s = splitFrontMatter(text);
     assert.equal(s.frontMatter, "---\r\ndescription: x\r\nglobs: *.ts\r\n---\r\n");
-    assert.equal(s.frontMatter! + s.body, text);
+    assert.equal(s.frontMatter + s.body, text);
   });
 
   it("keeps a BOM with the front-matter", () => {
