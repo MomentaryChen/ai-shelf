@@ -95,14 +95,18 @@ function normalizeSlashes(p: string): string {
   return p.replace(/\\/g, "/");
 }
 
+/** Path of `target` relative to `home`, or null when it is not under it (`/home/al` vs `/home/alice`). */
+function tailUnderHome(home: string, target: string): string | null {
+  const base = normalizeSlashes(home).replace(/\/+$/, "");
+  if (!target.toLowerCase().startsWith(`${base.toLowerCase()}/`)) return null;
+  return target.slice(base.length + 1);
+}
+
 /** Stable zip key for an absolute file path (home → `home/…`). */
 export function archiveKeyForFile(absPath: string): string {
-  const home = normalizeSlashes(homedir());
   const normalized = normalizeSlashes(absPath);
-  if (normalized.toLowerCase().startsWith(home.toLowerCase())) {
-    const tail = normalized.slice(home.length).replace(/^\//, "");
-    return `files/home/${tail}`;
-  }
+  const tail = tailUnderHome(homedir(), normalized);
+  if (tail !== null) return `files/home/${tail}`;
   return `files/abs/${normalized.replace(/:/g, "_")}`;
 }
 
@@ -153,10 +157,8 @@ function safeRestoreTarget(
   }
 
   if (sourceHome && entry.absolutePath) {
-    const homeNorm = normalizeSlashes(sourceHome);
-    const absNorm = normalizeSlashes(entry.absolutePath);
-    if (absNorm.toLowerCase().startsWith(homeNorm.toLowerCase())) {
-      const tail = absNorm.slice(homeNorm.length).replace(/^\//, "");
+    const tail = tailUnderHome(sourceHome, normalizeSlashes(entry.absolutePath));
+    if (tail !== null) {
       if (!isSafeRelativeTail(tail)) return null;
       const target = join(home, ...tail.split("/"));
       return isWithin(home, target) ? target : null;
@@ -537,9 +539,25 @@ export function diffConfigSnapshots(idA: string, idB: string): ConfigSnapshotDif
   };
 }
 
+/**
+ * The stored bundle, never the live files. Its own manifest is kept for the
+ * entries: on an imported snapshot the stored manifest.json has paths remapped to
+ * this machine, which no longer match `sourceHome` and would stop another
+ * machine from restoring skills. Only the snapshot's identity is updated.
+ */
 export function exportConfigSnapshotBundle(id: string): Buffer {
-  const manifest = loadManifest(id);
-  return buildBundleZip(manifest);
+  const stored = loadManifest(id);
+  const files = unzipSync(new Uint8Array(loadBundle(id)));
+  const embedded = files["manifest.json"];
+  const manifest: ConfigSnapshotManifest = {
+    ...(embedded ? parseManifest(Buffer.from(embedded).toString("utf-8")) : stored),
+    id: stored.id,
+    label: stored.label,
+    createdAt: stored.createdAt,
+    appVersion: stored.appVersion,
+  };
+  files["manifest.json"] = strToU8(JSON.stringify(manifest, null, 2));
+  return Buffer.from(zipSync(files));
 }
 
 export function importConfigSnapshotBundle(
