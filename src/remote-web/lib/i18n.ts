@@ -59,6 +59,9 @@ export interface Messages {
   unreachableBody: string;
   retry: string;
 
+  crashedTitle: string;
+  crashedBody: string;
+
   outdatedTitle: string;
   outdatedBody: string;
   reload: string;
@@ -231,6 +234,10 @@ const en: Messages = {
   unreachableBody:
     "Check that the computer is on, AI Shelf is running and this phone can reach it (same VPN or network).",
   retry: "Try again",
+
+  crashedTitle: "Something went wrong",
+  crashedBody:
+    "This page ran into a problem. Reload it to keep going. Terminals on the computer keep running.",
 
   outdatedTitle: "Reload needed",
   outdatedBody: "AI Shelf was updated on the computer. Reload this page to keep going.",
@@ -413,6 +420,9 @@ const zh: Messages = {
   unreachableTitle: "無法連上電腦",
   unreachableBody: "請確認電腦已開機、AI Shelf 正在執行，且這支手機連得到它（同一個 VPN 或網路）。",
   retry: "再試一次",
+
+  crashedTitle: "發生問題",
+  crashedBody: "這個頁面發生問題。請重新載入以繼續使用，電腦上的終端機會繼續執行。",
 
   outdatedTitle: "需要重新載入",
   outdatedBody: "電腦上的 AI Shelf 已更新。請重新載入此頁面以繼續使用。",

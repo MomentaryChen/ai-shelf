@@ -3,7 +3,7 @@ import { detectAll, detectTool } from "../inventory/index.js";
 type Options = { json: boolean };
 
 export async function runInventory(args: string[], opts: Options) {
-  const [sub, ...rest] = args;
+  const [sub] = args;
 
   if (!sub) {
     return showOverview(opts);
@@ -36,7 +36,17 @@ async function showOverview(opts: Options) {
   console.log("\n  AI Shelf\n");
 
   // Capability matrix table
-  const header = padRow("TOOL", "STATUS", "AUTH", "MCP", "MODEL", "CTX", "STREAM", "TOOLS", "SKILLS");
+  const header = padRow(
+    "TOOL",
+    "STATUS",
+    "AUTH",
+    "MCP",
+    "MODEL",
+    "CTX",
+    "STREAM",
+    "TOOLS",
+    "SKILLS",
+  );
   console.log(header);
   console.log("  " + "─".repeat(90));
 
@@ -55,8 +65,8 @@ async function showOverview(opts: Options) {
         e.available ? ctx : "—",
         e.available && e.capabilities.streaming ? "yes" : "—",
         e.available && e.capabilities.toolCalls ? "yes" : "—",
-        e.available ? skills : "—"
-      )
+        e.available ? skills : "—",
+      ),
     );
   }
 
@@ -91,7 +101,13 @@ async function showOverview(opts: Options) {
 async function showModels(opts: Options) {
   const entries = await detectAll();
   if (opts.json) {
-    console.log(JSON.stringify(entries.map((e) => ({ tool: e.tool, model: e.model, capabilities: e.capabilities })), null, 2));
+    console.log(
+      JSON.stringify(
+        entries.map((e) => ({ tool: e.tool, model: e.model, capabilities: e.capabilities })),
+        null,
+        2,
+      ),
+    );
     return;
   }
   console.log("\n  Models\n");
@@ -101,7 +117,9 @@ async function showModels(opts: Options) {
   if (installed.length > 0) {
     console.log("  已安裝:\n");
     for (const e of installed) {
-      const ctx = e.capabilities.contextTokens ? `${Math.round(e.capabilities.contextTokens / 1000)}k ctx` : "";
+      const ctx = e.capabilities.contextTokens
+        ? `${Math.round(e.capabilities.contextTokens / 1000)}k ctx`
+        : "";
       console.log(`  ✓ ${e.tool.padEnd(16)} ${(e.model ?? "default").padEnd(24)} ${ctx}`);
     }
   }
@@ -117,7 +135,13 @@ async function showModels(opts: Options) {
 async function showSkills(opts: Options) {
   const entries = await detectAll({ quick: true });
   if (opts.json) {
-    console.log(JSON.stringify(entries.map((e) => ({ tool: e.tool, skills: e.skills })), null, 2));
+    console.log(
+      JSON.stringify(
+        entries.map((e) => ({ tool: e.tool, skills: e.skills })),
+        null,
+        2,
+      ),
+    );
     return;
   }
   console.log("\n  Skills\n");
@@ -133,7 +157,13 @@ async function showSkills(opts: Options) {
 async function showMcp(opts: Options) {
   const entries = await detectAll({ quick: true });
   if (opts.json) {
-    console.log(JSON.stringify(entries.map((e) => ({ tool: e.tool, mcp: e.mcp })), null, 2));
+    console.log(
+      JSON.stringify(
+        entries.map((e) => ({ tool: e.tool, mcp: e.mcp })),
+        null,
+        2,
+      ),
+    );
     return;
   }
   console.log("\n  MCP Servers\n");
@@ -165,7 +195,13 @@ async function showMcp(opts: Options) {
 async function showConfig(opts: Options) {
   const entries = await detectAll({ quick: true });
   if (opts.json) {
-    console.log(JSON.stringify(entries.map((e) => ({ tool: e.tool, config: e.config })), null, 2));
+    console.log(
+      JSON.stringify(
+        entries.map((e) => ({ tool: e.tool, config: e.config })),
+        null,
+        2,
+      ),
+    );
     return;
   }
   console.log("\n  Config Files\n");
@@ -204,7 +240,9 @@ async function showToolDetail(tool: string, opts: Options) {
   console.log(`    Version:      ${entry.version ?? "—"}`);
   console.log(`    Auth:         ${entry.auth}`);
   console.log(`    Model:        ${entry.model ?? "default"}`);
-  console.log(`    Context:      ${entry.capabilities.contextTokens ? `${Math.round(entry.capabilities.contextTokens / 1000)}k` : "—"}`);
+  console.log(
+    `    Context:      ${entry.capabilities.contextTokens ? `${Math.round(entry.capabilities.contextTokens / 1000)}k` : "—"}`,
+  );
   console.log(`    Streaming:    ${entry.capabilities.streaming ? "yes" : "no"}`);
   console.log(`    Tool calls:   ${entry.capabilities.toolCalls ? "yes" : "no"}`);
   console.log(`    MCP:          ${entry.mcp.supported ? "yes" : "no"}`);

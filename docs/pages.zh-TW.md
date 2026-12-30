@@ -100,6 +100,7 @@ Profile 的檢視視窗用側欄列出自己的終端機：標題下是資料夾
 
 - 建立、重新命名、刪除與排序 Profile
 - 點選齒輪開啟 **Profile 設定**：顯示名稱、**預設工作目錄**（含資料夾挑選）、**預設啟動工具**、**同步輸入至所有 terminal**（廣播輸入至多個窗格）、主題強調色
+- 同一個對話框的 **連線（WSL／SSH）** 分頁：讓這個 Profile 的所有終端機透過 SSH 執行，在 Windows 上也可以在 WSL 中執行。**所有 terminal 在 WSL 中開啟** 只讓這個 Profile 使用你選的發行版，不影響「設定」裡的全域 shell。選定發行版後，預設工作目錄可以填 Linux 路徑，例如 `/home/you/project`。AI CLI 要安裝在該發行版裡。已開啟的窗格維持原連線，關閉後重開才會套用
 - 側欄底部的 **Settings** 會開啟 **Terminal Settings** 視窗（見下文）
 
 ### Terminal Settings 視窗
@@ -111,6 +112,10 @@ Profile 的檢視視窗用側欄列出自己的終端機：標題下是資料夾
 | **Working directory**            | 下拉選單含 `~ (home directory)` 與最近路徑；**Browse…** 挑選資料夾；最多記住 **10** 筆；**Clear history** 清空列表 |
 | **External terminal preference** | 與主畫面上外部終端機選項相同，以按鈕群組呈現                                                                       |
 | **Terminal background**          | 背景預設組（Windows Terminal、App theme、Pure black、PowerShell blue、VS Code）與自訂色碼                          |
+
+### 遠端存取
+
+設定裡的 **遠端存取** 分類可以讓已配對的手機瀏覽器查看開啟中的終端機並輸入內容，預設為關閉。有裝置連線時，標題列會顯示數量，點一下可以中斷某台裝置的連線。設定方式、配對與安全性請見[遠端存取](remote-access.zh-TW.md)。
 
 ### 工具列（已選擇 Profile 時）
 
@@ -350,23 +355,23 @@ Quick scan 會先回傳基本資料，再在背景 enrich。例：**Cursor** 可
 
 **Tools** 是頂層模式（左側為工具面板列表）。目前尚無專用截圖；日後擴大截圖涵蓋範圍後可用 `pnpm gen:docs-assets` 補齊。
 
-| 面板            | 用途                                                        |
-| --------------- | ----------------------------------------------------------- |
-| **Codec**       | 雜湊／編碼／解碼／圖片 Base64                               |
-| **Crypto**      | AES／RSA／ECDSA 輔助                                        |
-| **Time**        | 時間戳與時區轉換                                            |
-| **Cron**        | Cron 表達式輔助                                             |
-| **Regex**       | 測試／取代（含預設）                                        |
-| **JSON**        | 格式化／壓縮                                                |
-| **Markdown**    | 預覽（含 Mermaid 程式碼區塊）                               |
-| **Mermaid**     | 圖表編輯器：範本、即時預覽、SVG 匯出                        |
-| **YAML ↔ JSON** | YAML 與 JSON 互轉                                           |
-| **JWT**         | 解碼／檢視 token                                            |
-| **UUID**        | 產生／驗證 UUID 與 NanoID                                   |
-| **Diff**        | 並排文字比對                                                |
-| **System**      | 即時 cpu、記憶體、網路與 gpu                                |
-| **Ports**       | 查誰佔用埠，必要時可停止該行程                              |
-| **WSL**         | Windows ↔ WSL 路徑轉換、發行版列表／IP、常用 `wsl.exe` 指令 |
+| 面板            | 用途                                                         |
+| --------------- | ------------------------------------------------------------ |
+| **Codec**       | 雜湊／編碼／解碼／圖片 Base64                                |
+| **Crypto**      | AES／RSA／ECDSA 輔助                                         |
+| **Time**        | 時間戳與時區轉換                                             |
+| **Cron**        | Cron 表達式輔助                                              |
+| **Regex**       | 測試／取代（含預設）                                         |
+| **JSON**        | 格式化／壓縮                                                 |
+| **Markdown**    | 預覽（含 Mermaid 程式碼區塊）                                |
+| **Mermaid**     | 圖表編輯器：範本、即時預覽、SVG 匯出                         |
+| **YAML ↔ JSON** | YAML 與 JSON 互轉                                            |
+| **JWT**         | 解碼／檢視 token                                             |
+| **UUID**        | 產生／驗證 UUID 與 NanoID                                    |
+| **Diff**        | 並排文字比對                                                 |
+| **System**      | 即時負載、最耗資源的行程（可停止）與 AI 報告                 |
+| **Ports**       | 執行中的開發伺服器：搜尋、開啟或停止，包含 WSL 裡的          |
+| **WSL**         | 發行版狀態、shell、檔案、IP 與停止；路徑轉換；`wsl.exe` 指令 |
 
 雙欄 Tools 版面會依容器查詢在較窄視窗自動調整。
 

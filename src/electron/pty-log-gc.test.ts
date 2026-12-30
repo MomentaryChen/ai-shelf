@@ -88,7 +88,7 @@ describe("selectPtyLogsToDelete", () => {
         protectedSessionIds: NONE,
       },
     );
-    assert.deepEqual(out, [a[2]!.name]);
+    assert.deepEqual(out, [a[2].name]);
   });
 
   it("protected logs count toward the per-tool cap", () => {

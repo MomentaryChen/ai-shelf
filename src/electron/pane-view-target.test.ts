@@ -66,7 +66,7 @@ describe("resolvePaneDropTarget", () => {
   });
 
   it("rejects a same-profile view that belongs to another origin window", () => {
-    const otherOrigin: DropWindow = { ...viewA, id: 12, originId: 2 } as DropWindow;
+    const otherOrigin: DropWindow = { ...viewA, id: 12, originId: 2 };
     assert.deepEqual(resolvePaneDropTarget({ x: 2100, y: 200 }, [otherOrigin], fromOrigin), {
       kind: "reject",
       windowId: 12,
@@ -89,7 +89,7 @@ describe("resolvePaneDropTarget", () => {
     const overlapping: DropWindow = {
       ...viewA,
       bounds: { x: 500, y: 300, width: 800, height: 500 },
-    } as DropWindow;
+    };
     const point = { x: 600, y: 400 };
     // View focused last → it is on top → move into it.
     assert.deepEqual(resolvePaneDropTarget(point, [overlapping, origin], fromOrigin), {

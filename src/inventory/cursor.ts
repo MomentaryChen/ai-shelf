@@ -31,10 +31,12 @@ async function fetchCursorModelIds(toolCmd: string, available: boolean): Promise
         signal: AbortSignal.timeout(8_000),
       });
       if (res.ok) {
-        const data = await res.json() as { data?: { id: string }[] };
+        const data = (await res.json()) as { data?: { id: string }[] };
         models = (data.data ?? []).map((m) => m.id).filter(Boolean);
       }
-    } catch { /* fall through */ }
+    } catch {
+      /* fall through */
+    }
   }
 
   if (models.length === 0 && available) {
@@ -42,7 +44,7 @@ async function fetchCursorModelIds(toolCmd: string, available: boolean): Promise
     if (listResult.ok) {
       models = listResult.stdout
         .split("\n")
-        .map((line) => line.split(" - ")[0].trim())
+        .map((line) => (line.split(" - ")[0] ?? "").trim())
         .filter((id) => id.length > 0 && id !== "Available models" && !id.startsWith("Tip:"));
     }
   }
@@ -81,15 +83,11 @@ function withDefaultModel(models: string[], model: string): string[] {
 export async function detectCursor(opts: DetectOptions = {}): Promise<ProviderEntry> {
   // Probe all candidate commands in parallel; pick the first that responds
   const probes = await Promise.all(
-    ["agent"].map((cmd) =>
-      run(cmd, ["--version"], 5_000).then((r) => ({ cmd, ...r }))
-    )
+    ["agent"].map((cmd) => run(cmd, ["--version"], 5_000).then((r) => ({ cmd, ...r }))),
   );
   const found = probes.find((r) => r.ok);
   const available = !!found;
-  const version = found
-    ? parseCliVersionLine(found.stdout.split("\n")[0] ?? "")
-    : undefined;
+  const version = found ? parseCliVersionLine(found.stdout.split("\n")[0] ?? "") : undefined;
   const toolCmd = found?.cmd ?? "cursor";
 
   // Cursor config paths (per-platform user settings.json)
@@ -97,14 +95,8 @@ export async function detectCursor(opts: DetectOptions = {}): Promise<ProviderEn
     home(".cursor", "mcp.json"),
     cursorUserSettingsPath({ platform: process.platform, env: process.env, homeDir: homedir() }),
   ];
-  const instructionCandidates = [
-    cwd(".cursorrules"),
-    cwd("AGENTS.md"),
-  ];
-  const mcpCandidates = [
-    home(".cursor", "mcp.json"),
-    cwd(".cursor", "mcp.json"),
-  ];
+  const instructionCandidates = [cwd(".cursorrules"), cwd("AGENTS.md")];
+  const mcpCandidates = [home(".cursor", "mcp.json"), cwd(".cursor", "mcp.json")];
 
   // Cursor rules (.cursor/rules/**/*.mdc)
   const cursorRulesDir = cwd(".cursor", "rules");
@@ -129,9 +121,9 @@ export async function detectCursor(opts: DetectOptions = {}): Promise<ProviderEn
   for (const p of mcpConfigPaths) {
     const data = tryReadJson<Record<string, unknown>>(p);
     if (data && typeof data === "object") {
-      const servers = (data as Record<string, unknown>)["mcpServers"];
+      const servers = data["mcpServers"];
       if (servers && typeof servers === "object") {
-        mcpServers.push(...Object.keys(servers as object));
+        mcpServers.push(...Object.keys(servers));
       }
     }
   }
@@ -164,10 +156,7 @@ export async function detectCursor(opts: DetectOptions = {}): Promise<ProviderEn
     },
     config: {
       paths: findExistingPaths(configCandidates),
-      instructionFiles: [
-        ...findExistingPaths(instructionCandidates),
-        ...ruleFiles,
-      ],
+      instructionFiles: [...findExistingPaths(instructionCandidates), ...ruleFiles],
     },
   };
 }
@@ -179,7 +168,6 @@ export async function fetchCursorModelsForEntry(
   const toolCmd = entry.tool === "cursor" ? "agent" : entry.tool;
   const model = entry.model ?? "auto";
   const fetched = await fetchCursorModelIds(toolCmd, entry.available);
-  const base =
-    fetched.length > 0 ? fetched : (entry.models?.length ? entry.models : CURSOR_MODELS);
+  const base = fetched.length > 0 ? fetched : entry.models?.length ? entry.models : CURSOR_MODELS;
   return { models: withDefaultModel(base, model), model };
 }

@@ -51,7 +51,8 @@ export function isTitleBarVisible(bounds: Rect, workAreas: Rect[]): boolean {
 
 /** Work area overlapping the rect most; falls back to the one nearest its center. */
 export function pickWorkArea(bounds: Rect, workAreas: Rect[]): Rect | null {
-  if (workAreas.length === 0) return null;
+  const first = workAreas[0];
+  if (!first) return null;
   let best: Rect | null = null;
   let bestArea = 0;
   for (const wa of workAreas) {
@@ -65,7 +66,7 @@ export function pickWorkArea(bounds: Rect, workAreas: Rect[]): Rect | null {
 
   const cx = bounds.x + bounds.width / 2;
   const cy = bounds.y + bounds.height / 2;
-  let nearest: Rect = workAreas[0];
+  let nearest = first;
   let nearestDist = Infinity;
   for (const wa of workAreas) {
     const dx = Math.max(wa.x - cx, 0, cx - (wa.x + wa.width));

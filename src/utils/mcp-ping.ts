@@ -73,11 +73,7 @@ function extractServerInfo(reply: JsonRpcReply): { serverName?: string; serverVe
   return {};
 }
 
-function pingStdio(
-  name: string,
-  entry: McpServerEntry,
-  timeoutMs: number,
-): Promise<McpPingResult> {
+function pingStdio(name: string, entry: McpServerEntry, timeoutMs: number): Promise<McpPingResult> {
   return new Promise((resolve) => {
     const start = Date.now();
     const command = String(entry["command"]);
@@ -106,7 +102,13 @@ function pingStdio(
         windowsHide: true,
       });
     } catch (err) {
-      resolve({ name, ok: false, transport: "stdio", error: errMsg(err), durationMs: Date.now() - start });
+      resolve({
+        name,
+        ok: false,
+        transport: "stdio",
+        error: errMsg(err),
+        durationMs: Date.now() - start,
+      });
       return;
     }
 
@@ -114,7 +116,12 @@ function pingStdio(
     let buffer = "";
     let stderr = "";
 
-    const finish = (partial: { ok: boolean; error?: string; serverName?: string; serverVersion?: string }) => {
+    const finish = (partial: {
+      ok: boolean;
+      error?: string;
+      serverName?: string;
+      serverVersion?: string;
+    }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -181,10 +188,10 @@ function parseHttpInitialize(text: string): JsonRpcReply | null {
   // Server-Sent Events: one or more `data: {...}` lines.
   if (trimmed.includes("data:")) {
     for (const line of trimmed.split(/\r?\n/)) {
-      const m = line.match(/^data:\s*(.+)$/);
-      if (!m) continue;
+      const payload = line.match(/^data:\s*(.+)$/)?.[1];
+      if (!payload) continue;
       try {
-        const reply = JSON.parse(m[1]!) as JsonRpcReply;
+        const reply = JSON.parse(payload) as JsonRpcReply;
         if (reply.id === 1) return reply;
       } catch {
         /* keep scanning */
@@ -289,8 +296,6 @@ export async function pingToolServers(
 ): Promise<McpPingToolResult> {
   const list = listMcpServersDetailed(tool);
   const enabled = list.servers.filter((s) => s.enabled);
-  const results = await Promise.all(
-    enabled.map((s) => pingMcpServer(s.name, s.entry, timeoutMs)),
-  );
+  const results = await Promise.all(enabled.map((s) => pingMcpServer(s.name, s.entry, timeoutMs)));
   return { tool, configPath: list.configPath, results };
 }

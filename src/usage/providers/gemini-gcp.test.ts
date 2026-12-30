@@ -19,7 +19,10 @@ describe("isQuotaApiUnavailable", () => {
 
   it("matches SERVICE_DISABLED and billing errors", () => {
     assert.equal(isQuotaApiUnavailable("SERVICE_DISABLED: serviceusage.googleapis.com"), true);
-    assert.equal(isQuotaApiUnavailable(new Error("Cloud Quotas API has not been used in project")), true);
+    assert.equal(
+      isQuotaApiUnavailable(new Error("Cloud Quotas API has not been used in project")),
+      true,
+    );
     assert.equal(isQuotaApiUnavailable("The project has no billing account"), true);
   });
 

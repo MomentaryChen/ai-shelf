@@ -1,4 +1,9 @@
-import { normalizeProfileRemote, openDatabase, serializeRemoteJson } from "ai-shelf";
+import {
+  LegacyProfileCopies,
+  normalizeProfileRemote,
+  openDatabase,
+  serializeRemoteJson,
+} from "ai-shelf";
 import { SYNC_BUNDLE_VERSION, type SyncBundle } from "../shared/sync-types.js";
 import { closeWorkspaceContext, getWorkspaceContext } from "./workspace-host.js";
 
@@ -7,7 +12,7 @@ const PREF_LAST_ACTIVE_BY_GROUP = "last_active_by_group";
 
 function isSyncBundle(value: unknown): value is SyncBundle {
   if (!value || typeof value !== "object") return false;
-  const bundle = value as SyncBundle;
+  const bundle = value as Partial<Record<keyof SyncBundle, unknown>>;
   return (
     bundle.version === SYNC_BUNDLE_VERSION &&
     typeof bundle.exportedAt === "string" &&
@@ -119,7 +124,8 @@ function upsertLayout(
     group_id: row.profileId,
     workspace_id: row.workspaceId,
     default_cwd: snapshot.defaultCwd,
-    default_tool: snapshot.defaultTool ?? "claude",
+    // Cloud data may lack it.
+    default_tool: (snapshot.defaultTool as string | undefined) ?? "claude",
     layout_json: snapshot.layout ? JSON.stringify(snapshot.layout) : null,
     panes_json: JSON.stringify(snapshot.panes),
     broadcast_input: snapshot.broadcastInput ? 1 : 0,
@@ -206,7 +212,10 @@ export function applySyncBundle(
       }
       applyPreferences(db, data.preferences, options.replace === true);
     });
-    apply(bundle);
+    // Rows are stored as they arrive, compatibility copies included.
+    new LegacyProfileCopies(db).trackImport(() => {
+      apply(bundle);
+    });
     return { ok: true };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

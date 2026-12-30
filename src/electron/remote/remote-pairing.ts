@@ -555,12 +555,9 @@ export class RemoteAuth {
     this.devices.push(device);
     const evicted: string[] = [];
     while (this.devices.length > REMOTE_MAX_DEVICES) {
-      let oldest = 0;
-      for (let i = 1; i < this.devices.length; i++) {
-        if (this.devices[i].lastSeenAt < this.devices[oldest].lastSeenAt) oldest = i;
-      }
-      evicted.push(this.devices[oldest].id);
-      this.devices.splice(oldest, 1);
+      const oldest = this.devices.reduce((a, b) => (b.lastSeenAt < a.lastSeenAt ? b : a));
+      evicted.push(oldest.id);
+      this.devices.splice(this.devices.indexOf(oldest), 1);
     }
     this.persist();
     if (evicted.length > 0) this.onDropped?.(evicted);
@@ -569,8 +566,9 @@ export class RemoteAuth {
   private dropExpired(now: number): boolean {
     const dropped: string[] = [];
     for (let i = this.devices.length - 1; i >= 0; i--) {
-      if (now - this.devices[i].lastSeenAt > remoteDeviceIdleMs(this.devices[i])) {
-        dropped.push(this.devices[i].id);
+      const device = this.devices[i];
+      if (device && now - device.lastSeenAt > remoteDeviceIdleMs(device)) {
+        dropped.push(device.id);
         this.devices.splice(i, 1);
       }
     }

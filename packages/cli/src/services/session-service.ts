@@ -98,11 +98,7 @@ export class SessionService {
     return sessions.map((s) => this.sessionRuntime.reconcile(s));
   }
 
-  resolveSession(
-    workspaceName: string,
-    groupName: string,
-    sessionName: string,
-  ): SessionModel {
+  resolveSession(workspaceName: string, groupName: string, sessionName: string): SessionModel {
     return this.sessionRuntime.reconcile(this.findSession(workspaceName, groupName, sessionName));
   }
 

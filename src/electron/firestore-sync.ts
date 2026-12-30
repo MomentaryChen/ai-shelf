@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { app } from "electron";
 import type { CloudSyncStateDoc, SyncBundle } from "../shared/sync-types.js";
 import { getAuthUid } from "./auth-service.js";
 import { ensureFreshIdToken } from "./auth-token-refresh.js";
+import { bundledFirebaseConfig } from "./bundled-firebase-config.js";
 
 function loadEnvValue(key: string): string {
   const roots = [process.cwd(), app.isPackaged ? app.getAppPath() : process.cwd()];
@@ -26,25 +26,8 @@ function loadEnvValue(key: string): string {
   return process.env[key]?.trim() ?? "";
 }
 
-let cachedBundledProjectId: string | null | undefined;
-
-function loadBundledProjectId(): string {
-  if (cachedBundledProjectId !== undefined) return cachedBundledProjectId ?? "";
-  cachedBundledProjectId = "";
-  try {
-    const configPath = join(dirname(fileURLToPath(import.meta.url)), "firebase-config.json");
-    if (!existsSync(configPath)) return "";
-    const data = JSON.parse(readFileSync(configPath, "utf8")) as { projectId?: string };
-    const id = data.projectId?.trim();
-    if (id) cachedBundledProjectId = id;
-  } catch {
-    // Fall back to .env / process.env (local dev).
-  }
-  return cachedBundledProjectId ?? "";
-}
-
 function projectId(): string {
-  const id = loadBundledProjectId() || loadEnvValue("VITE_FIREBASE_PROJECT_ID");
+  const id = bundledFirebaseConfig().projectId || loadEnvValue("VITE_FIREBASE_PROJECT_ID");
   if (!id) throw new Error("VITE_FIREBASE_PROJECT_ID is not set");
   return id;
 }
@@ -91,8 +74,9 @@ function bundleFromDocument(doc: FirestoreDocument): CloudSyncStateDoc | null {
 
   if (bundleJson) {
     try {
-      const bundle = JSON.parse(bundleJson) as SyncBundle;
-      if (!bundle || typeof bundle !== "object") return null;
+      const parsed: unknown = JSON.parse(bundleJson);
+      if (!parsed || typeof parsed !== "object") return null;
+      const bundle = parsed as SyncBundle;
       return {
         version: (version ?? bundle.version) as CloudSyncStateDoc["version"],
         revision: revision ?? 0,

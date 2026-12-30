@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { epochToMs, parseTimestampMs, summarizeLocalUsage, toNumber, windowStartMs } from "./local-usage.js";
+import {
+  epochToMs,
+  parseTimestampMs,
+  summarizeLocalUsage,
+  toNumber,
+  windowStartMs,
+} from "./local-usage.js";
 
 const NOW = Date.parse("2026-10-16T12:00:00.000Z");
 
@@ -40,12 +46,47 @@ describe("summarizeLocalUsage", () => {
   it("buckets by UTC day, totals by model, and drops out-of-window or empty records", () => {
     const result = summarizeLocalUsage(
       [
-        { timestampMs: Date.parse("2026-10-16T01:00:00Z"), costUsd: 0.5, inputTokens: 100, outputTokens: 10, model: "a" },
-        { timestampMs: Date.parse("2026-10-16T09:00:00Z"), costUsd: 0.25, inputTokens: 50, outputTokens: 5, model: "b" },
-        { timestampMs: Date.parse("2026-10-14T09:00:00Z"), costUsd: 1, inputTokens: 10, outputTokens: 1, model: "a" },
-        { timestampMs: Date.parse("2026-09-01T09:00:00Z"), costUsd: 9, inputTokens: 9, outputTokens: 9, model: "a" },
-        { timestampMs: Date.parse("2026-10-15T09:00:00Z"), costUsd: 0, inputTokens: 0, outputTokens: 0, model: "a" },
-        { timestampMs: Date.parse("2026-10-15T10:00:00Z"), costUsd: 0, inputTokens: 7, outputTokens: 3 },
+        {
+          timestampMs: Date.parse("2026-10-16T01:00:00Z"),
+          costUsd: 0.5,
+          inputTokens: 100,
+          outputTokens: 10,
+          model: "a",
+        },
+        {
+          timestampMs: Date.parse("2026-10-16T09:00:00Z"),
+          costUsd: 0.25,
+          inputTokens: 50,
+          outputTokens: 5,
+          model: "b",
+        },
+        {
+          timestampMs: Date.parse("2026-10-14T09:00:00Z"),
+          costUsd: 1,
+          inputTokens: 10,
+          outputTokens: 1,
+          model: "a",
+        },
+        {
+          timestampMs: Date.parse("2026-09-01T09:00:00Z"),
+          costUsd: 9,
+          inputTokens: 9,
+          outputTokens: 9,
+          model: "a",
+        },
+        {
+          timestampMs: Date.parse("2026-10-15T09:00:00Z"),
+          costUsd: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          model: "a",
+        },
+        {
+          timestampMs: Date.parse("2026-10-15T10:00:00Z"),
+          costUsd: 0,
+          inputTokens: 7,
+          outputTokens: 3,
+        },
       ],
       7,
       NOW,

@@ -33,16 +33,22 @@ export function registerInstructionFilesHandlers(): void {
     return readInstructionFile(ref, roots);
   });
 
-  ipcMain.handle("instructions-write", (_event, projectDir: unknown, ref: unknown, content: unknown) => {
-    const { roots, error } = rootsFor(projectDir);
-    if (error) return { success: false, error };
-    return writeInstructionFile(ref, content, roots);
-  });
+  ipcMain.handle(
+    "instructions-write",
+    (_event, projectDir: unknown, ref: unknown, content: unknown) => {
+      const { roots, error } = rootsFor(projectDir);
+      if (error) return { success: false, error };
+      return writeInstructionFile(ref, content, roots);
+    },
+  );
 
   ipcMain.handle("instructions-preview-sync", (_event, projectDir: unknown, opts: unknown) => {
     const { roots, error } = rootsFor(projectDir);
     if (error) return { ok: false, error, items: [] };
-    const o = (opts && typeof opts === "object" ? opts : {}) as { source?: unknown; targets?: unknown };
+    const o = (opts && typeof opts === "object" ? opts : {}) as {
+      source?: unknown;
+      targets?: unknown;
+    };
     return previewInstructionSync(o, roots);
   });
 

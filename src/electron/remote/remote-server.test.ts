@@ -806,7 +806,7 @@ describe("remote server", () => {
 
     const setCookie = polled.headers["set-cookie"];
     assert.equal(setCookie?.length, 1);
-    const attrs = setCookie![0].split("; ");
+    const attrs = setCookie[0].split("; ");
     const token = decodeURIComponent(attrs[0].slice(REMOTE_COOKIE_NAME.length + 1));
     assert.equal(auth.authenticate(token)?.id, device.id);
     assert.deepEqual(
@@ -1334,7 +1334,8 @@ describe("remote server", () => {
       client.raw.map((f) => f.isBinary),
       [false, true],
     );
-    assert.doesNotMatch(client.raw[1].data.toString("latin1"), /welcome|Pixel|s1/);
+    // Only long words: ciphertext is random, so a short one such as "s1" shows up by chance.
+    assert.doesNotMatch(client.raw[1].data.toString("latin1"), /welcome|Pixel|sessionId/);
 
     client.ws.close();
     await client.closed;

@@ -4,16 +4,25 @@ import {
   attachProcessNames,
   dedupeAndSortListeners,
   filterListeners,
+  groupListeners,
+  isEphemeralUdp,
+  isLikelyDevServer,
   isProtectedPid,
   listenerKey,
+  listenerUrl,
+  matchesKillTarget,
+  mergeWslListeners,
   netstatToListeners,
   parseLsofFields,
   parseNetstatAno,
+  parsePortKillRequest,
   parsePortQuery,
   parseProcNetTcp,
   parseSsListen,
   parseTasklistCsv,
+  searchListeners,
   splitHostPort,
+  type PortListenerRow,
 } from "./port-listeners.js";
 
 const NETSTAT = `
@@ -236,7 +245,10 @@ describe("listenerKey", () => {
 
 describe("filterListeners / dedupeAndSortListeners", () => {
   it("shows tcp only when no port is set", () => {
-    const rows = attachProcessNames(netstatToListeners(parseNetstatAno(NETSTAT)), parseTasklistCsv(TASKLIST));
+    const rows = attachProcessNames(
+      netstatToListeners(parseNetstatAno(NETSTAT)),
+      parseTasklistCsv(TASKLIST),
+    );
     const all = filterListeners(rows, null);
     assert.equal(
       all.every((row) => row.protocol === "tcp"),
@@ -258,5 +270,140 @@ describe("isProtectedPid", () => {
     assert.equal(isProtectedPid(12345, opts), false);
     assert.equal(isProtectedPid(4, { ...opts, platform: "linux" }), false);
     assert.equal(isProtectedPid(1, { ...opts, platform: "linux" }), true);
+  });
+});
+
+function row(over: Partial<PortListenerRow>): PortListenerRow {
+  return {
+    protocol: "tcp",
+    port: 3000,
+    address: "127.0.0.1",
+    pid: 100,
+    processName: "node.exe",
+    canKill: true,
+    ...over,
+  };
+}
+
+describe("mergeWslListeners", () => {
+  it("lists a socket once although every WSL2 distro reports it", () => {
+    const merged = mergeWslListeners([
+      row({ wslDistro: "work", address: "::", pid: 0, processName: "?" }),
+      row({ wslDistro: "personal", address: "*", pid: 7, processName: "node" }),
+      row({ wslDistro: "work", port: 6041, pid: 0, processName: "?" }),
+      row({ wslDistro: "personal", port: 6041, pid: 0, processName: "?" }),
+    ]);
+    assert.deepEqual(
+      merged.map((r) => [r.port, r.wslDistro, r.pid]),
+      [
+        [3000, "personal", 7],
+        [6041, "work", 0],
+      ],
+    );
+  });
+});
+
+describe("isEphemeralUdp", () => {
+  it("drops client sockets only", () => {
+    assert.equal(isEphemeralUdp({ protocol: "udp", port: 50000 }), true);
+    assert.equal(isEphemeralUdp({ protocol: "udp", port: 5353 }), false);
+    assert.equal(isEphemeralUdp({ protocol: "tcp", port: 60934 }), false);
+  });
+});
+
+describe("groupListeners", () => {
+  it("joins IPv4 and IPv6 sockets of one process, not of two", () => {
+    const groups = groupListeners([
+      row({ address: "0.0.0.0" }),
+      row({ address: "::" }),
+      row({ pid: 200 }),
+    ]);
+    assert.equal(groups.length, 2);
+    assert.deepEqual(groups[0]?.addresses, ["0.0.0.0", "::"]);
+  });
+
+  it("hides the relay only when the WSL owner is listed", () => {
+    const relay = row({ processName: "wslrelay.exe", canKill: false });
+    const owner = row({ wslDistro: "Ubuntu", pid: 7, processName: "node" });
+    assert.deepEqual(
+      groupListeners([relay, owner]).map((g) => g.processName),
+      ["node"],
+    );
+    assert.equal(groupListeners([relay]).length, 1);
+  });
+});
+
+describe("isLikelyDevServer", () => {
+  it("keeps runtimes, databases and WSL servers, drops system listeners", () => {
+    assert.equal(isLikelyDevServer(row({ port: 49288 })), true);
+    assert.equal(isLikelyDevServer(row({ processName: "python3.12", port: 9999 })), true);
+    assert.equal(isLikelyDevServer(row({ processName: "?", port: 6041, wslDistro: "a" })), true);
+    assert.equal(isLikelyDevServer(row({ processName: "?", port: 53, wslDistro: "a" })), false);
+    assert.equal(isLikelyDevServer(row({ processName: "svchost.exe", port: 5000 })), false);
+    assert.equal(isLikelyDevServer(row({ processName: "System", port: 445 })), false);
+    assert.equal(isLikelyDevServer(row({ protocol: "udp" })), false);
+  });
+});
+
+describe("listenerUrl", () => {
+  const at = (port: number, ...addresses: string[]) =>
+    listenerUrl({ protocol: "tcp", port, addresses });
+  it("uses localhost for wildcard and loopback, the address otherwise", () => {
+    assert.equal(at(3000, "0.0.0.0", "::"), "http://localhost:3000");
+    assert.equal(at(5173, "::1"), "http://localhost:5173");
+    assert.equal(at(8080, "192.168.1.5"), "http://192.168.1.5:8080");
+    assert.equal(at(8443, "fd7a::1"), "https://[fd7a::1]:8443");
+  });
+  it("offers nothing for databases, debuggers and udp", () => {
+    assert.equal(at(5432, "0.0.0.0"), null);
+    assert.equal(at(9229, "127.0.0.1"), null);
+    assert.equal(listenerUrl({ protocol: "udp", port: 3000, addresses: ["0.0.0.0"] }), null);
+  });
+});
+
+describe("searchListeners", () => {
+  const groups = groupListeners([
+    row({ port: 30001, pid: 1 }),
+    row({ port: 3000, pid: 2 }),
+    row({ port: 9000, pid: 3000, processName: "java" }),
+    row({ port: 6041, pid: 0, processName: "?", wslDistro: "Work" }),
+  ]);
+  it("puts the exact port first and also matches pid, name and distro", () => {
+    assert.deepEqual(
+      searchListeners(groups, "3000").map((g) => g.port),
+      [3000, 30001, 9000],
+    );
+    assert.deepEqual(
+      searchListeners(groups, "JAVA").map((g) => g.port),
+      [9000],
+    );
+    assert.deepEqual(
+      searchListeners(groups, "work").map((g) => g.port),
+      [6041],
+    );
+    assert.equal(searchListeners(groups, " ").length, 4);
+  });
+});
+
+describe("kill requests", () => {
+  const valid = { pid: 100, port: 3000, protocol: "tcp", processName: "node.exe" };
+  it("rejects malformed input and unsafe distro names", () => {
+    assert.ok(parsePortKillRequest(valid));
+    assert.equal(parsePortKillRequest(100), null);
+    assert.equal(parsePortKillRequest({ ...valid, pid: 1 }), null);
+    assert.equal(parsePortKillRequest({ ...valid, pid: "100" }), null);
+    assert.equal(parsePortKillRequest({ ...valid, port: 0 }), null);
+    assert.equal(parsePortKillRequest({ ...valid, processName: "" }), null);
+    assert.equal(parsePortKillRequest({ ...valid, wslDistro: "--shutdown" }), null);
+    assert.equal(parsePortKillRequest({ ...valid, force: "yes" })?.force, false);
+  });
+
+  it("matches only the same process on the same port and side", () => {
+    const target = parsePortKillRequest(valid);
+    assert.ok(target);
+    assert.equal(matchesKillTarget([row({})], target), true);
+    assert.equal(matchesKillTarget([row({ processName: "chrome.exe" })], target), false);
+    assert.equal(matchesKillTarget([row({ port: 3001 })], target), false);
+    assert.equal(matchesKillTarget([row({ wslDistro: "Ubuntu" })], target), false);
   });
 });

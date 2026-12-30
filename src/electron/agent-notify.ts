@@ -1,6 +1,11 @@
 import { Notification } from "electron";
+import { isHeadless } from "./headless.js";
 import type { TrayDeps } from "./tray.js";
-import { getTrayAttentionCount, setTrayAttentionCount, showTerminalFromNotification } from "./tray.js";
+import {
+  getTrayAttentionCount,
+  setTrayAttentionCount,
+  showTerminalFromNotification,
+} from "./tray.js";
 
 export interface PaneAgentNotificationPayload {
   title: string;
@@ -13,7 +18,7 @@ export function showPaneAgentNotification(
   payload: PaneAgentNotificationPayload,
   deps: TrayDeps,
 ): { ok: boolean } {
-  if (!Notification.isSupported()) return { ok: false };
+  if (isHeadless() || !Notification.isSupported()) return { ok: false };
 
   const n = new Notification({
     title: payload.title,

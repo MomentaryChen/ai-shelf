@@ -24,9 +24,7 @@ function extractSection(changelog, version) {
   const headerRe = new RegExp(`^## \\[${escaped}\\][^\\n]*\\n`, "m");
   const match = changelog.match(headerRe);
   if (!match || match.index === undefined) {
-    throw new Error(
-      `CHANGELOG.md has no section "## [${version}]". Add it before tagging.`,
-    );
+    throw new Error(`CHANGELOG.md has no section "## [${version}]". Add it before tagging.`);
   }
   const start = match.index + match[0].length;
   const tail = changelog.slice(start);

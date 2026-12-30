@@ -8,17 +8,17 @@
 
 [English](README.md) · [Changelog](CHANGELOG.md)
 
-**v6.0.0** — pnpm monorepo，包含 Electron 桌面應用、輕量清單 CLI（`ai`）與終端機 Profile 管理 CLI（`ai-shelf`）。**Profile** 為桌面與 CLI 共用的主資料模型 — 見 [docs/data-model.md](docs/data-model.md)。
+**v6.1.0** — pnpm monorepo，包含 Electron 桌面應用、輕量清單 CLI（`ai`）與終端機 Profile 管理 CLI（`ai-shelf`）。**Profile** 為桌面與 CLI 共用的主資料模型 — 見 [docs/data-model.md](docs/data-model.md)。
 
 ---
 
 ## 專案組成
 
-| 元件 | 指令 / 進入點 | 用途 |
-|---|---|---|
-| **清單 CLI** | `ai` | 掃描模型、技能、MCP、設定；執行 doctor / update / raw |
-| **Profile CLI** | `ai-shelf` | 管理 Profile、CLI session、廣播執行；TUI |
-| **桌面應用** | `pnpm electron` | Terminal · Inventory · Tools · Tasks（Electron + React） |
+| 元件            | 指令 / 進入點   | 用途                                                     |
+| --------------- | --------------- | -------------------------------------------------------- |
+| **清單 CLI**    | `ai`            | 掃描模型、技能、MCP、設定；執行 doctor / update / raw    |
+| **Profile CLI** | `ai-shelf`      | 管理 Profile、CLI session、廣播執行；TUI                 |
+| **桌面應用**    | `pnpm electron` | Terminal · Inventory · Tools · Tasks（Electron + React） |
 
 桌面應用與 `ai-shelf` 共用同一 SQLite 資料庫。**Profile Group** 用來分割與整理 **Profile**（名稱、預設值、窗格版面），兩邊資料一致。
 
@@ -54,6 +54,7 @@
 - **Tools** — 日常工具：Codec、Crypto、Time、Cron、Regex、JSON、Markdown、Mermaid、YAML ↔ JSON、JWT、UUID、Diff、System、Ports、WSL
 - **Tasks（任務）** — 存好的 prompt：選一個 Profile、點一下卡片，就會開新 pane 啟動代理 CLI 並送出 prompt；每個任務只有一個終端機，再點一次會切換過去。prompt 可用 `{{name}}` 佔位符，每次執行會留下輸出（附內建範本）
 - **Profile 側欄** — 建立 / 重新命名 / 刪除 Profile；每個 Profile 的分割版面存入 SQLite
+- **個別 Profile 使用 WSL** — 在 Windows 上，讓某個 Profile 的所有終端機都在指定的 WSL 發行版中開啟；全域 shell 與其他 Profile 不受影響
 - **外部啟動** — Windows 上為 Windows Terminal / PowerShell / CMD；macOS／Linux 依 `$SHELL`（bash / zsh / fish / sh）
 - **遠端存取** — 已配對的手機瀏覽器可以查看開啟中的終端機並輸入內容；預設關閉、端對端加密，透過 Tailscale 或其他 HTTPS 位址連線 → [docs/remote-access.zh-TW.md](docs/remote-access.zh-TW.md) · [English](docs/remote-access.md)
 - **雲端備份** — 可選 Google 登入備份 Profile（手動同步；見 App 內帳戶設定）
@@ -64,15 +65,15 @@
 
 ## 支援工具
 
-| 工具 | 執行檔 | 清單 id |
-|---|---|---|
-| Claude Code | `claude` | `claude` |
-| GitHub Copilot CLI | `copilot` / `gh copilot` | `copilot` |
-| Cursor | `agent` | `cursor` |
-| OpenAI Codex CLI | `codex` | `codex` |
-| Google Gemini CLI | `gemini` | `gemini` |
-| Aider | `aider` | `aider` |
-| OpenCode | `opencode` | `opencode` |
+| 工具               | 執行檔                   | 清單 id    |
+| ------------------ | ------------------------ | ---------- |
+| Claude Code        | `claude`                 | `claude`   |
+| GitHub Copilot CLI | `copilot` / `gh copilot` | `copilot`  |
+| Cursor             | `agent`                  | `cursor`   |
+| OpenAI Codex CLI   | `codex`                  | `codex`    |
+| Google Gemini CLI  | `gemini`                 | `gemini`   |
+| Aider              | `aider`                  | `aider`    |
+| OpenCode           | `opencode`               | `opencode` |
 
 ---
 
@@ -94,11 +95,11 @@
 
 依作業系統從 [GitHub Releases](https://github.com/MomentaryChen/ai-shelf/releases) 下載對應檔案：
 
-| 平台 | 檔案 | 說明 |
-|---|---|---|
-| **Windows** | `AI-Shelf-Setup-<version>.exe` | 僅 NSIS 安裝程式（勿用 portable）。SmartScreen 可能警告 — 自簽憑證；請點 **詳細資訊** → **仍要執行**。詳見 [docs/WINDOWS_CODE_SIGNING.md](docs/WINDOWS_CODE_SIGNING.md)。 |
-| **macOS** | `AI-Shelf-<version>-arm64.dmg` 或 `-x64.dmg` | 未簽名 — 首次開啟可能需右鍵 → **打開**，或清除隔離屬性（`xattr -dr com.apple.quarantine "/Applications/AI Shelf.app"`）。 |
-| **Linux** | `AI-Shelf-<version>.AppImage` | 未簽名 — `chmod +x` 後執行。使用靜態 AppImage runtime（不需 libfuse2）。 |
+| 平台        | 檔案                                         | 說明                                                                                                                                                                      |
+| ----------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Windows** | `AI-Shelf-Setup-<version>.exe`               | 僅 NSIS 安裝程式（勿用 portable）。SmartScreen 可能警告 — 自簽憑證；請點 **詳細資訊** → **仍要執行**。詳見 [docs/WINDOWS_CODE_SIGNING.md](docs/WINDOWS_CODE_SIGNING.md)。 |
+| **macOS**   | `AI-Shelf-<version>-arm64.dmg` 或 `-x64.dmg` | 未簽名 — 首次開啟可能需右鍵 → **打開**，或清除隔離屬性（`xattr -dr com.apple.quarantine "/Applications/AI Shelf.app"`）。                                                 |
+| **Linux**   | `AI-Shelf-<version>.AppImage`                | 未簽名 — `chmod +x` 後執行。使用靜態 AppImage runtime（不需 libfuse2）。                                                                                                  |
 
 安裝後包含 Terminal、Inventory、Tools、Tasks 與內嵌終端機，**不需要**在本機安裝 Node.js。
 
@@ -199,11 +200,11 @@ ai update self
 
 #### 全域選項
 
-| 旗標 | 說明 |
-|---|---|
-| `--json` | 以 JSON 格式輸出 |
-| `-h, --help` | 顯示說明 |
-| `-v, --version` | 顯示版本 |
+| 旗標            | 說明             |
+| --------------- | ---------------- |
+| `--json`        | 以 JSON 格式輸出 |
+| `-h, --help`    | 顯示說明         |
+| `-v, --version` | 顯示版本         |
 
 ---
 
@@ -211,11 +212,11 @@ ai update self
 
 持久化路徑（Windows）：
 
-| 路徑 | 用途 |
-|---|---|
-| `%APPDATA%/ai-shelf/config.yaml` | 應用設定 |
+| 路徑                               | 用途                            |
+| ---------------------------------- | ------------------------------- |
+| `%APPDATA%/ai-shelf/config.yaml`   | 應用設定                        |
 | `%APPDATA%/ai-shelf/workspaces.db` | SQLite 資料庫（Profile + 版面） |
-| `%APPDATA%/ai-shelf/logs/app.log` | 日誌 |
+| `%APPDATA%/ai-shelf/logs/app.log`  | 日誌                            |
 
 儲存對應說明見 [docs/data-model.zh-TW.md](docs/data-model.zh-TW.md)（[English](docs/data-model.md)）。
 
@@ -263,7 +264,7 @@ pnpm rebuild:native          # 目前 Electron ABI
 pnpm rebuild:native:all      # 所有已安裝的 Electron 版本
 
 # 品質與打包
-pnpm test:e2e                # Playwright 截圖測試
+pnpm test:e2e                # Playwright 截圖測試（會先建置；視窗預設隱藏，AISHELF_HEADLESS=0 可顯示視窗）
 pnpm lint
 pnpm format / pnpm format:check
 pnpm package:win             # 獨立 CLI exe（pkg）
@@ -305,12 +306,12 @@ ai-shelf/                 # 根 workspace（Electron + 清單 CLI）
 
 ### 技術棧
 
-| 層級 | 技術 |
-|---|---|
-| 清單 CLI | Node.js、原生 `parseArgs` |
-| Profile CLI | Commander、better-sqlite3、node-pty、RxJS、Zod、Pino |
-| 桌面應用 | Electron 41、React 19、Vite 8、Tailwind CSS 4、xterm.js |
-| 測試 | Playwright |
+| 層級        | 技術                                                    |
+| ----------- | ------------------------------------------------------- |
+| 清單 CLI    | Node.js、原生 `parseArgs`                               |
+| Profile CLI | Commander、better-sqlite3、node-pty、RxJS、Zod、Pino    |
+| 桌面應用    | Electron 41、React 19、Vite 8、Tailwind CSS 4、xterm.js |
+| 測試        | Playwright                                              |
 
 ---
 

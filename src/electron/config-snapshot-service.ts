@@ -1,7 +1,4 @@
-import {
-  createHash,
-  randomUUID,
-} from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -95,14 +92,18 @@ function normalizeSlashes(p: string): string {
   return p.replace(/\\/g, "/");
 }
 
+/** Path of `target` relative to `home`, or null when it is not under it (`/home/al` vs `/home/alice`). */
+function tailUnderHome(home: string, target: string): string | null {
+  const base = normalizeSlashes(home).replace(/\/+$/, "");
+  if (!target.toLowerCase().startsWith(`${base.toLowerCase()}/`)) return null;
+  return target.slice(base.length + 1);
+}
+
 /** Stable zip key for an absolute file path (home → `home/…`). */
 export function archiveKeyForFile(absPath: string): string {
-  const home = normalizeSlashes(homedir());
   const normalized = normalizeSlashes(absPath);
-  if (normalized.toLowerCase().startsWith(home.toLowerCase())) {
-    const tail = normalized.slice(home.length).replace(/^\//, "");
-    return `files/home/${tail}`;
-  }
+  const tail = tailUnderHome(homedir(), normalized);
+  if (tail !== null) return `files/home/${tail}`;
   return `files/abs/${normalized.replace(/:/g, "_")}`;
 }
 
@@ -138,10 +139,7 @@ function isSafeRelativeTail(tail: string): boolean {
  *  - any other absolute path is restored only when it already resolves inside
  *    the current home; anything outside is refused (returns `null`).
  */
-function safeRestoreTarget(
-  entry: ConfigSnapshotEntry,
-  sourceHome?: string,
-): string | null {
+function safeRestoreTarget(entry: ConfigSnapshotEntry, sourceHome?: string): string | null {
   const home = resolve(homedir());
   const key = normalizeSlashes(entry.archiveKey);
 
@@ -153,10 +151,8 @@ function safeRestoreTarget(
   }
 
   if (sourceHome && entry.absolutePath) {
-    const homeNorm = normalizeSlashes(sourceHome);
-    const absNorm = normalizeSlashes(entry.absolutePath);
-    if (absNorm.toLowerCase().startsWith(homeNorm.toLowerCase())) {
-      const tail = absNorm.slice(homeNorm.length).replace(/^\//, "");
+    const tail = tailUnderHome(sourceHome, normalizeSlashes(entry.absolutePath));
+    if (tail !== null) {
       if (!isSafeRelativeTail(tail)) return null;
       const target = join(home, ...tail.split("/"));
       return isWithin(home, target) ? target : null;
@@ -173,10 +169,7 @@ function safeRestoreTarget(
  * safe to restore so the UI can still show their origin. Never used as a write
  * sink — restore writes go through {@link safeRestoreTarget}.
  */
-export function resolveRestorePath(
-  entry: ConfigSnapshotEntry,
-  sourceHome?: string,
-): string {
+export function resolveRestorePath(entry: ConfigSnapshotEntry, sourceHome?: string): string {
   return safeRestoreTarget(entry, sourceHome) ?? entry.absolutePath;
 }
 
@@ -195,8 +188,8 @@ function walkFiles(root: string): { rel: string; abs: string }[] {
   if (!existsSync(root)) return out;
 
   const stack: { dir: string; prefix: string }[] = [{ dir: root, prefix: "" }];
-  while (stack.length > 0) {
-    const { dir, prefix } = stack.pop()!;
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const { dir, prefix } = next;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const abs = join(dir, entry.name);
       const rel = prefix ? join(prefix, entry.name) : entry.name;
@@ -278,6 +271,7 @@ function buildBundleZip(manifest: ConfigSnapshotManifest): Buffer {
     }
     const skillFiles = walkFiles(entry.absolutePath);
     for (const { rel, abs } of skillFiles) {
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- collectSnapshotTargets names every skill entry
       const key = archiveKeyForSkill(entry.skillName!, rel);
       files[key] = new Uint8Array(readFileSync(abs));
     }
@@ -288,8 +282,10 @@ function buildBundleZip(manifest: ConfigSnapshotManifest): Buffer {
 
 function parseManifest(raw: string): ConfigSnapshotManifest {
   const manifest = JSON.parse(raw) as ConfigSnapshotManifest;
-  if (manifest.formatVersion !== CONFIG_SNAPSHOT_FORMAT_VERSION) {
-    throw new Error(`Unsupported config snapshot format: ${manifest.formatVersion}`);
+  // The file may hold any version, not only the one the type names.
+  const formatVersion: number = manifest.formatVersion;
+  if (formatVersion !== CONFIG_SNAPSHOT_FORMAT_VERSION) {
+    throw new Error(`Unsupported config snapshot format: ${formatVersion}`);
   }
   if (!manifest.id || !Array.isArray(manifest.entries)) {
     throw new Error("Invalid config snapshot manifest");
@@ -428,10 +424,7 @@ export function deleteConfigSnapshot(id: string): void {
   rmSync(dir, { recursive: true, force: true });
 }
 
-function contentHashForEntry(
-  entry: ConfigSnapshotEntry,
-  bundle: Map<string, Buffer>,
-): string {
+function contentHashForEntry(entry: ConfigSnapshotEntry, bundle: Map<string, Buffer>): string {
   if (entry.kind === "file") {
     const content = bundle.get(entry.archiveKey);
     return content ? sha256(content) : "";
@@ -537,9 +530,25 @@ export function diffConfigSnapshots(idA: string, idB: string): ConfigSnapshotDif
   };
 }
 
+/**
+ * The stored bundle, never the live files. Its own manifest is kept for the
+ * entries: on an imported snapshot the stored manifest.json has paths remapped to
+ * this machine, which no longer match `sourceHome` and would stop another
+ * machine from restoring skills. Only the snapshot's identity is updated.
+ */
 export function exportConfigSnapshotBundle(id: string): Buffer {
-  const manifest = loadManifest(id);
-  return buildBundleZip(manifest);
+  const stored = loadManifest(id);
+  const files = unzipSync(new Uint8Array(loadBundle(id)));
+  const embedded = files["manifest.json"];
+  const manifest: ConfigSnapshotManifest = {
+    ...(embedded ? parseManifest(Buffer.from(embedded).toString("utf-8")) : stored),
+    id: stored.id,
+    label: stored.label,
+    createdAt: stored.createdAt,
+    appVersion: stored.appVersion,
+  };
+  files["manifest.json"] = strToU8(JSON.stringify(manifest, null, 2));
+  return Buffer.from(zipSync(files));
 }
 
 export function importConfigSnapshotBundle(

@@ -26,11 +26,7 @@ export function updateSessionList(list: Widgets.ListElement, sessions: SessionMo
   if (sessions.length === 0) {
     list.setItems(["{gray-fg}(no sessions){/}"]);
   } else {
-    list.setItems(
-      sessions.map(
-        (s) => `{cyan-fg}${s.name}{/}  {gray-fg}${s.status}{/}`,
-      ),
-    );
+    list.setItems(sessions.map((s) => `{cyan-fg}${s.name}{/}  {gray-fg}${s.status}{/}`));
   }
   list.select(0);
 }

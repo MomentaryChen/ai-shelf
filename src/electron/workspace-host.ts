@@ -85,6 +85,7 @@ export function getProfileForest() {
 
 /** @deprecated Use getProfileForest() */
 export function getProfileTree() {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- this deprecated wrapper is its only caller here
   return getWorkspaceContext().profileService.getTree();
 }
 
@@ -125,7 +126,7 @@ export function updateProfile(
     defaultTool?: string;
     broadcastInput?: boolean;
     accentColor?: string | null;
-      remote?: import("ai-shelf").ProfileRemoteConfig | null;
+    remote?: import("ai-shelf").ProfileRemoteConfig | null;
     savedCommands?: {
       id: string;
       name: string;

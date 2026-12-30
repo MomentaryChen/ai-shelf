@@ -131,7 +131,8 @@ contextBridge.exposeInMainWorld("api", {
   getSkillsRaw: () => ipcRenderer.invoke("get-skills-raw"),
   syncSkills: (opts) => ipcRenderer.invoke("sync-skills", opts),
   readConfigFile: (filePath) => ipcRenderer.invoke("read-config-file", filePath),
-  writeConfigFile: (filePath, content) => ipcRenderer.invoke("write-config-file", filePath, content),
+  writeConfigFile: (filePath, content) =>
+    ipcRenderer.invoke("write-config-file", filePath, content),
   instructionsDefaultProject: () => ipcRenderer.invoke("instructions-default-project"),
   instructionsScan: (projectDir) => ipcRenderer.invoke("instructions-scan", projectDir),
   instructionsRead: (projectDir, ref) => ipcRenderer.invoke("instructions-read", projectDir, ref),
@@ -141,8 +142,10 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.invoke("instructions-preview-sync", projectDir, opts),
   instructionsApplySync: (projectDir, opts) =>
     ipcRenderer.invoke("instructions-apply-sync", projectDir, opts),
-  claudeSettingsListFiles: (projectDir) => ipcRenderer.invoke("claude-settings-list-files", projectDir),
-  claudeSettingsRead: (scope, projectDir) => ipcRenderer.invoke("claude-settings-read", scope, projectDir),
+  claudeSettingsListFiles: (projectDir) =>
+    ipcRenderer.invoke("claude-settings-list-files", projectDir),
+  claudeSettingsRead: (scope, projectDir) =>
+    ipcRenderer.invoke("claude-settings-read", scope, projectDir),
   claudeSettingsWrite: (scope, projectDir, expectedContent, draft) =>
     ipcRenderer.invoke("claude-settings-write", scope, projectDir, expectedContent, draft),
   mcpListServers: (tool) => ipcRenderer.invoke("mcp-list-servers", tool),
@@ -171,23 +174,26 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.invoke("launch-in-terminal", tool, terminal, cwd, extraArgs),
   ptySpawn: (tool, cwd, extraArgs, shell, options) =>
     ipcRenderer.invoke("pty-spawn", tool, cwd, extraArgs, shell, options),
-  sshClientStatus: ()                      => ipcRenderer.invoke("ssh-client-status"),
-  pickSshKey: (defaultPath)                => ipcRenderer.invoke("pick-ssh-key", defaultPath),
-  sshTestConnection: (remote)              => ipcRenderer.invoke("ssh-test-connection", remote),
-  ptyAttach: (sessionId, opts)              => ipcRenderer.invoke("pty-attach", sessionId, opts),
-  ptyGetOutputBuffer: (sessionId)           => ipcRenderer.invoke("pty-get-output-buffer", sessionId),
-  ptyExportOutput: (sessionId, defaultName) => ipcRenderer.invoke("pty-export-output", sessionId, defaultName),
-  ptySearchOutput: (sessionId, query, opts)  => ipcRenderer.invoke("pty-search-output", sessionId, query, opts),
-  ptySearchOutputs: (sessionIds, query, opts) => ipcRenderer.invoke("pty-search-outputs", sessionIds, query, opts),
-  ptyGetLogPath: (sessionId)                => ipcRenderer.invoke("pty-get-log-path", sessionId),
-  pickFolder: (defaultPath)                 => ipcRenderer.invoke("pick-folder", defaultPath),
-  pickFile: (defaultPath)                   => ipcRenderer.invoke("pick-file", defaultPath),
-  clipboardReadText: ()                     => ipcRenderer.invoke("clipboard-read-text"),
-  clipboardWriteText: (text)                => ipcRenderer.invoke("clipboard-write-text", text),
-  ptyWrite:  (sessionId, data)          => ipcRenderer.send("pty-write",  sessionId, data),
-  ptyResize: (sessionId, cols, rows)    => ipcRenderer.invoke("pty-resize", sessionId, cols, rows),
-  ptyKill:   (sessionId)                => ipcRenderer.send("pty-kill",   sessionId),
-  ptyCommandStates: (sessionIds)        => ipcRenderer.invoke("pty-command-states", sessionIds),
+  sshClientStatus: () => ipcRenderer.invoke("ssh-client-status"),
+  pickSshKey: (defaultPath) => ipcRenderer.invoke("pick-ssh-key", defaultPath),
+  sshTestConnection: (remote) => ipcRenderer.invoke("ssh-test-connection", remote),
+  ptyAttach: (sessionId, opts) => ipcRenderer.invoke("pty-attach", sessionId, opts),
+  ptyGetOutputBuffer: (sessionId) => ipcRenderer.invoke("pty-get-output-buffer", sessionId),
+  ptyExportOutput: (sessionId, defaultName) =>
+    ipcRenderer.invoke("pty-export-output", sessionId, defaultName),
+  ptySearchOutput: (sessionId, query, opts) =>
+    ipcRenderer.invoke("pty-search-output", sessionId, query, opts),
+  ptySearchOutputs: (sessionIds, query, opts) =>
+    ipcRenderer.invoke("pty-search-outputs", sessionIds, query, opts),
+  ptyGetLogPath: (sessionId) => ipcRenderer.invoke("pty-get-log-path", sessionId),
+  pickFolder: (defaultPath) => ipcRenderer.invoke("pick-folder", defaultPath),
+  pickFile: (defaultPath) => ipcRenderer.invoke("pick-file", defaultPath),
+  clipboardReadText: () => ipcRenderer.invoke("clipboard-read-text"),
+  clipboardWriteText: (text) => ipcRenderer.invoke("clipboard-write-text", text),
+  ptyWrite: (sessionId, data) => ipcRenderer.send("pty-write", sessionId, data),
+  ptyResize: (sessionId, cols, rows) => ipcRenderer.invoke("pty-resize", sessionId, cols, rows),
+  ptyKill: (sessionId) => ipcRenderer.send("pty-kill", sessionId),
+  ptyCommandStates: (sessionIds) => ipcRenderer.invoke("pty-command-states", sessionIds),
   /** Every session's output. Prefer onPtyDataFor when only one session matters. */
   onPtyData: (cb) => {
     const sub = (p) => cb(p);
@@ -283,7 +289,8 @@ contextBridge.exposeInMainWorld("api", {
   getSystemTrayEnabled: () => ipcRenderer.invoke("get-system-tray-enabled"),
   setPtyBufferMaxChars: (chars) => ipcRenderer.invoke("set-pty-buffer-max-chars", chars),
   getPtyBufferMaxChars: () => ipcRenderer.invoke("get-pty-buffer-max-chars"),
-  showPaneAgentNotification: (payload) => ipcRenderer.invoke("show-pane-agent-notification", payload),
+  showPaneAgentNotification: (payload) =>
+    ipcRenderer.invoke("show-pane-agent-notification", payload),
   setTrayPaneAttention: (count) => ipcRenderer.invoke("set-tray-pane-attention", count),
   openChatWindow: () => ipcRenderer.invoke("open-chat-window"),
   notifySettingsChanged: () => ipcRenderer.invoke("notify-settings-changed"),
@@ -343,7 +350,8 @@ contextBridge.exposeInMainWorld("api", {
   usageSetCredential: (tool, fieldKey, value) =>
     ipcRenderer.invoke("usage-set-credential", tool, fieldKey, value),
   usageClearCredential: (tool) => ipcRenderer.invoke("usage-clear-credential", tool),
-  usageTestCredential: (tool, fieldKey) => ipcRenderer.invoke("usage-test-credential", tool, fieldKey),
+  usageTestCredential: (tool, fieldKey) =>
+    ipcRenderer.invoke("usage-test-credential", tool, fieldKey),
   usageFetchDashboard: (opts) => ipcRenderer.invoke("usage-fetch-dashboard", opts),
   usageGetBudget: () => ipcRenderer.invoke("usage-get-budget"),
   usageSetBudget: (partial) => ipcRenderer.invoke("usage-set-budget", partial),
@@ -394,17 +402,22 @@ contextBridge.exposeInMainWorld("api", {
   tasksRunOutput: (taskId, runId) => ipcRenderer.invoke("tasks-run-output", taskId, runId),
   tasksRunDelete: (taskId, runId) => ipcRenderer.invoke("tasks-run-delete", taskId, runId),
   tasksRunsClear: (taskId) => ipcRenderer.invoke("tasks-runs-clear", taskId),
-  portsList: (port) => ipcRenderer.invoke("ports-list", port),
-  portsKill: (pid) => ipcRenderer.invoke("ports-kill", pid),
+  portsList: (fresh) => ipcRenderer.invoke("ports-list", fresh),
+  portsKill: (request) => ipcRenderer.invoke("ports-kill", request),
+  hostProcesses: () => ipcRenderer.invoke("host-processes"),
+  hostProcessKill: (request, force) => ipcRenderer.invoke("host-process-kill", request, force),
   portsAnalyzeEnv: (locale) => ipcRenderer.invoke("ports-analyze-env", locale),
   portsHostStats: () => ipcRenderer.invoke("ports-host-stats"),
   wslListDistros: () => ipcRenderer.invoke("wsl-list-distros"),
   wslDistroIp: (distro) => ipcRenderer.invoke("wsl-distro-ip", distro),
+  wslTerminate: (distro) => ipcRenderer.invoke("wsl-terminate", distro),
+  wslOpenShell: (distro) => ipcRenderer.invoke("wsl-open-shell", distro),
   gitCwdInfo: (cwd) => ipcRenderer.invoke("git-cwd-info", cwd),
   gitWorktreeAdd: (req) => ipcRenderer.invoke("git-worktree-add", req),
   agentWorktreeFolder: (req) => ipcRenderer.invoke("agent-worktree-folder", req),
   conversationsList: (opts) => ipcRenderer.invoke("conversations-list", opts),
-  conversationsRead: (provider, sessionId) => ipcRenderer.invoke("conversations-read", provider, sessionId),
+  conversationsRead: (provider, sessionId) =>
+    ipcRenderer.invoke("conversations-read", provider, sessionId),
   conversationsLastAssistant: (provider, sessionId) =>
     ipcRenderer.invoke("conversations-last-assistant", provider, sessionId),
   conversationsSearch: (query) => ipcRenderer.invoke("conversations-search", query),
@@ -430,8 +443,7 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.invoke("remote-access-revoke-device", deviceId),
   remoteAccessDisconnectDevice: (deviceId) =>
     ipcRenderer.invoke("remote-access-disconnect-device", deviceId),
-  remoteAccessAllowDevice: (deviceId) =>
-    ipcRenderer.invoke("remote-access-allow-device", deviceId),
+  remoteAccessAllowDevice: (deviceId) => ipcRenderer.invoke("remote-access-allow-device", deviceId),
   remoteAccessResetIdentity: () => ipcRenderer.invoke("remote-access-reset-identity"),
   onRemoteAccessState: (cb) => {
     const handler = (_e, state) => cb(state);

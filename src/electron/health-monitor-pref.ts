@@ -49,8 +49,7 @@ export function readHealthMonitorPrefs(): HealthMonitorPrefs {
     if (!existsSync(path)) return { ...DEFAULT_HEALTH_MONITOR_PREFS };
     const data = JSON.parse(readFileSync(path, "utf-8")) as Partial<HealthMonitorPrefs>;
     return {
-      backgroundChecksEnabled:
-        data.backgroundChecksEnabled !== false,
+      backgroundChecksEnabled: data.backgroundChecksEnabled !== false,
       trayBadgeEnabled: data.trayBadgeEnabled !== false,
       weeklyDoctorSummary: data.weeklyDoctorSummary === true,
       checkIntervalMinutes:

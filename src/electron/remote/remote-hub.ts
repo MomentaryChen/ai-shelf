@@ -140,7 +140,7 @@ interface Attachment {
   stalled: boolean;
   /** A snapshot went out before, so the next one replaces drawn output. */
   drawn: boolean;
-  /** PTY size before this connection first resized it. */
+  /** The desktop's size: what the PTY had before this connection resized it. */
   sizeBefore?: { cols: number; rows: number };
   /** The size this connection last set. */
   sizeSet?: { cols: number; rows: number };
@@ -465,12 +465,16 @@ export class RemoteHubConnection {
   private resize(sessionId: string, cols: number, rows: number): void {
     const a = this.attached.get(sessionId);
     if (!a) return;
-    const before = a.sizeBefore ? null : this.sizeOf(sessionId);
-    if (!this.bridge.resize(sessionId, cols, rows)) {
+    const now = this.sizeOf(sessionId);
+    // A size this connection did not set came from the desktop since: hand that one back.
+    const changedSince = !a.sizeSet || now?.cols !== a.sizeSet.cols || now.rows !== a.sizeSet.rows;
+    const before = now && changedSince ? { cols: now.cols, rows: now.rows } : a.sizeBefore;
+    const phoneSized = !before || before.cols !== cols || before.rows !== rows;
+    if (!this.bridge.resize(sessionId, cols, rows, phoneSized)) {
       this.error("unknown_session", sessionId);
       return;
     }
-    if (before) a.sizeBefore = { cols: before.cols, rows: before.rows };
+    a.sizeBefore = before;
     a.sizeSet = { cols, rows };
   }
 
@@ -489,7 +493,7 @@ export class RemoteHubConnection {
     if (sizeBefore.cols === sizeSet.cols && sizeBefore.rows === sizeSet.rows) return;
     const now = this.sizeOf(sessionId);
     if (!now?.alive || now.cols !== sizeSet.cols || now.rows !== sizeSet.rows) return;
-    this.bridge.resize(sessionId, sizeBefore.cols, sizeBefore.rows);
+    this.bridge.resize(sessionId, sizeBefore.cols, sizeBefore.rows, false);
   }
 
   private attach(sessionId: string): void {

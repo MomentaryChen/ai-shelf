@@ -29,13 +29,7 @@ export const MCP_SYNC_TOOL_IDS = [
 ] as const;
 
 /** Tools whose SKILL.md directories support cross-tool skills sync. */
-export const SKILL_SYNC_TOOL_IDS = [
-  "claude",
-  "cursor",
-  "gemini",
-  "crush",
-  "goose",
-] as const;
+export const SKILL_SYNC_TOOL_IDS = ["claude", "cursor", "gemini", "crush", "goose"] as const;
 
 /**
  * Normalize a tool identifier to its canonical inventory id.

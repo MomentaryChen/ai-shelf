@@ -24,20 +24,25 @@ async function loadSqlite(): Promise<SqliteModule> {
  * Open another tool's SQLite database read-only, run `fn`, and always close it.
  * Uses the runtime's built-in `node:sqlite` (Electron 41 / Node ≥ 22.5) so no native rebuild is needed.
  */
-export async function withReadOnlySqlite<T>(path: string, fn: (db: DatabaseSync) => T): Promise<T> {
+export async function withReadOnlySqlite<T>(
+  path: string,
+  fn: (db: DatabaseSync) => T | Promise<T>,
+): Promise<T> {
   const { DatabaseSync } = await loadSqlite();
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     // Another process (the CLI itself) may be writing; wait briefly instead of failing on SQLITE_BUSY.
     db.exec("PRAGMA busy_timeout = 2000");
-    return fn(db);
+    return await fn(db);
   } finally {
     db.close();
   }
 }
 
 export function sqliteTableNames(db: DatabaseSync): Set<string> {
-  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name?: unknown }>;
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+    name?: unknown;
+  }>;
   return new Set(rows.map((r) => (typeof r.name === "string" ? r.name : "")));
 }
 

@@ -21,7 +21,8 @@ export function extractTaskVariables(prompt: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const match of prompt.matchAll(VARIABLE_RE)) {
-    const name = match[1]!;
+    const name = match[1];
+    if (!name) continue;
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);

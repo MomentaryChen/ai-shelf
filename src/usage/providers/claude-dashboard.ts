@@ -1,5 +1,9 @@
 import type { UsageQuotaWindow, UsageToolSnapshot } from "../types.js";
-import { rejectIfUsageAuthFailed, UsageAuthUnavailableError } from "../auth-unavailable.js";
+import {
+  rejectIfUsageAuthFailed,
+  responseText,
+  UsageAuthUnavailableError,
+} from "../auth-unavailable.js";
 
 const DASHBOARD_BASE = "https://claude.ai";
 interface UsageWindow {
@@ -99,10 +103,10 @@ async function dashboardGetViaNet(cookies: ParsedCookies, path: string): Promise
     headers: dashboardHeaders(cookies),
     signal: AbortSignal.timeout(30_000),
   });
-  const payload = await res.json().catch(() => ({}));
+  const payload: unknown = await res.json().catch(() => ({}));
   const msg =
     typeof payload === "object" && payload && "error" in payload
-      ? String((payload as { error?: string }).error ?? res.statusText)
+      ? responseText(payload.error, res.statusText)
       : res.statusText;
   rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) {
@@ -124,7 +128,7 @@ async function dashboardGet(cookies: ParsedCookies, path: string): Promise<unkno
       path,
     );
   } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException)?.code;
+    const code = (err as NodeJS.ErrnoException | null | undefined)?.code;
     if (code === "ERR_MODULE_NOT_FOUND") {
       return dashboardGetViaNet(cookies, path);
     }
@@ -157,11 +161,31 @@ function buildQuotas(data: ClaudeUsageResponse): UsageQuotaWindow[] {
   const quotas: UsageQuotaWindow[] = [];
   pushWindow(quotas, "five_hour", "usage.claude.quota.fiveHour", data.five_hour);
   pushWindow(quotas, "seven_day", "usage.claude.quota.sevenDay", data.seven_day);
-  pushWindow(quotas, "seven_day_sonnet", "usage.claude.quota.sevenDaySonnet", data.seven_day_sonnet);
+  pushWindow(
+    quotas,
+    "seven_day_sonnet",
+    "usage.claude.quota.sevenDaySonnet",
+    data.seven_day_sonnet,
+  );
   pushWindow(quotas, "seven_day_opus", "usage.claude.quota.sevenDayOpus", data.seven_day_opus);
-  pushWindow(quotas, "seven_day_oauth_apps", "usage.claude.quota.sevenDayOAuth", data.seven_day_oauth_apps);
-  pushWindow(quotas, "seven_day_cowork", "usage.claude.quota.sevenDayCowork", data.seven_day_cowork);
-  pushWindow(quotas, "seven_day_omelette", "usage.claude.quota.sevenDayDesign", data.seven_day_omelette);
+  pushWindow(
+    quotas,
+    "seven_day_oauth_apps",
+    "usage.claude.quota.sevenDayOAuth",
+    data.seven_day_oauth_apps,
+  );
+  pushWindow(
+    quotas,
+    "seven_day_cowork",
+    "usage.claude.quota.sevenDayCowork",
+    data.seven_day_cowork,
+  );
+  pushWindow(
+    quotas,
+    "seven_day_omelette",
+    "usage.claude.quota.sevenDayDesign",
+    data.seven_day_omelette,
+  );
 
   const extra = data.extra_usage;
   if (extra?.is_enabled && extra.utilization != null) {
@@ -180,7 +204,9 @@ async function resolveOrgId(cookies: ParsedCookies): Promise<string> {
 
   const orgs = (await dashboardGet(cookies, "/api/organizations")) as OrgRow[];
   if (!Array.isArray(orgs) || !orgs[0]?.uuid?.trim()) {
-    throw new Error("Could not resolve Claude organization id — set Organization ID in credentials");
+    throw new Error(
+      "Could not resolve Claude organization id — set Organization ID in credentials",
+    );
   }
   return orgs[0].uuid.trim();
 }
@@ -188,7 +214,9 @@ async function resolveOrgId(cookies: ParsedCookies): Promise<string> {
 function toParsed(creds: ClaudeDashboardCreds): ParsedCookies {
   const parsed = parseClaudeCookies(creds);
   if (!parsed.sessionKey.startsWith("sk-ant-sid")) {
-    throw new Error("sessionKey should start with sk-ant-sid… — copy the sessionKey cookie value from claude.ai");
+    throw new Error(
+      "sessionKey should start with sk-ant-sid… — copy the sessionKey cookie value from claude.ai",
+    );
   }
   return parsed;
 }
@@ -199,9 +227,7 @@ export async function testClaudeDashboardSession(creds: ClaudeDashboardCreds): P
   await dashboardGet({ ...cookies, lastActiveOrg: orgId }, `/api/organizations/${orgId}/usage`);
 }
 
-export async function fetchClaudeDashboardUsage(
-  creds: ClaudeDashboardCreds,
-): Promise<
+export async function fetchClaudeDashboardUsage(creds: ClaudeDashboardCreds): Promise<
   Pick<UsageToolSnapshot, "quotas" | "totalCostUsd" | "costScope" | "daily" | "byModel"> & {
     authSourceKey: "usage.claude.auth.personal.title";
   }
@@ -222,7 +248,7 @@ export async function fetchClaudeDashboardUsage(
   let totalCostUsd = 0;
   const extra = data.extra_usage;
   if (extra?.used_credits != null && Number.isFinite(extra.used_credits)) {
-    totalCostUsd = Number(extra.used_credits) / 100;
+    totalCostUsd = extra.used_credits / 100;
   }
 
   return {

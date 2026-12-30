@@ -14,7 +14,7 @@ import {
 } from "./cursor-spending.js";
 import { weekWindowMs } from "../attribution.js";
 import type { UsageQuotaWindow } from "../types.js";
-import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
+import { rejectIfUsageAuthFailed, responseText } from "../auth-unavailable.js";
 
 const DASHBOARD_BASE = "https://cursor.com";
 
@@ -27,7 +27,9 @@ function normalizeSessionToken(raw: string): string {
   return trimmed;
 }
 
-function sessionHeaders(sessionToken: string): Record<string, string> {
+function sessionHeaders(
+  sessionToken: string,
+): Record<"Cookie" | "Origin" | "Content-Type", string> {
   const token = normalizeSessionToken(sessionToken);
   return {
     Cookie: `WorkosCursorSessionToken=${token}`,
@@ -41,10 +43,10 @@ async function dashboardGet(sessionToken: string, path: string): Promise<unknown
     headers: { Cookie: sessionHeaders(sessionToken).Cookie },
     signal: AbortSignal.timeout(30_000),
   });
-  const payload = await res.json().catch(() => ({}));
+  const payload: unknown = await res.json().catch(() => ({}));
   const msg =
     typeof payload === "object" && payload && "error" in payload
-      ? String((payload as { error?: string }).error ?? res.statusText)
+      ? responseText(payload.error, res.statusText)
       : res.statusText;
   rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
@@ -62,10 +64,10 @@ async function dashboardPost(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
   });
-  const payload = await res.json().catch(() => ({}));
+  const payload: unknown = await res.json().catch(() => ({}));
   const msg =
     typeof payload === "object" && payload && "error" in payload
-      ? String((payload as { error?: string }).error ?? res.statusText)
+      ? responseText(payload.error, res.statusText)
       : res.statusText;
   rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
@@ -119,7 +121,7 @@ async function fetchUsageSummary(sessionToken: string): Promise<CursorUsageSumma
       return (await dashboardGet(sessionToken, path)) as CursorUsageSummaryResponse;
     } catch (err: unknown) {
       lastError = err;
-      const message = (err as Error).message ?? "";
+      const message = (err as Partial<Error>).message ?? "";
       if (!/\b404\b/.test(message) && !/not found/i.test(message)) throw err;
     }
   }

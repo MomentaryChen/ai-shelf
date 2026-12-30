@@ -4,6 +4,7 @@ import { RENDERER_SESSION_PARTITION } from "./session-partition.js";
 import { getAuthStatePublic } from "./auth-service.js";
 import type { AuthStatePublic } from "../shared/auth-types.js";
 import { boundsCenteredOnWindow } from "./window-state.js";
+import { isHeadless } from "./headless.js";
 
 export interface GoogleAuthWindowResult {
   ok: boolean;
@@ -73,7 +74,7 @@ export function openGoogleAuthWindow(
   preloadPath: string,
 ): Promise<GoogleAuthWindowResult> {
   if (authWindow && !authWindow.isDestroyed()) {
-    authWindow.focus();
+    if (!isHeadless()) authWindow.focus();
     return Promise.resolve({ ok: false, error: "auth_window_already_open" });
   }
 
@@ -102,7 +103,7 @@ export function openGoogleAuthWindow(
     attachAuthPopupNavigation(authWindow);
 
     authWindow.once("ready-to-show", () => {
-      authWindow?.show();
+      if (!isHeadless()) authWindow?.show();
     });
 
     void authWindow.loadURL(getRendererPageUrl("auth-google"));
@@ -139,7 +140,7 @@ export function finishGoogleAuthWindow(result: GoogleAuthWindowResult): void {
   if (win && !win.isDestroyed()) {
     win.close();
   }
-  if (parent && !parent.isDestroyed()) {
+  if (parent && !parent.isDestroyed() && !isHeadless()) {
     parent.show();
     parent.focus();
   }

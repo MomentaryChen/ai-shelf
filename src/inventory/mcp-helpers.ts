@@ -20,7 +20,7 @@ export function collectMcpServersFromJsonFiles(
     for (const key of [serversKey, ...legacyKeys]) {
       const servers = data[key];
       if (servers && typeof servers === "object" && !Array.isArray(servers)) {
-        mcpServers.push(...Object.keys(servers as object));
+        mcpServers.push(...Object.keys(servers));
       }
     }
   }

@@ -15,13 +15,13 @@ Use **git worktree** so the user keeps their current checkout (often `develop`) 
 
 ## Repo conventions
 
-| Item | Default |
-|------|---------|
-| Integration branch | `develop` (base for new feature branches) |
-| Release branch | `main` (do not branch features from `main` unless the user asks) |
-| Remote | `origin` → `https://github.com/MomentaryChen/ai-shelf.git` |
-| Main checkout | `D:/projects/ai-shelf` (resolve with `git rev-parse --show-toplevel`) |
-| Worktree root | `D:/projects/worktree` (all ai-shelf worktrees live here) |
+| Item               | Default                                                               |
+| ------------------ | --------------------------------------------------------------------- |
+| Integration branch | `develop` (base for new feature branches)                             |
+| Release branch     | `main` (do not branch features from `main` unless the user asks)      |
+| Remote             | `origin` → `https://github.com/MomentaryChen/ai-shelf.git`            |
+| Main checkout      | `D:/projects/ai-shelf` (resolve with `git rev-parse --show-toplevel`) |
+| Worktree root      | `D:/projects/worktree` (all ai-shelf worktrees live here)             |
 
 ## Safety (always)
 
@@ -184,21 +184,21 @@ git fetch origin --prune
 
 ## Quick reference
 
-| Action | Command |
-|--------|---------|
-| List worktrees | `git worktree list` |
+| Action               | Command                                      |
+| -------------------- | -------------------------------------------- |
+| List worktrees       | `git worktree list`                          |
 | Add new branch + dir | `git worktree add -b <branch> <path> <base>` |
-| Add existing branch | `git worktree add <path> <branch>` |
-| Remove worktree | `git worktree remove <path>` |
-| Prune stale metadata | `git worktree prune` |
+| Add existing branch  | `git worktree add <path> <branch>`           |
+| Remove worktree      | `git worktree remove <path>`                 |
+| Prune stale metadata | `git worktree prune`                         |
 
 ## Failure handling
 
-| Problem | Action |
-|---------|--------|
-| Path already exists | Pick a new slug or ask user to remove/rename the folder |
-| Branch already checked out | `git worktree list` — one branch cannot be checked out in two places |
-| `pnpm install` fails | Fix in worktree; see [reference.md](reference.md) |
+| Problem                        | Action                                                                |
+| ------------------------------ | --------------------------------------------------------------------- |
+| Path already exists            | Pick a new slug or ask user to remove/rename the folder               |
+| Branch already checked out     | `git worktree list` — one branch cannot be checked out in two places  |
+| `pnpm install` fails           | Fix in worktree; see [reference.md](reference.md)                     |
 | User continues in wrong folder | Remind them of worktree path; `git branch --show-current` in each dir |
 
 ## Additional resources

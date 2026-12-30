@@ -15,7 +15,7 @@ function one(text: string): PathLinkMatch {
     1,
     `expected one link in ${JSON.stringify(text)}: ${JSON.stringify(links)}`,
   );
-  return links[0]!;
+  return links[0];
 }
 
 function linkText(text: string, m: PathLinkMatch): string {

@@ -16,7 +16,5 @@ export function createStatusBar(parent: Widgets.Node): Widgets.BoxElement {
 }
 
 export function setStatusMessage(bar: Widgets.BoxElement, message: string): void {
-  bar.setContent(
-    ` ${APP_TITLE}  |  ${message}  |  [q] quit  [r] refresh`,
-  );
+  bar.setContent(` ${APP_TITLE}  |  ${message}  |  [q] quit  [r] refresh`);
 }

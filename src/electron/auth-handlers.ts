@@ -8,7 +8,11 @@ import {
   resolveTokenRefreshWaiters,
 } from "./auth-service.js";
 import { ensureFreshIdToken } from "./auth-token-refresh.js";
-import { finishGoogleAuthWindow, openGoogleAuthWindow, type GoogleAuthWindowResult } from "./auth-google-window.js";
+import {
+  finishGoogleAuthWindow,
+  openGoogleAuthWindow,
+  type GoogleAuthWindowResult,
+} from "./auth-google-window.js";
 
 function broadcastAuthState(state: AuthStatePublic): void {
   for (const wc of webContents.getAllWebContents()) {
@@ -68,7 +72,10 @@ export function registerAuthHandlers(): void {
   });
 
   ipcMain.handle("auth-finish-google-window", (_event, payload: unknown) => {
-    const row = payload as { ok?: boolean; error?: string; state?: AuthStatePublic };
+    const row = payload as
+      | { ok?: boolean; error?: string; state?: AuthStatePublic }
+      | null
+      | undefined;
     const result: GoogleAuthWindowResult = {
       ok: row?.ok === true,
       error: row?.error,

@@ -2,10 +2,10 @@ import { app, BrowserWindow, ipcMain, shell, dialog, Menu, clipboard, session } 
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 import { join, normalize, dirname, basename } from "node:path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { execSync, spawn } from "node:child_process";
+import { execSync } from "node:child_process";
 import {
   createPtyDataPendingState,
   dropPtyDataPending,
@@ -22,7 +22,14 @@ import {
   trimPtyChunkBuffer,
   type PtyChunkBuffer,
 } from "../shared/pty-chunk-buffer.js";
-import { externalNavigationDecision, USAGE_PROBE_PARTITION } from "./external-navigation-policy.js";
+import {
+  externalNavigationDecision,
+  isOAuthNavigationUrl,
+  USAGE_PROBE_PARTITION,
+} from "./external-navigation-policy.js";
+import { isAppPageUrl } from "./app-page-policy.js";
+import { bundledFirebaseConfig } from "./bundled-firebase-config.js";
+import { installIpcGuard } from "./ipc-guard.js";
 import {
   detectAll,
   detectTool,
@@ -32,7 +39,7 @@ import {
 } from "../inventory/index.js";
 import type { ProviderEntry } from "../inventory/types.js";
 import { sortProviderEntries } from "../tool-sort.js";
-import { canonicalToolId, TOOL_LAUNCH_CMD, TOOL_UPDATE } from "../tools.js";
+import { canonicalToolId, TOOL_UPDATE } from "../tools.js";
 import { resolveToolLaunchCommand } from "../tool-launch.js";
 import { testSshConnection } from "./ssh-test.js";
 import {
@@ -49,7 +56,8 @@ import {
 } from "./agent-session.js";
 import { stopCodexSessionWatch, watchCodexSession } from "./codex-session-watch.js";
 import { createCursorChat } from "./cursor-create-chat.js";
-import { wslSessionTranscriptExists } from "./agent-worktree-folder.js";
+import { distroFromCwd } from "../shared/open-folder-targets.js";
+import { createSessionLaunchClaims, wslSessionTranscriptExists } from "./wsl-claude-session.js";
 import {
   forgetAgentSessionUsage,
   shouldTrackPaneUsage,
@@ -57,14 +65,12 @@ import {
 } from "./agent-session-usage.js";
 import { run } from "../utils/exec.js";
 import { formatGitBuildLabel, readGitBuildInfoCached } from "../utils/git-build-info.js";
-import {
-  fetchRemoteLatestVersion,
-  resolveToolLatestVersion,
-} from "../utils/latest-version.js";
+import { fetchRemoteLatestVersion, resolveToolLatestVersion } from "../utils/latest-version.js";
 import {
   getMcpConfigPath,
-  tryReadJson,
   backupFile,
+  isReadableConfig,
+  objectForEdit,
   writeJson,
   parseJsonLoose,
   claudeConfigDir,
@@ -131,10 +137,7 @@ import {
   scanOsc133Running,
   type Osc133StreamState,
 } from "../shared/osc133-stream.js";
-import {
-  ensureShellIntegrationScripts,
-  psSingleQuote,
-} from "./shell-integration.js";
+import { ensureShellIntegrationScripts, psSingleQuote } from "./shell-integration.js";
 import {
   checkAppUpdate,
   downloadAppUpdate,
@@ -195,7 +198,12 @@ import { registerAuthHandlers } from "./auth-handlers.js";
 import { registerSettingsHandlers } from "./settings-handlers.js";
 import { registerClaudeSettingsHandlers } from "./claude-settings-handlers.js";
 import { registerSyncHandlers } from "./sync-handlers.js";
-import { getRendererPageUrl, startRendererServer, stopRendererServer } from "./renderer-server.js";
+import {
+  getRendererOrigin,
+  getRendererPageUrl,
+  startRendererServer,
+  stopRendererServer,
+} from "./renderer-server.js";
 import { initRemoteAccess, type RemoteAccessTap } from "./remote/remote-access.js";
 import { RENDERER_SESSION_PARTITION } from "./session-partition.js";
 import { registerUsageHandlers } from "./usage-handlers.js";
@@ -208,11 +216,7 @@ import { registerConversationHistoryHandlers } from "./conversation-history-hand
 import { registerWeekSheetHandlers } from "./week-sheet-handlers.js";
 import { registerInstructionFilesHandlers } from "./instruction-files-handlers.js";
 import { initSystemResume } from "./system-resume.js";
-import {
-  getInitialWindowBounds,
-  initDisplayWatcher,
-  trackWindowState,
-} from "./window-state.js";
+import { getInitialWindowBounds, initDisplayWatcher, trackWindowState } from "./window-state.js";
 import { ptyWakeResizeSteps } from "../shared/system-resume.js";
 import {
   canControlPty,
@@ -248,11 +252,10 @@ import {
   readInventorySnapshotFile,
   writeInventorySnapshotFile,
 } from "../inventory/snapshot-store.js";
+import { PtyReaper } from "./pty-reaper.js";
+import { systemPtyReaperDeps } from "./pty-reaper-system.js";
 import { runPtyLogGc, type PtyLogGcResult, type PtyLogRetentionPrefs } from "./pty-log-gc.js";
-import {
-  readPtyLogRetentionPrefs,
-  writePtyLogRetentionPrefs,
-} from "./pty-log-retention-pref.js";
+import { readPtyLogRetentionPrefs, writePtyLogRetentionPrefs } from "./pty-log-retention-pref.js";
 import { deleteTask, getTasksDir, initTaskService, listTasks, saveTask } from "./task-service.js";
 import {
   appendTaskRunOutput,
@@ -271,8 +274,15 @@ import {
 } from "./task-run-store.js";
 import type { TaskInput } from "../shared/task-types.js";
 import { isHeadless } from "./headless.js";
+import { launchDetached, launchFirst } from "./launch-detached.js";
 import { InitialInputGate, bracketedPaste } from "../shared/pty-initial-input.js";
 import { previewMcpSync } from "../utils/mcp-sync-preview.js";
+
+/** Sign-in can take a window to Google or Firebase; those pages are not the app. */
+const isAppPage = (url: string): boolean => isAppPageUrl(url, getRendererOrigin());
+
+// Must stay ahead of every ipcMain.handle, here and in the register* calls below.
+installIpcGuard(ipcMain, isAppPage);
 
 registerAuthHandlers();
 registerSettingsHandlers();
@@ -281,7 +291,10 @@ registerSyncHandlers();
 registerUsageHandlers();
 registerPortsHandlers();
 registerOpenInEditorHandlers();
-registerWslHandlers();
+registerWslHandlers({
+  openPaneShells: () =>
+    [...PTY_META.values()].filter((meta) => meta.exitCode == null).map((meta) => meta.shell),
+});
 registerGitHandlers();
 registerConversationHistoryHandlers();
 registerWeekSheetHandlers();
@@ -448,8 +461,7 @@ function bindDevToolsShortcuts(win: BrowserWindow) {
     if (input.type !== "keyDown") return;
     const key = input.key;
     const f12 = key === "F12";
-    const ctrlShiftI =
-      (input.control || input.meta) && input.shift && key.toLowerCase() === "i";
+    const ctrlShiftI = (input.control || input.meta) && input.shift && key.toLowerCase() === "i";
     if (f12 || ctrlShiftI) {
       event.preventDefault();
       toggleDevTools(win);
@@ -500,18 +512,11 @@ function setupAppMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function isOAuthNavigationUrl(url: string): boolean {
-  try {
-    const { hostname, protocol } = new URL(url);
-    if (protocol === "http:" && (hostname === "localhost" || hostname === "127.0.0.1")) return true;
-    if (hostname.endsWith(".firebaseapp.com")) return true;
-    if (hostname.endsWith(".google.com") || hostname === "google.com") return true;
-    if (hostname.endsWith(".googleapis.com")) return true;
-    if (hostname.endsWith(".gstatic.com")) return true;
-  } catch {
-    return false;
-  }
-  return false;
+function isAllowedSignInUrl(url: string): boolean {
+  return isOAuthNavigationUrl(url, {
+    appOrigin: getRendererOrigin(),
+    firebaseAuthDomain: bundledFirebaseConfig().authDomain,
+  });
 }
 
 function isUsageProbeWindow(win: BrowserWindow): boolean {
@@ -532,15 +537,23 @@ function allowOAuthPopupWindows(win: BrowserWindow): void {
     width: 520,
     height: 700,
     autoHideMenuBar: true,
-    webPreferences: { ...sharedWebPreferences },
-  } as const;
+    show: !isHeadless(),
+    // Popups show third-party sign-in pages, so they get no preload. Every app
+    // window (chat, settings, views) is created by the main process instead.
+    webPreferences: {
+      preload: undefined,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  };
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     // Firebase opens about:blank before navigating to Google.
     if (!url || url === "about:blank") {
       return { action: "allow" as const, overrideBrowserWindowOptions: popupOptions };
     }
-    if (!isOAuthNavigationUrl(url)) return { action: "deny" as const };
+    if (!isAllowedSignInUrl(url)) return { action: "deny" as const };
     return { action: "allow" as const, overrideBrowserWindowOptions: popupOptions };
   });
 }
@@ -550,7 +563,7 @@ function allowOAuthNavigation(win: BrowserWindow): void {
   const onNavigate = (event: Electron.Event, url: string) => {
     const decision = externalNavigationDecision({
       usageProbe,
-      oauthAllowed: isOAuthNavigationUrl(url),
+      oauthAllowed: isAllowedSignInUrl(url),
     });
     if (decision !== "open-external") return;
     event.preventDefault();
@@ -629,7 +642,7 @@ function createWindow() {
   if (isMaximized && !isHeadless()) mainWindow.maximize();
   trackWindowState(mainWindow, "main");
 
-  mainWindow.loadURL(getRendererPageUrl());
+  void mainWindow.loadURL(getRendererPageUrl());
   attachWindow(mainWindow, "AI Shelf");
   bindMinimizeToTray(mainWindow);
 
@@ -640,7 +653,7 @@ function createWindow() {
 
 function createChatWindow(opener?: BrowserWindow | null) {
   if (chatWindow && !chatWindow.isDestroyed()) {
-    chatWindow.focus();
+    if (!isHeadless()) chatWindow.focus();
     return;
   }
   const { isMaximized, ...bounds } = getInitialWindowBounds(
@@ -663,7 +676,7 @@ function createChatWindow(opener?: BrowserWindow | null) {
   // maximize() would show a hidden window.
   if (isMaximized && !isHeadless()) chatWindow.maximize();
   trackWindowState(chatWindow, "chat");
-  chatWindow.loadURL(getRendererPageUrl("chat"));
+  void chatWindow.loadURL(getRendererPageUrl("chat"));
   attachWindow(chatWindow, "AI Terminal");
   bindMinimizeToTray(chatWindow);
   chatWindow.on("closed", () => {
@@ -719,7 +732,9 @@ ipcMain.handle("start-inventory-scan", async (event, opts: unknown) => {
         if (!current()) return;
         setInventoryCache(mergeInventoryEntry(getCachedInventory() ?? entries, enriched));
         push("inventory-enriched", enriched);
-      } catch { /* keep quick entry */ }
+      } catch {
+        /* keep quick entry */
+      }
     }),
   );
 });
@@ -729,13 +744,13 @@ ipcMain.handle("clear-inventory-cache", () => {
 });
 
 /** Shared: run doctor checks for a single inventory entry */
-async function runDoctorForEntry(entry: Awaited<ReturnType<typeof detectAll>>[number]) {
+function runDoctorForEntry(entry: Awaited<ReturnType<typeof detectAll>>[number]) {
   return runChecksForEntry(entry);
 }
 
 ipcMain.handle("run-doctor", async () => {
   const entries = await inventory.load();
-  return Promise.all(entries.map(runDoctorForEntry));
+  return entries.map(runDoctorForEntry);
 });
 
 ipcMain.handle("doctor-tool", async (_event, tool: string) => {
@@ -743,7 +758,10 @@ ipcMain.handle("doctor-tool", async (_event, tool: string) => {
   if (!entry) {
     const detected = await detectTool(tool, { quick: true });
     if (!detected) {
-      return { tool, checks: [{ name: "error", status: "fail", detail: `Tool "${tool}" not found` }] };
+      return {
+        tool,
+        checks: [{ name: "error", status: "fail", detail: `Tool "${tool}" not found` }],
+      };
     }
     entry = detected;
     setInventoryCache(mergeInventoryEntry(getCachedInventory() ?? [], entry));
@@ -833,9 +851,7 @@ ipcMain.handle("check-update", async () => {
     });
   }
 
-  const selfLatest = app.isPackaged
-    ? await resolveDesktopSelfLatestVersion()
-    : null;
+  const selfLatest = app.isPackaged ? await resolveDesktopSelfLatestVersion() : null;
   results.push(buildAiShelfSelfEntry(selfLatest));
 
   return { tools: results };
@@ -912,8 +928,12 @@ ipcMain.handle("get-tools-list", async () => {
  */
 ipcMain.handle("start-update-scan", async (event) => {
   type ToolInfo = {
-    tool: string; label: string; currentVersion: string | null;
-    latestVersion: string | null; available: boolean; updateCommand: string;
+    tool: string;
+    label: string;
+    currentVersion: string | null;
+    latestVersion: string | null;
+    available: boolean;
+    updateCommand: string;
     desktopUpdate?: boolean;
   };
 
@@ -927,38 +947,44 @@ ipcMain.handle("start-update-scan", async (event) => {
   // Detect each AI tool individually in parallel, push as each resolves
   const allTools: ToolInfo[] = [selfEntry];
 
-  await Promise.all(DETECTORS.map(async (detect) => {
-    try {
-      const entry = await detect({ quick: true });
-      const cfg = TOOL_UPDATE_COMMANDS[entry.tool];
-      const info: ToolInfo = {
-        tool: entry.tool,
-        label: cfg?.label ?? entry.provider,
-        currentVersion: entry.version ?? null,
-        latestVersion: null,
-        available: entry.available,
-        updateCommand: cfg ? cfg.update.join(" ") : "",
-      };
-      allTools.push(info);
-      push("tool-detected", info);
-    } catch { /* skip failed detectors */ }
-  }));
+  await Promise.all(
+    DETECTORS.map(async (detect) => {
+      try {
+        const entry = await detect({ quick: true });
+        const cfg = TOOL_UPDATE_COMMANDS[entry.tool];
+        const info: ToolInfo = {
+          tool: entry.tool,
+          label: cfg?.label ?? entry.provider,
+          currentVersion: entry.version ?? null,
+          latestVersion: null,
+          available: entry.available,
+          updateCommand: cfg ? cfg.update.join(" ") : "",
+        };
+        allTools.push(info);
+        push("tool-detected", info);
+      } catch {
+        /* skip failed detectors */
+      }
+    }),
+  );
 
   // Now check npm / GitHub latest (or desktop updater for ai-shelf) — installed tools only
-  await Promise.all(allTools.map(async (info) => {
-    const { tool, available } = info;
-    if (tool !== "ai-shelf" && !available) {
-      push("tool-latest", { tool, latestVersion: null });
-      return;
-    }
-    let latestVersion: string | null = null;
-    if (tool === "ai-shelf" && app.isPackaged) {
-      latestVersion = await resolveDesktopSelfLatestVersion();
-    } else if (tool !== "ai-shelf") {
-      latestVersion = await fetchRemoteLatestVersion(tool);
-    }
-    push("tool-latest", { tool, latestVersion });
-  }));
+  await Promise.all(
+    allTools.map(async (info) => {
+      const { tool, available } = info;
+      if (tool !== "ai-shelf" && !available) {
+        push("tool-latest", { tool, latestVersion: null });
+        return;
+      }
+      let latestVersion: string | null = null;
+      if (tool === "ai-shelf" && app.isPackaged) {
+        latestVersion = await resolveDesktopSelfLatestVersion();
+      } else if (tool !== "ai-shelf") {
+        latestVersion = await fetchRemoteLatestVersion(tool);
+      }
+      push("tool-latest", { tool, latestVersion });
+    }),
+  );
 
   push("scan-complete", null);
 });
@@ -1046,7 +1072,9 @@ function detectSelfUpdateCmd(): string {
             ? "yarn global upgrade ai-shelf"
             : "npm update -g ai-shelf";
       break;
-    } catch { /* not available */ }
+    } catch {
+      /* not available */
+    }
   }
   return selfUpdateCmdCache;
 }
@@ -1100,7 +1128,11 @@ async function resolveDesktopSelfLatestVersion(): Promise<string | null> {
 /** Returns only the self (ai-shelf) version and update command — no detectAll(). */
 ipcMain.handle("get-self-info", () => {
   let version = "unknown";
-  try { version = app.getVersion(); } catch { /* ok */ }
+  try {
+    version = app.getVersion();
+  } catch {
+    /* ok */
+  }
   const git = app.isPackaged
     ? { branch: null, commitShort: null, dirty: false }
     : readGitBuildInfoCached(app.getAppPath());
@@ -1140,45 +1172,57 @@ ipcMain.handle("get-app-update-impact", () => {
 
 // --- MCP Sync ---
 
-ipcMain.handle("get-mcp-raw", async () => {
-  const rows = await Promise.all(
-    SYNC_TOOLS.map(async (tool) => ({
-      tool,
-      servers: readMcpServers(tool),
-      configPath: getMcpConfigPath(tool),
-    })),
+ipcMain.handle("get-mcp-raw", () => {
+  const rows = SYNC_TOOLS.map((tool) => ({
+    tool,
+    servers: readMcpServers(tool),
+    configPath: getMcpConfigPath(tool),
+  }));
+  return Object.fromEntries(
+    rows.map(({ tool, servers, configPath }) => [tool, { servers, configPath }]),
   );
-  return Object.fromEntries(rows.map(({ tool, servers, configPath }) => [tool, { servers, configPath }]));
 });
 
-ipcMain.handle("sync-mcp", async (_event, opts: {
-  serverNames: string[];
-  targetTools: string[];
-  sourceTool?: string;
-}) => {
-  const policy = readTeamPolicy();
-  const sourceTool = opts.sourceTool || resolveMcpSource(policy);
-  const serverNames = filterAllowedMcpNames(policy, opts.serverNames);
-  const allServers = collectAllMcpServers(sourceTool);
+ipcMain.handle(
+  "sync-mcp",
+  (
+    _event,
+    opts: {
+      serverNames: string[];
+      targetTools: string[];
+      sourceTool?: string;
+    },
+  ) => {
+    const policy = readTeamPolicy();
+    const sourceTool = opts.sourceTool || resolveMcpSource(policy);
+    const serverNames = filterAllowedMcpNames(policy, opts.serverNames);
+    const allServers = collectAllMcpServers(sourceTool);
 
-  const results: { tool: string; added: string[]; skipped: string[]; error?: string }[] = [];
+    const results: { tool: string; added: string[]; skipped: string[]; error?: string }[] = [];
 
-  for (const tool of opts.targetTools) {
-    results.push({ tool, ...writeMcpServers(tool, serverNames, allServers) });
-  }
+    for (const tool of opts.targetTools) {
+      results.push({ tool, ...writeMcpServers(tool, serverNames, allServers) });
+    }
 
-  return results;
-});
+    return results;
+  },
+);
 
-ipcMain.handle("preview-mcp-sync", (_event, opts: {
-  serverNames: string[];
-  targetTools: string[];
-  sourceTool?: string;
-}) => {
-  const policy = readTeamPolicy();
-  const sourceTool = opts.sourceTool || resolveMcpSource(policy);
-  return previewMcpSync({ ...opts, sourceTool, policy });
-});
+ipcMain.handle(
+  "preview-mcp-sync",
+  (
+    _event,
+    opts: {
+      serverNames: string[];
+      targetTools: string[];
+      sourceTool?: string;
+    },
+  ) => {
+    const policy = readTeamPolicy();
+    const sourceTool = opts.sourceTool || resolveMcpSource(policy);
+    return previewMcpSync({ ...opts, sourceTool, policy });
+  },
+);
 
 // --- Team config policy ---
 
@@ -1189,7 +1233,12 @@ ipcMain.handle("get-team-policy", () => ({
 
 ipcMain.handle("set-team-policy", (_event, policy: unknown) => {
   if (!policy || typeof policy !== "object") {
-    return { ok: false, policy: readTeamPolicy(), path: getTeamPolicyPath(), error: "Invalid policy" };
+    return {
+      ok: false,
+      policy: readTeamPolicy(),
+      path: getTeamPolicyPath(),
+      error: "Invalid policy",
+    };
   }
   const next = writeTeamPolicy(policy as TeamPolicy);
   return { ok: true, policy: next, path: getTeamPolicyPath() };
@@ -1210,26 +1259,32 @@ ipcMain.handle("evaluate-team-policy", () => {
   };
 });
 
-ipcMain.handle("get-config-align-gaps", (_event, opts?: {
-  mcpSourceTool?: string;
-  skillsSourceTool?: string;
-  mcpTargets?: string[];
-  skillTargets?: string[];
-}) => {
-  const policy = readTeamPolicy();
-  return {
-    policy,
-    gaps: buildConfigAlignGaps({
+ipcMain.handle(
+  "get-config-align-gaps",
+  (
+    _event,
+    opts?: {
+      mcpSourceTool?: string;
+      skillsSourceTool?: string;
+      mcpTargets?: string[];
+      skillTargets?: string[];
+    },
+  ) => {
+    const policy = readTeamPolicy();
+    return {
       policy,
-      mcpSourceTool: opts?.mcpSourceTool,
-      skillsSourceTool: opts?.skillsSourceTool,
-      mcpTargets: opts?.mcpTargets,
-      skillTargets: opts?.skillTargets,
-    }),
-    mcpSource: resolveMcpSource(policy, opts?.mcpSourceTool),
-    skillsSource: resolveSkillsSource(policy, opts?.skillsSourceTool),
-  };
-});
+      gaps: buildConfigAlignGaps({
+        policy,
+        mcpSourceTool: opts?.mcpSourceTool,
+        skillsSourceTool: opts?.skillsSourceTool,
+        mcpTargets: opts?.mcpTargets,
+        skillTargets: opts?.skillTargets,
+      }),
+      mcpSource: resolveMcpSource(policy, opts?.mcpSourceTool),
+      skillsSource: resolveSkillsSource(policy, opts?.skillsSourceTool),
+    };
+  },
+);
 
 ipcMain.handle("import-team-policy", async () => {
   const parent = BrowserWindow.getFocusedWindow();
@@ -1290,97 +1345,107 @@ ipcMain.handle("set-health-monitor-prefs", (_event, partial: unknown) => {
 
 // --- Skills Sync ---
 
-ipcMain.handle("get-skills-raw", async () => {
-  const rows = await Promise.all(
-    SYNC_SKILL_TOOLS.map(async (tool) => ({
-      tool,
-      skills: readSkillsForTool(tool),
-      writeRoot: getSkillWriteRoot(tool),
-    })),
-  );
+ipcMain.handle("get-skills-raw", () => {
+  const rows = SYNC_SKILL_TOOLS.map((tool) => ({
+    tool,
+    skills: readSkillsForTool(tool),
+    writeRoot: getSkillWriteRoot(tool),
+  }));
   return Object.fromEntries(
     rows.map(({ tool, skills, writeRoot }) => [tool, { skills, writeRoot }]),
   );
 });
 
-ipcMain.handle("sync-skills", async (_event, opts: {
-  skillNames: string[];
-  targetTools: string[];
-  sourceTool?: string;
-}) => {
-  const policy = readTeamPolicy();
-  const sourceTool = opts.sourceTool || resolveSkillsSource(policy);
-  const skillNames = filterAllowedSkillNames(policy, opts.skillNames);
-  const allSkills = collectAllSkills(sourceTool);
+ipcMain.handle(
+  "sync-skills",
+  (
+    _event,
+    opts: {
+      skillNames: string[];
+      targetTools: string[];
+      sourceTool?: string;
+    },
+  ) => {
+    const policy = readTeamPolicy();
+    const sourceTool = opts.sourceTool || resolveSkillsSource(policy);
+    const skillNames = filterAllowedSkillNames(policy, opts.skillNames);
+    const allSkills = collectAllSkills(sourceTool);
 
-  const results: { tool: string; added: string[]; skipped: string[]; error?: string }[] = [];
+    const results: { tool: string; added: string[]; skipped: string[]; error?: string }[] = [];
 
-  for (const tool of opts.targetTools) {
-    results.push({ tool, ...writeSkillsToTool(tool, skillNames, allSkills) });
-  }
+    for (const tool of opts.targetTools) {
+      results.push({ tool, ...writeSkillsToTool(tool, skillNames, allSkills) });
+    }
 
-  return results;
-});
+    return results;
+  },
+);
 
 /** Align missing MCP/skills from source of truth onto targets (missing-only). */
-ipcMain.handle("align-config-from-source", async (_event, opts?: {
-  mcpSourceTool?: string;
-  skillsSourceTool?: string;
-  mcpTargets?: string[];
-  skillTargets?: string[];
-  syncMcp?: boolean;
-  syncSkills?: boolean;
-}) => {
-  const policy = readTeamPolicy();
-  const mcpSource = resolveMcpSource(policy, opts?.mcpSourceTool);
-  const skillsSource = resolveSkillsSource(policy, opts?.skillsSourceTool);
-  const syncMcp = opts?.syncMcp !== false;
-  const syncSkills = opts?.syncSkills !== false;
+ipcMain.handle(
+  "align-config-from-source",
+  (
+    _event,
+    opts?: {
+      mcpSourceTool?: string;
+      skillsSourceTool?: string;
+      mcpTargets?: string[];
+      skillTargets?: string[];
+      syncMcp?: boolean;
+      syncSkills?: boolean;
+    },
+  ) => {
+    const policy = readTeamPolicy();
+    const mcpSource = resolveMcpSource(policy, opts?.mcpSourceTool);
+    const skillsSource = resolveSkillsSource(policy, opts?.skillsSourceTool);
+    const syncMcp = opts?.syncMcp !== false;
+    const syncSkills = opts?.syncSkills !== false;
 
-  const mcpTargets = (opts?.mcpTargets ?? [...SYNC_TOOLS]).filter((t) => t !== mcpSource);
-  const skillTargets = (opts?.skillTargets ?? [...SYNC_SKILL_TOOLS]).filter(
-    (t) => t !== skillsSource,
-  );
+    const mcpTargets = (opts?.mcpTargets ?? [...SYNC_TOOLS]).filter((t) => t !== mcpSource);
+    const skillTargets = (opts?.skillTargets ?? [...SYNC_SKILL_TOOLS]).filter(
+      (t) => t !== skillsSource,
+    );
 
-  const mcpResults: { tool: string; added: string[]; skipped: string[]; error?: string }[] = [];
-  const skillResults: { tool: string; added: string[]; skipped: string[]; error?: string }[] = [];
+    const mcpResults: { tool: string; added: string[]; skipped: string[]; error?: string }[] = [];
+    const skillResults: { tool: string; added: string[]; skipped: string[]; error?: string }[] = [];
 
-  if (syncMcp) {
-    const { byTarget } = mcpMissingFromTargets({
-      sourceTool: mcpSource,
-      targetTools: mcpTargets,
-      policy,
-    });
-    const allServers = collectAllMcpServers(mcpSource);
-    for (const tool of mcpTargets) {
-      const names = byTarget[tool] ?? [];
-      if (names.length === 0) {
-        mcpResults.push({ tool, added: [], skipped: [] });
-        continue;
+    if (syncMcp) {
+      const { byTarget } = mcpMissingFromTargets({
+        sourceTool: mcpSource,
+        targetTools: mcpTargets,
+        policy,
+      });
+      const allServers = collectAllMcpServers(mcpSource);
+      for (const tool of mcpTargets) {
+        const names = byTarget[tool] ?? [];
+        if (names.length === 0) {
+          mcpResults.push({ tool, added: [], skipped: [] });
+          continue;
+        }
+        mcpResults.push({ tool, ...writeMcpServers(tool, names, allServers) });
       }
-      mcpResults.push({ tool, ...writeMcpServers(tool, names, allServers) });
     }
-  }
 
-  if (syncSkills) {
-    const { byTarget } = skillsMissingFromTargets({
-      sourceTool: skillsSource,
-      targetTools: skillTargets,
-      policy,
-    });
-    const allSkills = collectAllSkills(skillsSource);
-    for (const tool of skillTargets) {
-      const names = byTarget[tool] ?? [];
-      if (names.length === 0) {
-        skillResults.push({ tool, added: [], skipped: [] });
-        continue;
+    if (syncSkills) {
+      const { byTarget } = skillsMissingFromTargets({
+        sourceTool: skillsSource,
+        targetTools: skillTargets,
+        policy,
+      });
+      const allSkills = collectAllSkills(skillsSource);
+      for (const tool of skillTargets) {
+        const names = byTarget[tool] ?? [];
+        if (names.length === 0) {
+          skillResults.push({ tool, added: [], skipped: [] });
+          continue;
+        }
+        skillResults.push({ tool, ...writeSkillsToTool(tool, names, allSkills) });
       }
-      skillResults.push({ tool, ...writeSkillsToTool(tool, names, allSkills) });
     }
-  }
 
-  return { mcpSource, skillsSource, mcpResults, skillResults };
-});
+    return { mcpSource, skillsSource, mcpResults, skillResults };
+  },
+);
 
 // --- In-app config editing & MCP server management ---
 
@@ -1407,7 +1472,8 @@ ipcMain.handle("write-config-file", (_event, filePath: string, content: string) 
         return { success: false, error: `Invalid JSON: ${(e as Error).message}` };
       }
     }
-    if (existsSync(filePath)) backupFile(filePath);
+    // Repairing a broken file must not replace the backup of the last good one.
+    if (!existsSync(`${filePath}.bak`) || isReadableConfig(filePath)) backupFile(filePath);
     mkdirSync(dirname(filePath), { recursive: true });
     writeFileSync(filePath, content, "utf-8");
     return { success: true };
@@ -1428,10 +1494,8 @@ ipcMain.handle("mcp-delete-server", (_event, tool: string, name: string) =>
   deleteMcpServer(tool, name),
 );
 
-ipcMain.handle(
-  "mcp-set-server-enabled",
-  (_event, tool: string, name: string, enabled: boolean) =>
-    setMcpServerEnabled(tool, name, enabled),
+ipcMain.handle("mcp-set-server-enabled", (_event, tool: string, name: string, enabled: boolean) =>
+  setMcpServerEnabled(tool, name, enabled),
 );
 
 ipcMain.handle("mcp-ping-tool", (_event, tool: string) => pingToolServers(tool));
@@ -1454,10 +1518,7 @@ ipcMain.handle(
 
 function normalizeOpenPath(raw: string): string {
   let p = raw.trim();
-  if (
-    (p.startsWith('"') && p.endsWith('"')) ||
-    (p.startsWith("'") && p.endsWith("'"))
-  ) {
+  if ((p.startsWith('"') && p.endsWith('"')) || (p.startsWith("'") && p.endsWith("'"))) {
     p = p.slice(1, -1);
   }
   p = p.replace(/[,;:!?.)]+$/g, "");
@@ -1495,6 +1556,17 @@ ipcMain.handle("open-external", async (_event, url: string) => {
 const PLAIN_SHELL_TOOL_ID = "shell";
 
 const PTY_SESSIONS = new Map<string, import("node-pty").IPty>();
+/**
+ * What closing a session has to stop. Kept until the process exits or the session is closed,
+ * so also after a failed write took the session out of PTY_SESSIONS.
+ */
+type PtyHandle = { proc: import("node-pty").IPty; listeners: { dispose(): void }[] };
+const PTY_HANDLES = new Map<string, PtyHandle>();
+/** Closed terminals (macOS / Linux) whose processes have not exited yet. */
+const ptyReaper = new PtyReaper(systemPtyReaperDeps);
+/** Bumped when quit kills every PTY, so a launch still waiting (e.g. on WSL) does not add one. */
+let ptyTeardowns = 0;
+const claimSessionLaunch = createSessionLaunchClaims();
 const PTY_OUTPUT_BUFFERS = new Map<string, PtyChunkBuffer>();
 
 /** Session metadata kept after exit so the status bar can show pid / shell / size / exit. */
@@ -1506,6 +1578,8 @@ type PtySessionMeta = {
   exitCode: number | null;
   /** OSC 133 command state (true = command executing, null = never reported). */
   osc133: Osc133StreamState;
+  /** A paired phone fitted the PTY to its screen; desktop panes draw that grid. */
+  phoneSized?: boolean;
 };
 const PTY_META = new Map<string, PtySessionMeta>();
 
@@ -1693,7 +1767,7 @@ function initPtyLogGc(): void {
 
 ipcMain.handle("get-pty-log-retention", () => readPtyLogRetentionPrefs());
 
-ipcMain.handle("set-pty-log-retention", async (_event, partial: unknown) => {
+ipcMain.handle("set-pty-log-retention", (_event, partial: unknown) => {
   if (!partial || typeof partial !== "object") {
     return { ok: false, prefs: readPtyLogRetentionPrefs() };
   }
@@ -1840,6 +1914,7 @@ function ptyMetaPayload(sessionId: string) {
     rows: meta.rows,
     exitCode: meta.exitCode,
     commandRunning: meta.osc133.running,
+    phoneSized: meta.phoneSized === true,
   };
 }
 
@@ -1873,11 +1948,21 @@ function broadcastPtyAgentSession(sessionId: string, agentSessionId: string) {
   }
 }
 
-function resolvePtyWorkDir(cwd?: string): { ok: true; dir: string } | { ok: false; error: string } {
+async function resolvePtyWorkDir(
+  cwd?: string,
+): Promise<{ ok: true; dir: string } | { ok: false; error: string }> {
   const trimmed = cwd?.trim();
   if (!trimmed) return { ok: true, dir: homedir() };
   const dir = normalize(trimmed);
-  if (existsSync(dir)) return { ok: true, dir };
+  // Touching a folder in a stopped distro boots it, so that check must not block.
+  const inDistro = process.platform === "win32" && distroFromCwd(dir) !== null;
+  const exists = inDistro
+    ? await access(dir).then(
+        () => true,
+        () => false,
+      )
+    : existsSync(dir);
+  if (exists) return { ok: true, dir };
   return { ok: false, error: `Directory not found: ${trimmed}` };
 }
 
@@ -1893,7 +1978,7 @@ function clipboardTextMatches(expected: string): boolean {
 // the clipboard open (clipboard history managers, RDP, Office). Verify the
 // write landed and retry with backoff; report failure so the renderer can
 // fall back instead of assuming the copy succeeded.
-ipcMain.handle("clipboard-write-text", async (_event, text: string) => {
+ipcMain.handle("clipboard-write-text", async (_event, text: string | null | undefined) => {
   const value = text ?? "";
   // Clipboard History / RDP / Office often hold the lock longer than a short
   // burst of retries; give Windows more chances before the renderer falls back.
@@ -1917,7 +2002,7 @@ ipcMain.handle("pick-folder", async (event, defaultPath?: string) => {
     ...(resolvedDefault ? { defaultPath: resolvedDefault } : {}),
   };
   const parent = BrowserWindow.fromWebContents(event.sender);
-  if (parent && !parent.isDestroyed()) {
+  if (parent && !parent.isDestroyed() && !isHeadless()) {
     if (parent.isMinimized()) parent.restore();
     parent.focus();
   }
@@ -1961,6 +2046,7 @@ ipcMain.handle(
       taskRun?: unknown;
     },
   ) => {
+    const teardowns = ptyTeardowns;
     let pty: PtyModule;
     try {
       pty = await getPty();
@@ -1970,7 +2056,7 @@ ipcMain.handle(
     const shellOnly = tool === PLAIN_SHELL_TOOL_ID;
     // SSH remote profile: never fall back to a local shell (see resolvePtySpawnPlan).
     const hasRemote = spawnOptions?.remote !== undefined && spawnOptions.remote !== null;
-    const remote = hasRemote ? normalizeRemoteSshConfig(spawnOptions?.remote) : null;
+    const remote = hasRemote ? normalizeRemoteSshConfig(spawnOptions.remote) : null;
     if (hasRemote && !remote) {
       return { success: false, error: "Invalid SSH remote configuration" };
     }
@@ -2003,10 +2089,31 @@ ipcMain.handle(
       if (converted.ok) localCwd = converted.result;
     }
 
+    const inWsl = shell === "wsl";
+    const resumeId =
+      typeof spawnOptions?.agentSession?.resumeId === "string"
+        ? spawnOptions.agentSession.resumeId
+        : undefined;
+    // The saved conversation to look up inside the distro, when the plan below may resume it.
+    const wslResumeId =
+      inWsl &&
+      !remote &&
+      tool === "claude" &&
+      isValidAgentSessionId(resumeId) &&
+      !userArgsControlSession(tool, extraArgs)
+        ? resumeId
+        : undefined;
+    // A WSL launch can wait seconds for the distro to boot; the checks before
+    // the PTY starts drop it when nobody wants it any more.
+    const wslLaunch =
+      inWsl && !remote && process.platform === "win32"
+        ? { claim: claimSessionLaunch(wslResumeId) }
+        : null;
+
     // The pane cwd of a remote profile is a remote path (remote.cwd); the local ssh process starts in home.
     const workDirResult = remote
       ? { ok: true as const, dir: jumpConfig?.dir ?? homedir() }
-      : resolvePtyWorkDir(localCwd);
+      : await resolvePtyWorkDir(localCwd);
     if (!workDirResult.ok) {
       return { success: false, error: workDirResult.error };
     }
@@ -2030,20 +2137,18 @@ ipcMain.handle(
     // it is then kept for the run record only and not returned to the pane.
     const wantsSession = !!spawnOptions?.agentSession || !!taskRun;
     const pinForPane = !!spawnOptions?.agentSession;
-    const inWsl = shell === "wsl";
     const cursorAgent = tool === "agent" || tool === "cursor-agent";
-    const resumeId =
-      typeof spawnOptions?.agentSession?.resumeId === "string"
-        ? spawnOptions.agentSession.resumeId
-        : undefined;
     const cursorProjectsDir = join(homedir(), ".cursor", "projects");
+    // Read before planning: the lookup is async and the plan is not.
+    const wslTranscript = wslResumeId
+      ? await wslSessionTranscriptExists(wslDistro, wslResumeId)
+      : false;
+    if (wslTranscript === "unknown") {
+      console.warn("[pty-spawn] WSL did not answer; resuming without checking the transcript");
+    }
     const transcriptExists = (id: string) => {
-      if (tool === "claude") {
-        return inWsl
-          ? wslSessionTranscriptExists(wslDistro, id)
-          : claudeTranscriptExists(claudeConfigDir, workDir, id);
-      }
-      if (inWsl) return false;
+      if (inWsl) return wslTranscript;
+      if (tool === "claude") return claudeTranscriptExists(claudeConfigDir, workDir, id);
       if (tool === "codex") return codexTranscriptExists(codexHome(), workDir, id);
       if (cursorAgent) return cursorTranscriptExists(cursorProjectsDir, workDir, id);
       return false;
@@ -2097,6 +2202,18 @@ ipcMain.handle(
     const cmd: string = shellOnly ? "" : (resolveToolLaunchCommand(tool, launchArgs) ?? "");
     if (!shellOnly && !cmd) return { success: false, error: `Unknown tool: ${tool}` };
 
+    // Nothing below awaits, so these still hold when the PTY is registered.
+    if (wslLaunch) {
+      const newest = wslLaunch.claim.settle();
+      if (!newest || _event.sender.isDestroyed() || teardowns !== ptyTeardowns) {
+        return {
+          success: false,
+          error: "The terminal was closed or restarted while WSL was starting",
+        };
+      }
+    }
+    if (teardowns !== ptyTeardowns) return { success: false, error: "The app is quitting" };
+
     // Date.now() alone collides when the same tool spawns twice in one ms.
     const sessionId = `${tool}-${Date.now()}-${randomUUID().slice(0, 8)}`;
 
@@ -2135,8 +2252,7 @@ ipcMain.handle(
     try {
       let proc: import("node-pty").IPty | undefined;
       let shellPath = "";
-      const candidates =
-        plan.platform === "win32" ? plan.windowsCandidates : plan.unixCandidates;
+      const candidates = plan.platform === "win32" ? plan.windowsCandidates : plan.unixCandidates;
       for (const [sh, args] of candidates) {
         try {
           proc = pty.spawn(sh, args, ptyOpts);
@@ -2156,6 +2272,8 @@ ipcMain.handle(
 
       PTY_OUTPUT_BUFFERS.set(sessionId, createPtyChunkBuffer());
       PTY_SESSIONS.set(sessionId, proc);
+      const listeners: PtyHandle["listeners"] = [];
+      PTY_HANDLES.set(sessionId, { proc, listeners });
       // Per-pane tokens and estimated cost, from the pinned local conversation.
       // SSH and WSL keep their transcripts on the other host, so the chip stays blank.
       if (
@@ -2193,7 +2311,7 @@ ipcMain.handle(
         osc133: INITIAL_OSC133_STREAM,
       });
 
-      proc.onData((data) => {
+      const dataListener = proc.onData((data) => {
         broadcastPtyData(sessionId, data);
         appendTaskRunOutput(sessionId, data);
         const meta = PTY_META.get(sessionId);
@@ -2204,6 +2322,7 @@ ipcMain.handle(
         meta.osc133 = next;
         if (changed) broadcastPtyMeta(sessionId);
       });
+      listeners.push(dataListener);
 
       // Kick the shell to emit a prompt after attach (some shells wait for first resize).
       try {
@@ -2225,7 +2344,7 @@ ipcMain.handle(
           ...(runAgentSessionId ? { agentSessionId: runAgentSessionId, claudeConfigDir } : {}),
         });
       }
-      if (initialInput) scheduleInitialInput(sessionId, proc, initialInput);
+      if (initialInput) listeners.push(scheduleInitialInput(sessionId, proc, initialInput));
 
       if (codexBaseline && !agentSessionId) {
         watchCodexSession({
@@ -2255,10 +2374,11 @@ ipcMain.handle(
         });
       }
 
-      proc.onExit(({ exitCode }) => {
+      const exitListener = proc.onExit(({ exitCode }) => {
         stopCodexSessionWatch(sessionId);
         finishTaskRun(sessionId, exitCode, "exited");
         PTY_SESSIONS.delete(sessionId);
+        PTY_HANDLES.delete(sessionId);
         // Keep the output buffer for Find / export until the pane is killed.
         retainPtyBufferOnExit(sessionId);
         const meta = PTY_META.get(sessionId);
@@ -2266,6 +2386,7 @@ ipcMain.handle(
         broadcastPtyExit(sessionId, exitCode);
         broadcastPtyMeta(sessionId);
       });
+      listeners.push(exitListener);
 
       broadcastPtyMeta(sessionId);
       // Remote panes report `[user@]host:dir` so the status bar shows where the shell really is.
@@ -2293,7 +2414,7 @@ function scheduleInitialInput(
   sessionId: string,
   proc: import("node-pty").IPty,
   text: string,
-): void {
+): { dispose(): void } {
   const gate = new InitialInputGate(Date.now());
   const sub = proc.onData((data) => gate.noteOutput(data, Date.now()));
   const timer = setInterval(() => {
@@ -2319,6 +2440,7 @@ function scheduleInitialInput(
     clearInterval(timer);
     sub.dispose();
   }
+  return { dispose: stop };
 }
 
 /** Private key picker for SSH profiles; starts in ~/.ssh (hidden files shown). */
@@ -2354,75 +2476,73 @@ ipcMain.handle("ssh-client-status", () => {
   return { found: Boolean(path), path };
 });
 
-ipcMain.handle(
-  "pty-attach",
-  (_event, sessionId: string, opts?: { includeBuffer?: boolean }) => {
-    const alive = PTY_SESSIONS.has(sessionId);
-    const meta = PTY_META.get(sessionId);
-    const includeBuffer = opts?.includeBuffer !== false;
-    // Full-buffer attach already contains any coalesced pending tail — drop it
-    // so the coalesce timer cannot re-deliver the same chunk to onPtyData.
-    // endSeq still covers that tail so the renderer can skip an in-flight copy.
-    const endSeq = ptyDataEndSeq(PTY_DATA_STATE, sessionId);
-    if (shouldDropPendingOnBufferAttach(includeBuffer)) {
-      dropPtyDataPending(PTY_DATA_STATE, sessionId);
-      // The attach payload already contains this tail. If an exit broadcast
-      // was waiting on the drain, release it now.
-      runPtyDataAfter(sessionId);
-    }
-    return {
-      success: true,
-      alive,
-      endSeq,
-      buffer: includeBuffer ? readPtyOutput(sessionId) : "",
-      pid: meta?.pid ?? null,
-      shell: meta?.shell ?? null,
-      cols: meta?.cols ?? null,
-      rows: meta?.rows ?? null,
-      exitCode: meta?.exitCode ?? null,
-    };
-  },
-);
+ipcMain.handle("pty-attach", (_event, sessionId: string, opts?: { includeBuffer?: boolean }) => {
+  const alive = PTY_SESSIONS.has(sessionId);
+  const meta = PTY_META.get(sessionId);
+  const includeBuffer = opts?.includeBuffer !== false;
+  // Full-buffer attach already contains any coalesced pending tail — drop it
+  // so the coalesce timer cannot re-deliver the same chunk to onPtyData.
+  // endSeq still covers that tail so the renderer can skip an in-flight copy.
+  const endSeq = ptyDataEndSeq(PTY_DATA_STATE, sessionId);
+  if (shouldDropPendingOnBufferAttach(includeBuffer)) {
+    dropPtyDataPending(PTY_DATA_STATE, sessionId);
+    // The attach payload already contains this tail. If an exit broadcast
+    // was waiting on the drain, release it now.
+    runPtyDataAfter(sessionId);
+  }
+  return {
+    success: true,
+    alive,
+    endSeq,
+    buffer: includeBuffer ? readPtyOutput(sessionId) : "",
+    pid: meta?.pid ?? null,
+    shell: meta?.shell ?? null,
+    cols: meta?.cols ?? null,
+    rows: meta?.rows ?? null,
+    exitCode: meta?.exitCode ?? null,
+    phoneSized: meta?.phoneSized === true,
+  };
+});
 
 ipcMain.handle("pty-get-output-buffer", (_event, sessionId: string) => ({
   buffer: readPtyOutput(sessionId),
 }));
 
 function sanitizeExportBasename(raw: string): string {
-  const trimmed = raw.trim().replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "");
+  const trimmed = raw
+    .trim()
+    .replace(/[^\w.-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
   return (trimmed || "terminal").slice(0, 80);
 }
 
-ipcMain.handle(
-  "pty-export-output",
-  async (_event, sessionId: string, defaultName?: string) => {
-    try {
-      const buffer = readPtyOutput(sessionId);
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      const base = sanitizeExportBasename(defaultName ?? sessionId);
-      const { canceled, filePath } = await dialog.showSaveDialog({
-        title: "Export terminal output",
-        defaultPath: `${base}-${stamp}.log`,
-        filters: [
-          { name: "Log file", extensions: ["log"] },
-          { name: "Text file", extensions: ["txt"] },
-        ],
-      });
-      if (canceled || !filePath) return { success: false, canceled: true as const };
-      writeFileSync(filePath, buffer, "utf8");
-      return { success: true, path: filePath };
-    } catch (err: unknown) {
-      return { success: false, error: (err as Error).message };
-    }
-  },
-);
+ipcMain.handle("pty-export-output", async (_event, sessionId: string, defaultName?: string) => {
+  try {
+    const buffer = readPtyOutput(sessionId);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const base = sanitizeExportBasename(defaultName ?? sessionId);
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: "Export terminal output",
+      defaultPath: `${base}-${stamp}.log`,
+      filters: [
+        { name: "Log file", extensions: ["log"] },
+        { name: "Text file", extensions: ["txt"] },
+      ],
+    });
+    if (canceled || !filePath) return { success: false, canceled: true as const };
+    writeFileSync(filePath, buffer, "utf8");
+    return { success: true, path: filePath };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+});
 
 ipcMain.handle(
   "pty-search-output",
   (
     _event,
     sessionId: string,
-    query: string,
+    query: string | null | undefined,
     opts?: {
       caseSensitive?: boolean;
       wholeWord?: boolean;
@@ -2546,6 +2666,7 @@ ipcMain.handle("pty-resize", (e, sessionId: string, cols: number, rows: number) 
     if (meta) {
       meta.cols = cols;
       meta.rows = rows;
+      meta.phoneSized = false;
       broadcastPtyMeta(sessionId);
     }
     return { success: true as const };
@@ -2572,7 +2693,12 @@ function remotePtyWrite(sessionId: string, data: string): boolean {
   }
 }
 
-function remotePtyResize(sessionId: string, cols: number, rows: number): boolean {
+function remotePtyResize(
+  sessionId: string,
+  cols: number,
+  rows: number,
+  phoneSized: boolean,
+): boolean {
   const proc = PTY_SESSIONS.get(sessionId);
   if (!proc) return false;
   try {
@@ -2582,6 +2708,7 @@ function remotePtyResize(sessionId: string, cols: number, rows: number): boolean
     if (meta) {
       meta.cols = cols;
       meta.rows = rows;
+      meta.phoneSized = phoneSized;
       broadcastPtyMeta(sessionId);
     }
     return true;
@@ -2615,19 +2742,44 @@ ipcMain.handle("pty-command-states", (_event, sessionIds: unknown) => {
   return out;
 });
 
+/**
+ * Stop listening to these sessions and end their processes. Nothing of them is reported
+ * afterwards (late output, node-pty's exit): the caller has to tell the windows.
+ */
+function endPtyProcesses(sessionIds: string[]): void {
+  const procs: import("node-pty").IPty[] = [];
+  for (const sessionId of sessionIds) {
+    stopCodexSessionWatch(sessionId);
+    const handle = PTY_HANDLES.get(sessionId);
+    if (!handle) continue;
+    const listed = PTY_SESSIONS.has(sessionId);
+    PTY_HANDLES.delete(sessionId);
+    PTY_SESSIONS.delete(sessionId);
+    for (const listener of handle.listeners) listener.dispose();
+    // On Windows a failed write or resize means the console is gone already.
+    if (listed || process.platform !== "win32") procs.push(handle.proc);
+  }
+  if (process.platform !== "win32") {
+    ptyReaper.end(procs);
+    return;
+  }
+  for (const proc of procs) {
+    try {
+      proc.kill();
+    } catch {
+      /* already dead */
+    }
+  }
+}
+
 function killPtySession(sessionId: string): void {
   finishTaskRun(sessionId, -1, "closed");
-  try {
-    PTY_SESSIONS.get(sessionId)?.kill();
-  } catch {
-    /* already dead */
-  }
-  PTY_SESSIONS.delete(sessionId);
+  endPtyProcesses([sessionId]);
   clearPtyBuffer(sessionId);
   forgetAgentSessionUsage(sessionId);
   // Keep PTY_META so the status bar can still show shell / last size / exit.
-  // Emit exit immediately so the UI never sits in a stale "live" gap waiting
-  // for node-pty's onExit (which may arrive later with the real code).
+  // Emit exit here: the UI must not sit in a stale "live" gap, and node-pty's own
+  // exit is no longer listened to.
   const meta = PTY_META.get(sessionId);
   if (meta && meta.exitCode == null) meta.exitCode = -1;
   broadcastPtyExit(sessionId, meta?.exitCode ?? -1);
@@ -2640,89 +2792,97 @@ ipcMain.on("pty-kill", (_e, sessionId: string) => {
 
 // --- Launch in Terminal ---
 
-/** Memoized `where.exe wt` probe (blocking spawn) — answer is stable for the process. */
-let hasWindowsTerminalCache: boolean | null = null;
+const onWindowsPath = new Map<string, boolean>();
 
-function hasWindowsTerminal(): boolean {
-  if (hasWindowsTerminalCache == null) {
+/** Memoized `where.exe` probe (blocking spawn) — answer is stable for the process. */
+function isOnWindowsPath(program: "wt" | "pwsh"): boolean {
+  let found = onWindowsPath.get(program);
+  if (found === undefined) {
     try {
-      execSync("where.exe wt", { stdio: "ignore" });
-      hasWindowsTerminalCache = true;
+      execSync(`where.exe ${program}`, { stdio: "ignore" });
+      found = true;
     } catch {
-      hasWindowsTerminalCache = false;
+      found = false;
     }
+    onWindowsPath.set(program, found);
   }
-  return hasWindowsTerminalCache;
+  return found;
 }
 
 ipcMain.handle(
   "launch-in-terminal",
-  (_event, tool: string, terminal: string = "auto", cwd?: string, extraArgs?: string) => {
-  const cmd = resolveToolLaunchCommand(tool, extraArgs);
-  if (!cmd) return { success: false, error: `Unknown tool: ${tool}` };
+  async (_event, tool: string, terminal: string = "auto", cwd?: string, extraArgs?: string) => {
+    const cmd = resolveToolLaunchCommand(tool, extraArgs);
+    if (!cmd) return { success: false, error: `Unknown tool: ${tool}` };
 
-  const isWin = process.platform === "win32";
-  const cdPrefix = cwd
-    ? isWin
-      ? `cd /d "${cwd}" && `
-      : `cd "${cwd}" && `
-    : "";
-  const pwshCdPrefix = cwd ? `Set-Location '${cwd}'; ` : "";
+    const isWin = process.platform === "win32";
+    const cdPrefix = cwd ? (isWin ? `cd /d "${cwd}" && ` : `cd "${cwd}" && `) : "";
+    const pwshCdPrefix = cwd ? `Set-Location '${cwd}'; ` : "";
 
-  try {
-    const plat = process.platform;
-    if (plat === "win32") {
-      const hasWt = hasWindowsTerminal();
-      if (terminal === "wt" || terminal === "auto") {
-        if (hasWt) {
-          const wtArgs = cwd
-            ? ["new-tab", "--startingDirectory", cwd, "--", "pwsh.exe", "-NoExit", "-Command", cmd]
-            : ["new-tab", "--", "pwsh.exe", "-NoExit", "-Command", cmd];
-          spawn("wt", wtArgs, { detached: true, stdio: "ignore" }).unref();
-          return { success: true };
+    try {
+      const plat = process.platform;
+      if (plat === "win32") {
+        const hasWt = isOnWindowsPath("wt");
+        if (terminal === "wt" || terminal === "auto") {
+          if (hasWt) {
+            const wtArgs = cwd
+              ? [
+                  "new-tab",
+                  "--startingDirectory",
+                  cwd,
+                  "--",
+                  "pwsh.exe",
+                  "-NoExit",
+                  "-Command",
+                  cmd,
+                ]
+              : ["new-tab", "--", "pwsh.exe", "-NoExit", "-Command", cmd];
+            const ok = await launchDetached("wt", wtArgs);
+            return ok
+              ? { success: true }
+              : { success: false, error: "Windows Terminal could not be started" };
+          }
+          if (terminal === "wt")
+            return { success: false, error: "Windows Terminal (wt) not found in PATH" };
+          // auto: fall through to pwsh/cmd
         }
-        if (terminal === "wt") return { success: false, error: "Windows Terminal (wt) not found in PATH" };
-        // auto: fall through to pwsh/cmd
-      }
-      if (terminal === "pwsh") {
-        spawn("cmd", ["/c", "start", "pwsh.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`], { detached: true, stdio: "ignore" }).unref();
-      } else if (terminal === "powershell") {
-        spawn("cmd", ["/c", "start", "powershell.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`], { detached: true, stdio: "ignore" }).unref();
+        const start =
+          terminal === "powershell"
+            ? ["powershell.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`]
+            : // `start` cannot report a missing program, so look for pwsh first.
+              terminal === "pwsh" || isOnWindowsPath("pwsh")
+              ? ["pwsh.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`]
+              : ["cmd", "/k", `${cdPrefix}${cmd}`];
+        if (!(await launchDetached("cmd", ["/c", "start", ...start]))) {
+          return { success: false, error: "The terminal could not be started" };
+        }
+      } else if (plat === "darwin") {
+        const script = cwd ? `cd "${cwd}" && ${cmd}` : cmd;
+        const appleScript = `tell application "Terminal" to do script "${script}"`;
+        if (!(await launchDetached("osascript", ["-e", appleScript]))) {
+          return { success: false, error: "The terminal could not be started" };
+        }
       } else {
-        // auto fallback (wt failed) or cmd: try pwsh first, then cmd.exe
-        try {
-          spawn("cmd", ["/c", "start", "pwsh.exe", "-NoExit", "-Command", `${pwshCdPrefix}${cmd}`], { detached: true, stdio: "ignore" }).unref();
-        } catch {
-          spawn("cmd", ["/c", "start", "cmd", "/k", `${cdPrefix}${cmd}`], { detached: true, stdio: "ignore" }).unref();
+        const bashCmd = `${cdPrefix}${cmd}`;
+        const started = await launchFirst([
+          ["gnome-terminal", "--", "bash", "-c", `${bashCmd}; exec bash`],
+          ["xfce4-terminal", "-e", `bash -c '${bashCmd}; exec bash'`],
+          ["konsole", "-e", `bash -c '${bashCmd}; exec bash'`],
+          ["xterm", "-e", `bash -c '${bashCmd}; exec bash'`],
+        ]);
+        if (!started) {
+          return {
+            success: false,
+            error: "No terminal found (gnome-terminal, xfce4-terminal, konsole or xterm)",
+          };
         }
       }
-    } else if (plat === "darwin") {
-      const script = cwd
-        ? `cd "${cwd}" && ${cmd}`
-        : cmd;
-      spawn("osascript", ["-e", `tell application "Terminal" to do script "${script}"`], {
-        detached: true, stdio: "ignore",
-      }).unref();
-    } else {
-      const bashCmd = `${cdPrefix}${cmd}`;
-      const linuxTerms = [
-        ["gnome-terminal", "--", "bash", "-c", `${bashCmd}; exec bash`],
-        ["xfce4-terminal", "-e", `bash -c '${bashCmd}; exec bash'`],
-        ["konsole", "-e", `bash -c '${bashCmd}; exec bash'`],
-        ["xterm", "-e", `bash -c '${bashCmd}; exec bash'`],
-      ];
-      for (const [bin, ...args] of linuxTerms) {
-        try {
-          spawn(bin, args, { detached: true, stdio: "ignore" }).unref();
-          break;
-        } catch { /* try next */ }
-      }
+      return { success: true };
+    } catch (err: unknown) {
+      return { success: false, error: (err as Error).message };
     }
-    return { success: true };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-});
+  },
+);
 
 ipcMain.handle("set-default-model", async (_event, tool: string, model: string) => {
   try {
@@ -2762,12 +2922,14 @@ ipcMain.handle("set-default-model", async (_event, tool: string, model: string) 
     const { readFileSync, existsSync } = await import("node:fs");
 
     if (tool === "codex") {
-      if (existsSync(settingsPath)) backupFile(settingsPath);
       setCodexModel(settingsPath, model);
       const verifyText = existsSync(settingsPath) ? readFileSync(settingsPath, "utf-8") : "";
       const match = verifyText.match(/^model\s*=\s*["']?([^"'\n]+)["']?/m);
       if (match?.[1]?.trim() !== model) {
-        return { success: false, error: `Write verification failed: expected "${model}", got "${match?.[1] ?? ""}"` };
+        return {
+          success: false,
+          error: `Write verification failed: expected "${model}", got "${match?.[1] ?? ""}"`,
+        };
       }
       console.log(`[set-default-model] success: model=${model}`);
       return { success: true };
@@ -2777,7 +2939,8 @@ ipcMain.handle("set-default-model", async (_event, tool: string, model: string) 
     let data: Record<string, unknown> = {};
     if (existsSync(settingsPath)) {
       const raw = readFileSync(settingsPath, "utf-8");
-      data = JSON.parse(raw) as Record<string, unknown>;
+      data = objectForEdit(JSON.parse(raw), settingsPath);
+      backupFile(settingsPath);
     }
 
     data[key] = model;
@@ -2786,7 +2949,10 @@ ipcMain.handle("set-default-model", async (_event, tool: string, model: string) 
     // Verify the write succeeded
     const verify = JSON.parse(readFileSync(settingsPath, "utf-8")) as Record<string, unknown>;
     if (verify[key] !== model) {
-      return { success: false, error: `Write verification failed: expected "${model}", got "${String(verify[key])}"` };
+      return {
+        success: false,
+        error: `Write verification failed: expected "${model}", got "${String(verify[key])}"`,
+      };
     }
 
     console.log(`[set-default-model] success: ${key}=${model}`);
@@ -2855,14 +3021,17 @@ ipcMain.handle("ws-group-layout-get", (_e, workspaceId: string, groupId: string)
   }
 });
 
+/**
+ * A backup was imported and the app is about to relaunch. The windows still show the
+ * old profiles, so nothing they save may reach the restored database.
+ */
+let backupImported = false;
+const BACKUP_IMPORTED_ERROR = "A backup was imported; restart the app to continue";
+
 ipcMain.handle(
   "ws-group-layout-save",
-  (
-    _e,
-    workspaceId: string,
-    groupId: string,
-    snapshot: GroupLayoutSnapshot,
-  ) => {
+  (_e, workspaceId: string, groupId: string, snapshot: GroupLayoutSnapshot) => {
+    if (backupImported) return { success: false, error: BACKUP_IMPORTED_ERROR };
     try {
       const saved = saveGroupLayout(workspaceId, groupId, snapshot);
       return { success: true, snapshot: saved };
@@ -2873,6 +3042,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle("ws-group-layout-set-active", (_e, workspaceId: string, groupId: string) => {
+  if (backupImported) return { success: false, error: BACKUP_IMPORTED_ERROR };
   try {
     setLastActiveGroup(workspaceId, groupId);
     refreshTrayMenu();
@@ -2884,6 +3054,7 @@ ipcMain.handle("ws-group-layout-set-active", (_e, workspaceId: string, groupId: 
 
 ipcMain.handle("profile-get-tree", () => {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the preload still exposes profileGetTree
     return { success: true, tree: getProfileTree() };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
@@ -2981,7 +3152,9 @@ ipcMain.handle(
   },
 );
 
-ipcMain.handle("profile-update", (
+ipcMain.handle(
+  "profile-update",
+  (
     _e,
     profileId: string,
     patch: {
@@ -3032,18 +3205,15 @@ ipcMain.handle("profile-delete", (_e, profileId: string) => {
   }
 });
 
-ipcMain.handle(
-  "profile-reorder",
-  (_e, groupIdOrName: string, orderedProfileIds: string[]) => {
-    try {
-      const forest = reorderProfiles(groupIdOrName, orderedProfileIds);
-      refreshTrayMenu();
-      return { success: true, forest };
-    } catch (err: unknown) {
-      return { success: false, error: (err as Error).message };
-    }
-  },
-);
+ipcMain.handle("profile-reorder", (_e, groupIdOrName: string, orderedProfileIds: string[]) => {
+  try {
+    const forest = reorderProfiles(groupIdOrName, orderedProfileIds);
+    refreshTrayMenu();
+    return { success: true, forest };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+});
 
 ipcMain.handle("export-backup", async (_event, localStorage: Record<string, string>) => {
   try {
@@ -3082,6 +3252,7 @@ ipcMain.handle("import-backup", async () => {
     if (canceled || !filePaths[0]) return { success: false, canceled: true as const };
 
     const manifest = applyBackup(readFileSync(filePaths[0]));
+    backupImported = true;
     return {
       success: true,
       localStorage: manifest.localStorage,
@@ -3107,7 +3278,7 @@ ipcMain.handle("config-snapshot-list", () => {
   }
 });
 
-ipcMain.handle("config-snapshot-create", async (_event, label: string) => {
+ipcMain.handle("config-snapshot-create", async (_event, label: string | null | undefined) => {
   try {
     const entries = await inventoryForSnapshot();
     const manifest = createConfigSnapshot(entries, label ?? "", app.getVersion());
@@ -3218,7 +3389,13 @@ ipcMain.handle("get-pty-buffer-max-chars", () => ({
 
 ipcMain.handle(
   "show-pane-agent-notification",
-  (_event, payload: { title?: string; body?: string; paneId?: string; silent?: boolean }) => {
+  (
+    _event,
+    payload:
+      | { title?: string; body?: string; paneId?: string; silent?: boolean }
+      | null
+      | undefined,
+  ) => {
     const title = typeof payload?.title === "string" ? payload.title : "AI Shelf";
     const body = typeof payload?.body === "string" ? payload.body : "";
     return showPaneAgentNotification(
@@ -3229,7 +3406,8 @@ ipcMain.handle(
 );
 
 ipcMain.handle("set-tray-pane-attention", (_event, count: unknown) => {
-  const n = typeof count === "number" && Number.isFinite(count) ? Math.max(0, Math.round(count)) : 0;
+  const n =
+    typeof count === "number" && Number.isFinite(count) ? Math.max(0, Math.round(count)) : 0;
   syncTrayPaneAttention(n, getTrayDeps());
   return { ok: true, count: n };
 });
@@ -3287,7 +3465,7 @@ ipcMain.handle("tasks-open-dir", () => {
   return shell.openPath(dir);
 });
 
-app.whenReady().then(async () => {
+async function startApp(): Promise<void> {
   if (!gotSingleInstanceLock) return;
   await startRendererServer(RENDERER_DIR);
 
@@ -3300,7 +3478,7 @@ app.whenReady().then(async () => {
   // Before the first window: its settings and terminal list talk to these handlers.
   remoteAccess = initRemoteAccess({
     staticRoot: REMOTE_WEB_DIR,
-    isAppPage: (url) => url.startsWith(getRendererPageUrl()),
+    isAppPage,
     pty: {
       meta: remotePtyMeta,
       snapshot: (sessionId) => {
@@ -3330,14 +3508,43 @@ app.whenReady().then(async () => {
 
   initAppUpdater(() => mainWindow);
   scheduleStartupUpdateCheck();
-  initHealthMonitor(() => mainWindow, () => inventory.load());
+  initHealthMonitor(
+    () => mainWindow,
+    () => inventory.load(),
+  );
   initPtyLogGc();
   initTaskService();
   initTaskRunStore();
   onAppUpdateCheckSettled(() => onAppUpdateStateChanged());
-});
+}
 
-app.on("will-quit", () => {
+app
+  .whenReady()
+  .then(startApp)
+  .catch((err: unknown) => {
+    console.error("[main] startup failed:", err);
+  });
+
+/** Longest wait on quit for closed terminals; the windows are gone by then. */
+const QUIT_PTY_GRACE_MS = 1_000;
+/** An update may have started the new version already, which gives up if this one still runs. */
+const UPDATE_PTY_GRACE_MS = 250;
+let quitWaitsForPtys = false;
+
+app.on("will-quit", (e) => {
+  // Here and not in before-quit: with the windows closed, nobody sees the wait and no
+  // renderer can react to it.
+  if (quitWaitsForPtys || ptyReaper.busy()) {
+    e.preventDefault();
+    if (quitWaitsForPtys) return;
+    quitWaitsForPtys = true;
+    const updating = getAppUpdateState().status === "installing";
+    void ptyReaper.drain(updating ? UPDATE_PTY_GRACE_MS : QUIT_PTY_GRACE_MS).finally(() => {
+      quitWaitsForPtys = false;
+      app.quit();
+    });
+    return;
+  }
   void remoteAccess?.stop();
   stopRendererServer();
 });
@@ -3392,15 +3599,13 @@ function flushProfileLayoutsFromRenderer(): Promise<void> {
 function tearDownOnQuit(): void {
   setAppQuitting(true);
   interruptAllTaskRuns();
-  for (const [, proc] of PTY_SESSIONS) {
-    try { proc.kill(); } catch { /* already dead */ }
-  }
-  PTY_SESSIONS.clear();
+  endPtyProcesses([...PTY_HANDLES.keys()]);
+  ptyTeardowns += 1;
   closeWorkspaceContext();
 }
 
 app.on("before-quit", (e) => {
-  if (profileLayoutFlushDone) {
+  if (profileLayoutFlushDone || backupImported) {
     tearDownOnQuit();
     return;
   }

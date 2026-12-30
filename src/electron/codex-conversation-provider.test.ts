@@ -52,7 +52,7 @@ describe("CodexConversationProvider", () => {
   it("lists, reads and searches a rollout, and is not resumable when the folder is gone", async () => {
     const list = await provider.listSessions();
     assert.equal(list.length, 1);
-    const row = list[0]!;
+    const row = list[0];
     assert.equal(row.provider, "codex");
     assert.equal(row.tool, "codex");
     assert.equal(row.sessionId, id);

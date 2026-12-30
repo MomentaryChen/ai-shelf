@@ -6,12 +6,14 @@ AI Shelf uses **one SQLite database** (`%APPDATA%/ai-shelf/workspaces.db` on Win
 
 A **profile group** is the top-level category, and **profiles** are organized under each group:
 
-| Concept | Meaning |
-|--------|---------|
-| **Profile Group** | Category layer to split profiles (work / personal / client, etc.) |
-| **Profile** | Named environment: default directory, default AI tool, accent color, broadcast-input flag |
-| **Pane / terminal** | One embedded terminal (tool + cwd + optional title), up to 8 per profile |
-| **Layout** | Split-pane tree persisted per profile |
+| Concept             | Meaning                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| **Profile Group**   | Category layer to split profiles (work / personal / client, etc.)                         |
+| **Profile**         | Named environment: default directory, default AI tool, accent color, broadcast-input flag |
+| **Pane / terminal** | One embedded terminal (tool + cwd + optional title), up to 8 per profile                  |
+| **Layout**          | Split-pane tree persisted per profile                                                     |
+
+A profile also stores where its terminals run: this computer, a WSL distro (Windows only), or an SSH host.
 
 Create and manage profiles with:
 
@@ -34,10 +36,10 @@ A default **`Profiles`** group is created automatically for compatibility, and y
 
 ## CLI sessions vs desktop panes
 
-| Surface | Live terminals | Persistence |
-|--------|----------------|-------------|
+| Surface         | Live terminals                      | Persistence                            |
+| --------------- | ----------------------------------- | -------------------------------------- |
 | **Desktop app** | Electron `node-pty` in main process | Pane slots + layout in `group_layouts` |
-| **CLI / TUI** | `SessionRuntime` PTY processes | `sessions` table under profile name |
+| **CLI / TUI**   | `SessionRuntime` PTY processes      | `sessions` table under profile name    |
 
 Both share **profile metadata** (name, defaults, layout snapshot). Desktop panes and CLI named sessions are different runtime paths; use **`profile exec`** for headless command injection into CLI sessions.
 

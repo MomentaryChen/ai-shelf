@@ -32,6 +32,8 @@ export function McpServerManager({ tool }: { tool: string }) {
   }, [load]);
 
   if (!list) return null;
+  // `list.error` means the config file itself is broken.
+  const shownError = error ?? list.error;
 
   const toggle = async (rec: McpServerRecord) => {
     setBusy(rec.name);
@@ -73,13 +75,13 @@ export function McpServerManager({ tool }: { tool: string }) {
         </div>
       </div>
 
-      {error && (
+      {shownError && (
         <p className="mb-2 inline-flex items-start gap-1 break-all text-xs text-fail">
-          <XCircle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {error}
+          <XCircle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {shownError}
         </p>
       )}
 
-      {list.servers.length === 0 ? (
+      {list.error ? null : list.servers.length === 0 ? (
         <p className="py-1 text-[13px] text-text-tertiary">{t("mcpManage.none")}</p>
       ) : (
         <div className="flex flex-col gap-1">

@@ -18,9 +18,10 @@ import {
 import { isValidAgentSessionId } from "../shared/agent-session-resume.js";
 import { distroFromPtyShell, gitTargetForCwd } from "../shared/open-folder-targets.js";
 import { claudeConfigDirForEnv } from "./agent-session.js";
-import { lookupAgentWorktreeFolder, wslIdentity, wslProjectsDir } from "./agent-worktree-folder.js";
+import { lookupAgentWorktreeFolder } from "./agent-worktree-folder.js";
 import { registerChangeReviewHandlers } from "./git-change-review.js";
 import { registerGitShipHandlers } from "./git-ship.js";
+import { wslIdentity, wslProjectsDir } from "./wsl-claude-session.js";
 import { listRunningWslDistros } from "./wsl-exec.js";
 
 export const PROBE_TIMEOUT_MS = 2_500;
@@ -100,12 +101,16 @@ export function runGit(
 let wslRunning: { at: number; names: Promise<string[]> } | null = null;
 
 /** Never boot a stopped distro just to draw a status bar segment. */
-async function isWslDistroRunning(distro: string): Promise<boolean> {
+async function runningWslDistros(): Promise<string[]> {
   const now = Date.now();
   if (!wslRunning || now - wslRunning.at > WSL_RUNNING_CACHE_MS) {
     wslRunning = { at: now, names: listRunningWslDistros() };
   }
-  const names = await wslRunning.names;
+  return wslRunning.names;
+}
+
+async function isWslDistroRunning(distro: string): Promise<boolean> {
+  const names = await runningWslDistros();
   return names.some((n) => n.toLowerCase() === distro.toLowerCase());
 }
 
@@ -272,11 +277,13 @@ async function probeWorktreeCwd(
 }
 
 /** `wsl:Ubuntu` is that distro. `wsl.exe` asks WSL for the default. Other shells are native. */
-function distroForShell(shell: string | null): string | null {
+async function distroForShell(shell: string | null): Promise<string | null> {
   const parsed = distroFromPtyShell(shell);
   if (parsed === null) return null;
   if (parsed) return parsed;
-  return wslIdentity("")?.distro ?? null;
+  // The default distro has no name yet; with nothing running it is stopped too.
+  if ((await runningWslDistros()).length === 0) return null;
+  return (await wslIdentity(""))?.distro ?? null;
 }
 
 /** Linked worktree Claude has entered for this pane's session, as a Windows path. */
@@ -286,9 +293,10 @@ async function agentWorktreeFolder(req: unknown): Promise<{ path: string | null 
   if (typeof cwd !== "string" || !cwd.trim() || cwd.length > 4096) return { path: null };
   if (!isValidAgentSessionId(agentSessionId)) return { path: null };
   const shellName = typeof shell === "string" ? shell.slice(0, 200) : null;
-  const distro = distroForShell(shellName);
+  const distro = await distroForShell(shellName);
+  if (distro && !(await isWslDistroRunning(distro))) return { path: null };
   const projectsDir = distro
-    ? wslProjectsDir(distro)
+    ? await wslProjectsDir(distro)
     : join(claudeConfigDirForEnv(process.env), "projects");
   if (!projectsDir) return { path: null };
   const path = await lookupAgentWorktreeFolder(

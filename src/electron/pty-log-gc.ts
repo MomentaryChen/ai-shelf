@@ -65,7 +65,7 @@ export function ptyLogSessionId(fileName: string): string | null {
 /** Session ids are `<tool>-<epochMs>-<uuid8>`; group logs by the tool prefix. */
 export function ptyLogGroupKey(sessionId: string): string {
   const m = SESSION_ID_RE.exec(sessionId);
-  return m ? m[1]! : sessionId;
+  return m?.[1] ?? sessionId;
 }
 
 /**
@@ -124,8 +124,8 @@ export function selectPtyLogsToDelete(
     const remaining = logs.filter((f) => !doomed.has(f.name)).sort(byNewest);
     let total = remaining.reduce((sum, f) => sum + f.size, 0);
     for (let i = remaining.length - 1; i >= 0 && total > budget; i--) {
-      const f = remaining[i]!;
-      if (isProtected(f)) continue;
+      const f = remaining[i];
+      if (!f || isProtected(f)) continue;
       doomed.add(f.name);
       total -= f.size;
     }

@@ -121,9 +121,9 @@ export function runMigrations(db: Database.Database): void {
     );
   `);
 
-  const row = db.prepare("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get() as
-    | { version: number }
-    | undefined;
+  const row = db
+    .prepare("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1")
+    .get() as { version: number } | undefined;
 
   const current = row?.version ?? 0;
   if (current >= SCHEMA_VERSION) return;
@@ -228,9 +228,9 @@ export function runMigrations(db: Database.Database): void {
 }
 
 function backfillWorkspaceSortOrder(db: Database.Database): void {
-  const rows = db
-    .prepare(`SELECT id FROM workspaces ORDER BY name COLLATE NOCASE`)
-    .all() as { id: string }[];
+  const rows = db.prepare(`SELECT id FROM workspaces ORDER BY name COLLATE NOCASE`).all() as {
+    id: string;
+  }[];
   const updateStmt = db.prepare(`UPDATE workspaces SET sort_order = ? WHERE id = ?`);
   rows.forEach((row, index) => updateStmt.run(index, row.id));
 }

@@ -108,8 +108,9 @@ export function evaluateBudgetAlert(
     .sort((a, b) => b.usedPercent - a.usedPercent)
     .slice(0, 3);
 
-  if (level === "ok" && quotaAlerts.length > 0) {
-    level = quotaAlerts[0]!.usedPercent >= 100 ? "over" : "warn";
+  const topQuota = quotaAlerts[0];
+  if (level === "ok" && topQuota) {
+    level = topQuota.usedPercent >= 100 ? "over" : "warn";
     messageKey = "usage.budget.quotaWarn";
   }
 

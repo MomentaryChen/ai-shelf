@@ -154,6 +154,23 @@ describe("planAgentSessionLaunch", () => {
     assert.equal(plan.resumed, false);
   });
 
+  it("keeps the saved id when the transcript could not be checked", () => {
+    const plan = planAgentSessionLaunch({
+      ...base,
+      extraArgs: "--model opus",
+      resumeId: OLD_ID,
+      transcriptExists: () => "unknown",
+      newId: () => {
+        throw new Error("must not mint a new id");
+      },
+    });
+    assert.deepEqual(plan, {
+      extraArgs: `--model opus --resume ${OLD_ID}`,
+      sessionId: OLD_ID,
+      resumed: true,
+    });
+  });
+
   it("never resumes an id that is not a UUID", () => {
     const plan = planAgentSessionLaunch({
       ...base,

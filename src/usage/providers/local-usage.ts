@@ -16,7 +16,8 @@ export type LocalUsageResult = Pick<
 
 /** Coerce SQLite / JSON numeric values (number, bigint, numeric string) to a finite non-negative number. */
 export function toNumber(value: unknown): number {
-  const n = typeof value === "bigint" ? Number(value) : typeof value === "string" ? Number(value) : value;
+  const n =
+    typeof value === "bigint" ? Number(value) : typeof value === "string" ? Number(value) : value;
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0;
 }
 
@@ -53,12 +54,13 @@ export function windowStartMs(days: number, nowMs = Date.now()): number {
   return d.getTime();
 }
 
-/** Roll normalized records into daily buckets, per-model totals and period totals. */
-export function summarizeLocalUsage(
-  records: LocalUsageRecord[],
-  days: number,
-  nowMs = Date.now(),
-): LocalUsageResult {
+export interface LocalUsageSummary {
+  add(records: readonly LocalUsageRecord[]): void;
+  result(): LocalUsageResult;
+}
+
+/** Running totals for one window, so a caller can add records in several steps. */
+export function createLocalUsageSummary(days: number, nowMs = Date.now()): LocalUsageSummary {
   const startMs = windowStartMs(days, nowMs);
   const byDate = new Map<string, UsageDayBucket>();
   const byModel = new Map<string, UsageModelBreakdown>();
@@ -66,38 +68,63 @@ export function summarizeLocalUsage(
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
 
-  for (const rec of records) {
-    if (!Number.isFinite(rec.timestampMs) || rec.timestampMs < startMs || rec.timestampMs > nowMs + 86_400_000) {
-      continue;
-    }
-    if (rec.costUsd <= 0 && rec.inputTokens <= 0 && rec.outputTokens <= 0) continue;
-
-    const date = new Date(rec.timestampMs).toISOString().slice(0, 10);
-    const day = byDate.get(date) ?? { date, costUsd: 0, inputTokens: 0, outputTokens: 0 };
-    day.costUsd += rec.costUsd;
-    day.inputTokens = (day.inputTokens ?? 0) + rec.inputTokens;
-    day.outputTokens = (day.outputTokens ?? 0) + rec.outputTokens;
-    byDate.set(date, day);
-
-    const modelKey = rec.model?.trim() || "unknown";
-    const model = byModel.get(modelKey) ?? { model: modelKey, costUsd: 0, inputTokens: 0, outputTokens: 0 };
-    model.costUsd += rec.costUsd;
-    model.inputTokens = (model.inputTokens ?? 0) + rec.inputTokens;
-    model.outputTokens = (model.outputTokens ?? 0) + rec.outputTokens;
-    byModel.set(modelKey, model);
-
-    totalCostUsd += rec.costUsd;
-    totalInputTokens += rec.inputTokens;
-    totalOutputTokens += rec.outputTokens;
-  }
-
   return {
-    daily: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
-    byModel: [...byModel.values()].sort(
-      (a, b) => b.costUsd - a.costUsd || (b.inputTokens ?? 0) - (a.inputTokens ?? 0),
-    ),
-    totalCostUsd,
-    totalInputTokens,
-    totalOutputTokens,
+    add(records) {
+      for (const rec of records) {
+        if (
+          !Number.isFinite(rec.timestampMs) ||
+          rec.timestampMs < startMs ||
+          rec.timestampMs > nowMs + 86_400_000
+        ) {
+          continue;
+        }
+        if (rec.costUsd <= 0 && rec.inputTokens <= 0 && rec.outputTokens <= 0) continue;
+
+        const date = new Date(rec.timestampMs).toISOString().slice(0, 10);
+        const day = byDate.get(date) ?? { date, costUsd: 0, inputTokens: 0, outputTokens: 0 };
+        day.costUsd += rec.costUsd;
+        day.inputTokens = (day.inputTokens ?? 0) + rec.inputTokens;
+        day.outputTokens = (day.outputTokens ?? 0) + rec.outputTokens;
+        byDate.set(date, day);
+
+        const modelKey = rec.model?.trim() || "unknown";
+        const model = byModel.get(modelKey) ?? {
+          model: modelKey,
+          costUsd: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+        };
+        model.costUsd += rec.costUsd;
+        model.inputTokens = (model.inputTokens ?? 0) + rec.inputTokens;
+        model.outputTokens = (model.outputTokens ?? 0) + rec.outputTokens;
+        byModel.set(modelKey, model);
+
+        totalCostUsd += rec.costUsd;
+        totalInputTokens += rec.inputTokens;
+        totalOutputTokens += rec.outputTokens;
+      }
+    },
+    result() {
+      return {
+        daily: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
+        byModel: [...byModel.values()].sort(
+          (a, b) => b.costUsd - a.costUsd || (b.inputTokens ?? 0) - (a.inputTokens ?? 0),
+        ),
+        totalCostUsd,
+        totalInputTokens,
+        totalOutputTokens,
+      };
+    },
   };
+}
+
+/** Roll normalized records into daily buckets, per-model totals and period totals. */
+export function summarizeLocalUsage(
+  records: readonly LocalUsageRecord[],
+  days: number,
+  nowMs = Date.now(),
+): LocalUsageResult {
+  const summary = createLocalUsageSummary(days, nowMs);
+  summary.add(records);
+  return summary.result();
 }

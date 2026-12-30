@@ -6,3 +6,5 @@ src/renderer
 tests/screenshots
 installer/target
 installer/gen
+tests/artifacts
+docs/design

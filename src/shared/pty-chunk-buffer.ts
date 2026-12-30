@@ -79,7 +79,8 @@ export function trimPtyChunkBuffer(buf: PtyChunkBuffer, maxChars: number): strin
 export function materializePtyChunk(buf: PtyChunkBuffer): string {
   const parts: string[] = [];
   for (let i = buf.start; i < buf.pieces.length; i++) {
-    const piece = buf.pieces[i];
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- in bounds; no extra check on this hot path
+    const piece = buf.pieces[i]!;
     parts.push(piece.offset === 0 ? piece.text : piece.text.slice(piece.offset));
   }
   const text = parts.length === 0 ? "" : parts.length === 1 ? (parts[0] ?? "") : parts.join("");
@@ -103,7 +104,8 @@ export function takePtyChunkPrefix(buf: PtyChunkBuffer, maxChars: number): strin
   let need = maxChars;
   const out: string[] = [];
   while (need > 0 && buf.start < buf.pieces.length) {
-    const piece = buf.pieces[buf.start];
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- in bounds; no extra check on this hot path
+    const piece = buf.pieces[buf.start]!;
     const available = piece.text.length - piece.offset;
     if (available <= need) {
       out.push(piece.offset === 0 ? piece.text : piece.text.slice(piece.offset));

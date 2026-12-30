@@ -56,7 +56,7 @@ export interface RemotePtyAccess {
   /** Buffer and endSeq read in one synchronous step, pending tail left alone. */
   snapshot(sessionId: string): RemotePtySnapshot | null;
   write(sessionId: string, data: string): boolean;
-  resize(sessionId: string, cols: number, rows: number): boolean;
+  resize(sessionId: string, cols: number, rows: number, phoneSized: boolean): boolean;
 }
 
 export interface RemoteAccessDeps {
@@ -64,8 +64,8 @@ export interface RemoteAccessDeps {
   /** Built phone bundle (dist/remote). */
   staticRoot: string;
   /**
-   * True for the app's own pages. Sign-in popups load third-party pages with
-   * the same preload, and these handlers can open the machine to a new device.
+   * True for the app's own pages. A sign-in redirect can take a window with
+   * the preload to a third-party page, and these handlers can open the machine to a new device.
    */
   isAppPage: (url: string) => boolean;
 }
@@ -247,8 +247,8 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     write(sessionId, data) {
       return registry.get(sessionId) ? deps.pty.write(sessionId, data) : false;
     },
-    resize(sessionId, cols, rows) {
-      return registry.get(sessionId) ? deps.pty.resize(sessionId, cols, rows) : false;
+    resize(sessionId, cols, rows, phoneSized) {
+      return registry.get(sessionId) ? deps.pty.resize(sessionId, cols, rows, phoneSized) : false;
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -344,7 +344,7 @@ export function initRemoteAccess(deps: RemoteAccessDeps): RemoteAccessTap {
     setImmediate(() => {
       broadcastQueued = false;
       const payload = state();
-      // Sign-in popups share the preload; the device list is for the app's own pages only.
+      // A window can be on a sign-in site; the device list is for the app's own pages only.
       for (const win of appPageWindows(BrowserWindow.getAllWindows(), deps.isAppPage)) {
         win.webContents.send(REMOTE_IPC.stateChanged, payload);
       }

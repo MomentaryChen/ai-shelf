@@ -1,5 +1,5 @@
 import type { UsageDayBucket, UsageModelBreakdown, UsageToolSnapshot } from "../types.js";
-import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
+import { rejectIfUsageAuthFailed, responseText } from "../auth-unavailable.js";
 
 const API_BASE = "https://api.github.com";
 const API_VERSION = "2026-03-10";
@@ -11,21 +11,22 @@ interface ReportLinks {
   report_end_day?: string;
 }
 
+// Numbers in the report are not trusted: they are read through Number().
 interface CliTokenUsage {
-  prompt_tokens_sum?: number;
-  output_tokens_sum?: number;
+  prompt_tokens_sum?: unknown;
+  output_tokens_sum?: unknown;
 }
 
 interface DayAggregate {
   day?: string;
   totals_by_cli?: { token_usage?: CliTokenUsage };
-  totals_by_language_model?: Array<{ model?: string; code_generation_activity_count?: number }>;
-  totals_by_model_feature?: Array<{ model?: string; code_generation_activity_count?: number }>;
+  totals_by_language_model?: Array<{ model?: string; code_generation_activity_count?: unknown }>;
+  totals_by_model_feature?: Array<{ model?: string; code_generation_activity_count?: unknown }>;
 }
 
 interface UserDayRow {
   day?: string;
-  ai_credits_used?: number;
+  ai_credits_used?: unknown;
 }
 
 function githubHeaders(pat: string): Record<string, string> {
@@ -37,7 +38,11 @@ function githubHeaders(pat: string): Record<string, string> {
   };
 }
 
-async function githubGet(path: string, pat: string, params?: Record<string, string>): Promise<unknown> {
+async function githubGet(
+  path: string,
+  pat: string,
+  params?: Record<string, string>,
+): Promise<unknown> {
   const url = new URL(`${API_BASE}${path}`);
   if (params) {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
@@ -46,10 +51,10 @@ async function githubGet(path: string, pat: string, params?: Record<string, stri
     headers: githubHeaders(pat),
     signal: AbortSignal.timeout(30_000),
   });
-  const body = await res.json().catch(() => ({}));
+  const body: unknown = await res.json().catch(() => ({}));
   const msg =
     typeof body === "object" && body && "message" in body
-      ? String((body as { message?: string }).message ?? res.statusText)
+      ? responseText(body.message, res.statusText)
       : res.statusText;
   rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
@@ -146,7 +151,10 @@ function aggregateOrgDays(dayRecords: DayAggregate[]): {
     dayRow.output += output;
     dailyMap.set(day, dayRow);
 
-    for (const row of [...(record.totals_by_language_model ?? []), ...(record.totals_by_model_feature ?? [])]) {
+    for (const row of [
+      ...(record.totals_by_language_model ?? []),
+      ...(record.totals_by_model_feature ?? []),
+    ]) {
       const model = row.model?.trim();
       if (!model) continue;
       const count = Number(row.code_generation_activity_count ?? 0);
@@ -170,7 +178,7 @@ function aggregateOrgDays(dayRecords: DayAggregate[]): {
       inputTokens: count,
       outputTokens: undefined,
     }))
-    .sort((a, b) => (b.inputTokens ?? 0) - (a.inputTokens ?? 0));
+    .sort((a, b) => b.inputTokens - a.inputTokens);
 
   const totalInputTokens = daily.reduce((s, d) => s + (d.inputTokens ?? 0), 0);
   const totalOutputTokens = daily.reduce((s, d) => s + (d.outputTokens ?? 0), 0);
@@ -194,20 +202,36 @@ function mergeDailyCost(
   creditsByDay: Map<string, number>,
 ): { daily: UsageDayBucket[]; totalCostUsd: number } {
   const dateSet = new Set([...daily.map((d) => d.date), ...creditsByDay.keys()]);
-  const merged = [...dateSet]
-    .sort()
-    .map((date) => {
-      const base = daily.find((d) => d.date === date);
-      const credits = creditsByDay.get(date) ?? 0;
-      return {
-        date,
-        costUsd: credits * CREDIT_USD,
-        inputTokens: base?.inputTokens,
-        outputTokens: base?.outputTokens,
-      };
-    });
+  const merged = [...dateSet].sort().map((date) => {
+    const base = daily.find((d) => d.date === date);
+    const credits = creditsByDay.get(date) ?? 0;
+    return {
+      date,
+      costUsd: credits * CREDIT_USD,
+      inputTokens: base?.inputTokens,
+      outputTokens: base?.outputTokens,
+    };
+  });
   const totalCostUsd = merged.reduce((s, d) => s + d.costUsd, 0);
   return { daily: merged, totalCostUsd };
+}
+
+/**
+ * The last `span` days with data from the 28-day reports. Totals and models cover those
+ * days only, so they match the daily chart. Null when the reports are empty.
+ */
+export function summarizeCopilotReports(orgText: string, userText: string, span: number) {
+  const dayRecords = parseReportPayload(orgText).flatMap((row) => extractDayRecords(row));
+  const credits = aggregateCredits(userText ? extractUserRows(userText) : []);
+  const allDays = mergeDailyCost(aggregateOrgDays(dayRecords).daily, credits).daily;
+  if (allDays.length === 0) return null;
+
+  const dates = new Set(allDays.slice(-span).map((d) => d.date));
+  const { daily, ...rest } = aggregateOrgDays(
+    dayRecords.filter((record) => dates.has(record.day?.slice(0, 10) ?? "")),
+  );
+  const creditsInSpan = new Map([...credits].filter(([date]) => dates.has(date)));
+  return { ...rest, ...mergeDailyCost(daily, creditsInSpan) };
 }
 
 export async function testCopilotPat(pat: string): Promise<void> {
@@ -239,54 +263,36 @@ export async function fetchCopilotUsage(
 
   if (enterprise) {
     const [orgText, userText] = await Promise.all([
-      fetchReportText(pat, `/enterprises/${encodeURIComponent(enterprise)}/copilot/metrics/reports/enterprise-28-day/latest`),
-      fetchReportText(pat, `/enterprises/${encodeURIComponent(enterprise)}/copilot/metrics/reports/users-28-day/latest`).catch(
-        () => "",
+      fetchReportText(
+        pat,
+        `/enterprises/${encodeURIComponent(enterprise)}/copilot/metrics/reports/enterprise-28-day/latest`,
       ),
+      fetchReportText(
+        pat,
+        `/enterprises/${encodeURIComponent(enterprise)}/copilot/metrics/reports/users-28-day/latest`,
+      ).catch(() => ""),
     ]);
 
-    const dayRecords = parseReportPayload(orgText).flatMap((row) => extractDayRecords(row));
-    const userRows = userText ? extractUserRows(userText) : [];
-    const { daily, byModel, totalInputTokens, totalOutputTokens } = aggregateOrgDays(dayRecords);
-    const { daily: mergedDaily, totalCostUsd } = mergeDailyCost(daily, aggregateCredits(userRows));
-
-    if (mergedDaily.length === 0) {
-      throw new Error("No Copilot usage data in enterprise report");
-    }
-
-    return {
-      daily: mergedDaily.slice(-span),
-      byModel,
-      totalCostUsd,
-      totalInputTokens,
-      totalOutputTokens,
-      authSourceKey: "usage.copilot.auth.enterprise.title",
-    };
+    const summary = summarizeCopilotReports(orgText, userText, span);
+    if (!summary) throw new Error("No Copilot usage data in enterprise report");
+    return { ...summary, authSourceKey: "usage.copilot.auth.enterprise.title" };
   }
 
   const org = await resolveOrg(pat, creds.org);
   const [orgText, userText] = await Promise.all([
-    fetchReportText(pat, `/orgs/${encodeURIComponent(org)}/copilot/metrics/reports/organization-28-day/latest`),
-    fetchReportText(pat, `/orgs/${encodeURIComponent(org)}/copilot/metrics/reports/users-28-day/latest`).catch(
-      () => "",
+    fetchReportText(
+      pat,
+      `/orgs/${encodeURIComponent(org)}/copilot/metrics/reports/organization-28-day/latest`,
     ),
+    fetchReportText(
+      pat,
+      `/orgs/${encodeURIComponent(org)}/copilot/metrics/reports/users-28-day/latest`,
+    ).catch(() => ""),
   ]);
 
-  const dayRecords = parseReportPayload(orgText).flatMap((row) => extractDayRecords(row));
-  const userRows = userText ? extractUserRows(userText) : [];
-  const { daily, byModel, totalInputTokens, totalOutputTokens } = aggregateOrgDays(dayRecords);
-  const { daily: mergedDaily, totalCostUsd } = mergeDailyCost(daily, aggregateCredits(userRows));
-
-  if (mergedDaily.length === 0) {
+  const summary = summarizeCopilotReports(orgText, userText, span);
+  if (!summary) {
     throw new Error("No Copilot usage data — enable Copilot usage metrics for your organization");
   }
-
-  return {
-    daily: mergedDaily.slice(-span),
-    byModel,
-    totalCostUsd,
-    totalInputTokens,
-    totalOutputTokens,
-    authSourceKey: "usage.copilot.auth.org.title",
-  };
+  return { ...summary, authSourceKey: "usage.copilot.auth.org.title" };
 }

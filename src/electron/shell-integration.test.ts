@@ -23,7 +23,7 @@ const hasPwsh = hasCommand("pwsh", ["-NoProfile", "-NonInteractive", "-Command",
 /** OSC 133 mark payloads (`A`, `D;1`, …) in output order. */
 function osc133Marks(output: string): string[] {
   const re = new RegExp(`${ESC}\\]133;([^${BEL}${ESC}]*)(?:${BEL}|${ESC}\\\\)`, "g");
-  return [...output.matchAll(re)].map((m) => m[1]!);
+  return [...output.matchAll(re)].map((m) => m[1]);
 }
 
 describe("ensureShellIntegrationScripts", () => {

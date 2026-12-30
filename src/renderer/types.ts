@@ -29,7 +29,14 @@ import type { CloudSyncStateDoc, SyncBundle, SyncMeta, SyncStatus } from "../sha
 
 import type { TaskDef, TaskInput, TaskSaveResult } from "../shared/task-types.js";
 import type { TaskRunOutput, TaskRunRecord, TaskRunStart } from "../shared/task-run-types.js";
-import type { PortListenerRow, WslPortScan } from "../shared/port-listeners.js";
+import type {
+  PortKillRequest,
+  PortKillResult,
+  PortListenerRow,
+  WslPortScan,
+} from "../shared/port-listeners.js";
+import type { HostProcessRow, ProcessKillRequest } from "../shared/host-processes.js";
+import type { WslDistroStatus } from "../shared/wsl-paths.js";
 import type { HostResourceSnapshot } from "../shared/host-env.js";
 import type { AgentSessionUsage } from "../shared/agent-session-usage.js";
 import type {
@@ -581,6 +588,8 @@ export interface ProfileForest {
   lastActiveProfileId: string | null;
   /** Last opened profile id keyed by profile group id. */
   lastActiveByGroup: Record<string, string>;
+  /** Compatibility copies left out of `groups` → the profile each one copies. */
+  copySources?: Record<string, string>;
 }
 
 export interface ProfileCreateInput {
@@ -1019,6 +1028,8 @@ export interface ElectronAPI {
     cols: number | null;
     rows: number | null;
     exitCode: number | null;
+    /** A paired phone fitted the PTY to its screen. */
+    phoneSized?: boolean;
   }>;
   ptyGetOutputBuffer: (sessionId: string)                            => Promise<{ buffer: string }>;
   ptyExportOutput: (
@@ -1086,6 +1097,8 @@ export interface ElectronAPI {
       exitCode: number | null;
       /** OSC 133: true while a shell command executes, null when unknown. */
       commandRunning?: boolean | null;
+      /** A paired phone fitted the PTY to its screen. */
+      phoneSized?: boolean;
     }) => void,
   ) => (() => void);
   /** Main process recovered from sleep, unlock, a stuck window, or a GPU reset. */
@@ -1322,24 +1335,27 @@ export interface ElectronAPI {
   tasksRunDelete: (taskId: string, runId: string) => Promise<{ ok: boolean; error?: string }>;
   /** Deletes every finished run of the task. */
   tasksRunsClear: (taskId: string) => Promise<{ ok: boolean; error?: string }>;
-  portsList: (port?: number | null) => Promise<
+  /** TCP and UDP listeners. `fresh` rescans WSL instead of reusing a recent scan. */
+  portsList: (fresh?: boolean) => Promise<
     | {
         ok: true;
         listeners: PortListenerRow[];
-        port: number | null;
         /** Running WSL distros that were scanned (Windows only; stopped distros are skipped). */
         wslDistros?: WslPortScan[];
       }
     | { ok: false; error: string }
   >;
-  portsKill: (
-    pid: number,
-  ) => Promise<{ ok: true } | { ok: false; error: string; code?: "protected" | "failed" }>;
+  /** Refused with `changed` unless that process still owns that port. */
+  portsKill: (request: PortKillRequest) => Promise<PortKillResult>;
+  hostProcesses: () => Promise<
+    { ok: true; processes: HostProcessRow[] } | { ok: false; error: string }
+  >;
+  hostProcessKill: (request: ProcessKillRequest, force?: boolean) => Promise<PortKillResult>;
   portsAnalyzeEnv: (
     locale?: "en" | "zh",
   ) => Promise<
     | { ok: true; report: string }
-    | { ok: false; error: string; code?: "no-claude" | "timeout" | "failed" }
+    | { ok: false; error: string; code?: "no-claude" | "timeout" | "already-running" | "failed" }
   >;
   portsHostStats: () => Promise<
     { ok: true; stats: HostResourceSnapshot } | { ok: false; error: string }
@@ -1358,6 +1374,20 @@ export interface ElectronAPI {
   ) => Promise<
     | { ok: true; ip: string; distro: string }
     | { ok: false; error: string; code?: "unsupported" | "missing" | "failed" | "invalid" }
+  >;
+  /** Ends every process in the distro. */
+  wslTerminate: (
+    distro: string,
+  ) => Promise<
+    | { ok: true }
+    | { ok: false; error: string; code: "unsupported" | "missing" | "failed" | "invalid" }
+  >;
+  /** Opens the distro's home in an external terminal window. */
+  wslOpenShell: (
+    distro: string,
+  ) => Promise<
+    | { ok: true }
+    | { ok: false; error: string; code: "unsupported" | "missing" | "failed" | "invalid" }
   >;
   /** Branch / worktree / dirty state for a pane cwd; null when not a repo or git is unavailable. */
   gitCwdInfo: (cwd: string) => Promise<GitCwdInfo | null>;
@@ -1459,12 +1489,7 @@ export interface ElectronAPI {
   remoteCloseTerminalResult: (reply: RemoteCloseTerminalReply) => void;
 }
 
-export type WslDistroRow = {
-  name: string;
-  state: string;
-  version: string;
-  isDefault: boolean;
-}
+export type WslDistroRow = WslDistroStatus;
 
 declare global {
   interface Window {

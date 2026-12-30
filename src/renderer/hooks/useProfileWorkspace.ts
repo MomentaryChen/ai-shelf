@@ -15,6 +15,8 @@ import {
   deserializeLayout,
   serializeLayout,
 } from "../terminal/layout-serialize";
+import { canPersistLiveLayout, reconcileDeadPanes, restoreSavedSlot } from "../terminal/restore-panes";
+import type { LayoutUpdate, PaneSpawnHost } from "../terminal/pane-spawn-commit";
 import { normalizePaneTitle } from "../utils/pane-label";
 import {
   loadGroupSnapshot,
@@ -26,7 +28,6 @@ import {
 } from "../terminal/group-layout-storage";
 import {
   buildDisplayLayout,
-  minimizedForSingleDisplay,
   minimizedSet,
   unminimizePaneIds,
 } from "../terminal/profile-pane-display";
@@ -35,10 +36,8 @@ import {
   LayoutChangeNotifyingMap,
   parseProfileCacheKey,
 } from "../terminal/background-profile-panes";
-import { forestWithoutDefaultProfilesMirror } from "../terminal/default-profiles-workspace";
 import { isValidAgentSessionId } from "../../shared/agent-session-resume.js";
 import { removePaneFromCachedLayout, splitNextToPane } from "../terminal/popout-panes";
-import { keepTaskLink } from "../tasks/task-utils";
 
 export interface SpawnPaneOptions {
   /** Saved agent conversation id to resume (ignored unless the tool / setting supports it). */
@@ -57,8 +56,9 @@ export interface ProfileWorkspaceViewHooks {
   onPersist?: (profile: ProfileInfo, layout: LayoutNode | null) => void;
   /**
    * A profile was restored from its snapshot. `slotPanes[i]` is the pane for saved
-   * slot i (null when it failed to start). The returned commit runs in the same
-   * tick as the layout is applied, so hidden panes never mount in between.
+   * slot i (null when it failed to start; its placeholder stays in the main window).
+   * The returned commit runs in the same tick as the layout is applied, so hidden
+   * panes never mount in between.
    */
   prepareRestoredViews?: (
     profile: ProfileInfo,
@@ -71,6 +71,9 @@ interface ProfileLiveState {
   focusedPaneId: string | null;
   minimizedPaneIds: string[];
 }
+
+/** What an activation left on screen; undefined when a later one superseded it. */
+type ActivationResult = { cwd: string; broadcastInput: boolean; paneCount: number } | undefined;
 
 function teardownPtys(node: LayoutNode | null) {
   for (const p of collectPanes(node)) {
@@ -90,7 +93,6 @@ function applyLayout(
   setFocusedPaneId(focusId);
 }
 
-/** Respawn panes whose PTY no longer exists in the main process (e.g. after crash or rebuild). */
 /**
  * Spawns one pane. `remote` is the owning profile's SSH config (null = local);
  * it is passed explicitly so a pane never inherits another profile's target.
@@ -102,42 +104,6 @@ type SpawnPaneFn = (
   opts?: SpawnPaneOptions,
 ) => Promise<PaneInfo | null>;
 
-async function reconcileLayoutPtys(
-  node: LayoutNode,
-  spawnPane: SpawnPaneFn,
-  remote: ProfileRemoteConfig | null,
-): Promise<LayoutNode> {
-  let next = node;
-  for (const pane of collectPanes(node)) {
-    const attached = await window.api.ptyAttach(pane.sessionId, { includeBuffer: false });
-    if (attached.alive) continue;
-
-    window.api.ptyKill(pane.sessionId);
-    let replacement = await spawnPane(pane.tool, pane.cwd, remote, {
-      resumeAgentSessionId: pane.agentSessionId,
-    });
-    if (!replacement && pane.tool !== "shell") {
-      replacement = await spawnPane("shell", pane.cwd, remote);
-    }
-    if (!replacement) replacement = await spawnPane("shell", "", remote);
-
-    if (!replacement) continue;
-
-    next = mapPanesInTree(next, (p) =>
-      p.id === pane.id
-        ? {
-            ...replacement,
-            id: pane.id,
-            cwd: pane.cwd || replacement.cwd,
-            title: pane.title,
-            ...keepTaskLink(pane, replacement),
-          }
-        : p,
-    );
-  }
-  return next;
-}
-
 export function useProfileWorkspace(
   layout: LayoutNode | null,
   setLayout: Dispatch<SetStateAction<LayoutNode | null>>,
@@ -147,6 +113,8 @@ export function useProfileWorkspace(
   workingDir: string,
   broadcastInput: boolean,
   viewHooks?: ProfileWorkspaceViewHooks,
+  /** Panes the caller is restarting right now; a profile switch must not restart them too. */
+  respawningPaneIdsRef?: { readonly current: ReadonlySet<string> },
 ) {
   const viewHooksRef = useRef(viewHooks);
   viewHooksRef.current = viewHooks;
@@ -178,6 +146,10 @@ export function useProfileWorkspace(
   const profileSwitchInProgressRef = useRef(false);
   /** Bumps on every activate so superseded async switches skip layout writes. */
   const activateGenerationRef = useRef(0);
+  /** Latest unfinished activation per profile id (superseded ones still run for a while). */
+  const activationsRef = useRef(new Map<string, Promise<ActivationResult>>());
+  /** Deleted profiles: async work that ends later must not bring their panes back. */
+  const discardedProfileIdsRef = useRef(new Set<string>());
 
   layoutRef.current = layout;
   focusedPaneIdRef.current = focusedPaneId;
@@ -194,11 +166,23 @@ export function useProfileWorkspace(
   /** Persist the given profile using an explicit layout tree (or the live layout). */
   const persistProfile = useCallback(async (profile?: ProfileInfo | null, node?: LayoutNode | null) => {
     const target = profile ?? activeProfileRef.current;
-    if (!target) return;
+    if (!target || discardedProfileIdsRef.current.has(target.id)) return;
+    if (
+      node === undefined &&
+      !canPersistLiveLayout(
+        layoutRef.current,
+        restoringRef.current || profileSwitchInProgressRef.current,
+      )
+    ) {
+      return;
+    }
     const key = `${target.workspaceId}:${target.id}`;
     const generation = (persistGenerationRef.current.get(key) ?? 0) + 1;
     persistGenerationRef.current.set(key, generation);
     const layoutNode = node !== undefined ? node : layoutRef.current;
+    // The switch on screen belongs to the active profile; a stashed one keeps its own.
+    const liveBroadcast =
+      activeProfileRef.current?.id === target.id ? broadcastRef.current : undefined;
     const collected = layoutNode ? collectPanes(layoutNode).slice(0, MAX_GROUP_PANES) : [];
     const existing = await loadGroupSnapshot(target.workspaceId, target.id);
     if (persistGenerationRef.current.get(key) !== generation) return;
@@ -210,7 +194,8 @@ export function useProfileWorkspace(
       defaultTool: existing?.defaultTool ?? target.defaultTool ?? "claude",
       panes: collected.length > 0 ? serialized.panes : [],
       layout: collected.length > 1 ? serialized.layout : null,
-      broadcastInput: broadcastRef.current,
+      broadcastInput:
+        liveBroadcast ?? existing?.broadcastInput ?? target.broadcastInput ?? false,
       accentColor: existing?.accentColor ?? target.accentColor ?? null,
       savedCommands: existing?.savedCommands ?? target.savedCommands ?? [],
       updatedAt: new Date().toISOString(),
@@ -263,15 +248,14 @@ export function useProfileWorkspace(
     setMinimizedPaneIds(next);
   }, []);
 
-  const discardProfileSessions = useCallback((profileId: string, workspaceId?: string) => {
-    // Without an explicit workspace, the profile may be stashed under any workspace
-    // (not necessarily the active one) — tear down every matching cache entry.
-    const keys =
-      workspaceId !== undefined
-        ? [cacheKey(workspaceId, profileId)]
-        : Array.from(profileLiveCacheRef.current.keys()).filter(
-            (k) => k.slice(k.indexOf(":") + 1) === profileId,
-          );
+  /** The profile was deleted: end its terminals, and leave it when it is on screen. */
+  const discardProfileSessions = useCallback((profileId: string) => {
+    discardedProfileIdsRef.current.add(profileId);
+    // The profile may be stashed under any workspace (not necessarily the active
+    // one) — tear down every matching cache entry.
+    const keys = Array.from(profileLiveCacheRef.current.keys()).filter(
+      (k) => parseProfileCacheKey(k).profileId === profileId,
+    );
     for (const key of keys) {
       const cached = profileLiveCacheRef.current.get(key);
       if (!cached) continue;
@@ -280,8 +264,68 @@ export function useProfileWorkspace(
     }
     if (activeProfileRef.current?.id === profileId) {
       teardownPtys(layoutRef.current);
+      // Supersedes an activation in flight; it kills what it started.
+      activateGenerationRef.current++;
+      profileSwitchInProgressRef.current = false;
+      setRestoringFlag(false);
+      activeProfileRef.current = null;
+      setActiveProfile(null);
+      applyMinimizedPaneIds(new Set());
+      applyLayout(setLayout, setFocusedPaneId, layoutRef, null, null);
     }
-  }, [cacheKey]);
+  }, [applyMinimizedPaneIds, setFocusedPaneId, setLayout, setRestoringFlag]);
+
+  /** Restart the dead panes of a layout on its profile's own target. */
+  const reconcileLayoutPtys = useCallback(
+    (read: () => LayoutNode | null, remote: ProfileRemoteConfig | null) =>
+      reconcileDeadPanes(read, {
+        spawn: (tool, cwd, resumeAgentSessionId) =>
+          spawnPane(tool, cwd, remote, { resumeAgentSessionId }),
+        kill: (sessionId) => window.api.ptyKill(sessionId),
+        isAlive: async (sessionId) =>
+          (await window.api.ptyAttach(sessionId, { includeBuffer: false })).alive,
+        isRespawning: (paneId) => respawningPaneIdsRef?.current.has(paneId) ?? false,
+      }),
+    [spawnPane, respawningPaneIdsRef],
+  );
+
+  /** Cache key holding a profile now; its workspace part changes when it moves to another group. */
+  const cachedKeyOf = useCallback(
+    (profileId: string | null) =>
+      Array.from(profileLiveCacheRef.current.keys()).find(
+        (k) => parseProfileCacheKey(k).profileId === profileId,
+      ),
+    [],
+  );
+
+  /**
+   * Restart the dead panes of a stashed profile and stash the result. Null when the
+   * profile was deleted, or its last pane closed, meanwhile.
+   */
+  const reconcileCached = useCallback(
+    async (profile: ProfileInfo) => {
+      const read = () => {
+        const key = cachedKeyOf(profile.id);
+        return key ? (profileLiveCacheRef.current.get(key) ?? null) : null;
+      };
+      const layoutNow = await reconcileLayoutPtys(
+        () => read()?.layout ?? null,
+        profile.remote ?? null,
+      );
+      const key = cachedKeyOf(profile.id);
+      const entry = read();
+      if (!layoutNow || !entry || !key) return null;
+      const panes = collectPanes(layoutNow);
+      const focusId =
+        entry.focusedPaneId && panes.some((p) => p.id === entry.focusedPaneId)
+          ? entry.focusedPaneId
+          : panes[0]?.id ?? null;
+      const next = { ...entry, layout: layoutNow, focusedPaneId: focusId };
+      profileLiveCacheRef.current.set(key, next);
+      return { ...next, panes };
+    },
+    [reconcileLayoutPtys, cachedKeyOf],
+  );
 
   const restoreSnapshot = useCallback(
     async (
@@ -297,9 +341,13 @@ export function useProfileWorkspace(
       const cwdDefault =
         profile.defaultCwd || snapshot.defaultCwd || workingDirRef.current || "";
       const slots = snapshot.panes.slice(0, MAX_GROUP_PANES);
+      /** Pane per saved slot, in slot order (a placeholder where the slot could not start). */
       const spawned: PaneInfo[] = [];
-      /** Pane per saved slot (null = failed) — saved view windows refer to slots. */
-      const slotPanes: (PaneInfo | null)[] = [];
+      const spawner = {
+        spawn: (tool: string, cwd: string, resumeAgentSessionId?: string) =>
+          spawnPane(tool, cwd, profile.remote ?? null, { resumeAgentSessionId }),
+        kill: (sessionId: string) => window.api.ptyKill(sessionId),
+      };
 
       for (const slot of slots) {
         if (!stillActive()) {
@@ -311,25 +359,7 @@ export function useProfileWorkspace(
             paneCount: 0,
           };
         }
-        const paneCwd = slot.cwd?.trim() || cwdDefault;
-        let pane = await spawnPane(slot.tool, paneCwd, profile.remote ?? null, {
-          resumeAgentSessionId: slot.agentSessionId,
-        });
-        if (!pane && slot.tool !== "shell") {
-          pane = await spawnPane("shell", paneCwd, profile.remote ?? null);
-        }
-        if (pane) {
-          const title = normalizePaneTitle(slot.title ?? "");
-          const restored: PaneInfo = {
-            ...pane,
-            ...(title ? { title } : {}),
-            ...keepTaskLink(slot, pane),
-          };
-          spawned.push(restored);
-          slotPanes.push(restored);
-        } else {
-          slotPanes.push(null);
-        }
+        spawned.push(await restoreSavedSlot(slot, cwdDefault, spawner));
       }
 
       if (!stillActive()) {
@@ -359,7 +389,7 @@ export function useProfileWorkspace(
       if (!next) next = buildHorizontalLayout(spawned);
 
       // spawned is non-empty (guarded above), so next is always a layout here.
-      const reconciled = await reconcileLayoutPtys(next!, spawnPane, profile.remote ?? null);
+      const reconciled = (await reconcileLayoutPtys(() => next, profile.remote ?? null))!;
       if (!stillActive()) {
         teardownPtys(reconciled);
         setRestoringFlag(false);
@@ -370,7 +400,13 @@ export function useProfileWorkspace(
         };
       }
       const commitViews = viewHooksRef.current?.prepareRestoredViews
-        ? await viewHooksRef.current.prepareRestoredViews(profile, slotPanes)
+        ? await viewHooksRef.current.prepareRestoredViews(
+            profile,
+            spawned.map((p) => {
+              const pane = findPane(reconciled, p.id);
+              return pane?.restoreFailed ? null : pane;
+            }),
+          )
         : null;
       if (!stillActive()) {
         teardownPtys(reconciled);
@@ -381,7 +417,8 @@ export function useProfileWorkspace(
           paneCount: 0,
         };
       }
-      const focusId = collectPanes(reconciled)[0]?.id ?? null;
+      const restoredPanes = collectPanes(reconciled);
+      const focusId = (restoredPanes.find((p) => !p.restoreFailed) ?? restoredPanes[0])?.id ?? null;
       commitViews?.();
       applyLayout(setLayout, setFocusedPaneId, layoutRef, reconciled, focusId);
       // Restore full layout visibility from snapshot; do not auto-minimize sibling panes.
@@ -399,11 +436,22 @@ export function useProfileWorkspace(
         paneCount: spawned.length,
       };
     },
-    [setLayout, setFocusedPaneId, spawnPane, setRestoringFlag, applyMinimizedPaneIds, cacheKey],
+    [
+      setLayout,
+      setFocusedPaneId,
+      spawnPane,
+      reconcileLayoutPtys,
+      setRestoringFlag,
+      applyMinimizedPaneIds,
+      cacheKey,
+    ],
   );
 
-  const activateProfile = useCallback(
-    async (profile: ProfileInfo) => {
+  const runActivation = useCallback(
+    async (
+      profile: ProfileInfo,
+      previous: Promise<unknown> | undefined,
+    ): Promise<ActivationResult> => {
       const generation = ++activateGenerationRef.current;
       profileSwitchInProgressRef.current = true;
       const isCurrent = () => generation === activateGenerationRef.current;
@@ -424,20 +472,17 @@ export function useProfileWorkspace(
           const sameCached = profileLiveCacheRef.current.get(cacheKey(profile.workspaceId, profile.id));
           const sameCachedPanes = sameCached ? collectPanes(sameCached.layout).length : 0;
           if (sameCached && sameCachedPanes > 0) {
-            const reconciled = await reconcileLayoutPtys(sameCached.layout, spawnPane, profile.remote ?? null);
-            const panes = collectPanes(reconciled);
-            const focusId =
-              sameCached.focusedPaneId && panes.some((p) => p.id === sameCached.focusedPaneId)
-                ? sameCached.focusedPaneId
-                : panes[0]?.id ?? null;
-            profileLiveCacheRef.current.set(cacheKey(profile.workspaceId, profile.id), {
-              layout: reconciled,
-              focusedPaneId: focusId,
-              minimizedPaneIds: sameCached.minimizedPaneIds ?? [],
-            });
+            const live = await reconcileCached(profile);
             if (!isCurrent()) return undefined;
-            applyLayout(setLayout, setFocusedPaneId, layoutRef, reconciled, focusId);
-            applyMinimizedPaneIds(minimizedSet(sameCached.minimizedPaneIds ?? []));
+            const panes = live?.panes ?? [];
+            applyLayout(
+              setLayout,
+              setFocusedPaneId,
+              layoutRef,
+              live?.layout ?? null,
+              live?.focusedPaneId ?? null,
+            );
+            applyMinimizedPaneIds(minimizedSet(live?.minimizedPaneIds ?? []));
             return {
               cwd: profile.defaultCwd || panes[0]?.cwd || workingDirRef.current,
               broadcastInput: profile.broadcastInput,
@@ -457,8 +502,6 @@ export function useProfileWorkspace(
           };
         }
 
-        const targetCached = profileLiveCacheRef.current.get(cacheKey(profile.workspaceId, profile.id));
-
         // Sync handoff before any await: stash/clear outgoing so concurrent activates
         // cannot persist mixed (new profile + old layout) state, then paint selection.
         let outgoingPersist: Promise<void> | null = null;
@@ -476,6 +519,10 @@ export function useProfileWorkspace(
           setLayout(null);
           setFocusedPaneId(null);
           applyMinimizedPaneIds(new Set());
+        } else {
+          // Terminals opened without a profile have nowhere to be kept: the layout below
+          // replaces them, so end their processes instead of leaving them unseen.
+          teardownPtys(layoutRef.current);
         }
 
         setActiveProfile(profile);
@@ -484,23 +531,27 @@ export function useProfileWorkspace(
         // Disk persist can finish in the background — live cache already holds the tree.
         if (outgoingPersist) void outgoingPersist;
 
-        const cached = targetCached ?? profileLiveCacheRef.current.get(cacheKey(profile.workspaceId, profile.id));
+        // A superseded activation of this profile may still be starting its panes. Let it
+        // finish (keep or kill them) before starting any, or a conversation runs twice.
+        if (previous) {
+          await previous.catch(() => undefined);
+          if (!isCurrent()) return undefined;
+        }
+
+        const cached = profileLiveCacheRef.current.get(cacheKey(profile.workspaceId, profile.id));
         const cachedPaneCount = cached ? collectPanes(cached.layout).length : 0;
         if (cached && cachedPaneCount > 0) {
-          const reconciled = await reconcileLayoutPtys(cached.layout, spawnPane, profile.remote ?? null);
-          const panes = collectPanes(reconciled);
-          const focusId =
-            cached.focusedPaneId && panes.some((p) => p.id === cached.focusedPaneId)
-              ? cached.focusedPaneId
-              : panes[0]?.id ?? null;
-          profileLiveCacheRef.current.set(cacheKey(profile.workspaceId, profile.id), {
-            layout: reconciled,
-            focusedPaneId: focusId,
-            minimizedPaneIds: cached.minimizedPaneIds ?? [],
-          });
+          const live = await reconcileCached(profile);
           if (!isCurrent()) return undefined;
-          applyLayout(setLayout, setFocusedPaneId, layoutRef, reconciled, focusId);
-          applyMinimizedPaneIds(minimizedSet(cached.minimizedPaneIds ?? []));
+          const panes = live?.panes ?? [];
+          applyLayout(
+            setLayout,
+            setFocusedPaneId,
+            layoutRef,
+            live?.layout ?? null,
+            live?.focusedPaneId ?? null,
+          );
+          applyMinimizedPaneIds(minimizedSet(live?.minimizedPaneIds ?? []));
           return {
             cwd: profile.defaultCwd || panes[0]?.cwd || workingDirRef.current,
             broadcastInput: profile.broadcastInput,
@@ -540,20 +591,106 @@ export function useProfileWorkspace(
       setLayout,
       setFocusedPaneId,
       applyMinimizedPaneIds,
-      spawnPane,
+      reconcileCached,
       cacheKey,
     ],
   );
 
+  const activateProfile = useCallback(
+    (profile: ProfileInfo): Promise<ActivationResult> => {
+      const inFlight = activationsRef.current.get(profile.id);
+      // Already opening this profile: join it, a second run would start its panes again.
+      if (inFlight && activeProfileRef.current?.id === profile.id) return inFlight;
+      discardedProfileIdsRef.current.delete(profile.id);
+      const run: Promise<ActivationResult> = runActivation(profile, inFlight).finally(() => {
+        if (activationsRef.current.get(profile.id) === run) {
+          activationsRef.current.delete(profile.id);
+        }
+      });
+      activationsRef.current.set(profile.id, run);
+      return run;
+    },
+    [runActivation],
+  );
+
+  /**
+   * The live layout of the profile a PTY is being started for (null = no profile open),
+   * for async spawns that may end after a switch. `focusPaneId` gets the focus and
+   * `showPaneIds` are un-minimized together with the layout edit.
+   */
+  const paneSpawnHost = useCallback(
+    (
+      profile: ProfileInfo | null,
+      show: { focusPaneId?: string; showPaneIds?: string[] } = {},
+    ): PaneSpawnHost => {
+      const profileId = profile?.id ?? null;
+      const { focusPaneId, showPaneIds = [] } = show;
+      const onScreen = () => (activeProfileRef.current?.id ?? null) === profileId;
+      const kill = (sessionId: string) => window.api.ptyKill(sessionId);
+      return {
+        kill,
+        settle: async () => {
+          for (;;) {
+            const inFlight = profileId ? activationsRef.current.get(profileId) : undefined;
+            if (!inFlight) return;
+            await inFlight.catch(() => undefined);
+          }
+        },
+        read: () => {
+          if (onScreen()) return layoutRef.current;
+          if (!profileId || discardedProfileIdsRef.current.has(profileId)) return undefined;
+          const key = cachedKeyOf(profileId);
+          return (key && profileLiveCacheRef.current.get(key)?.layout) || null;
+        },
+        write: (update: LayoutUpdate, sessionId: string) => {
+          if (onScreen()) {
+            // The ref too: a switch before the next render stashes it.
+            layoutRef.current = update(layoutRef.current) ?? layoutRef.current;
+            setLayout((prev) => {
+              const next = update(prev);
+              if (!next) kill(sessionId);
+              return next ?? prev;
+            });
+            if (focusPaneId) {
+              focusedPaneIdRef.current = focusPaneId;
+              setFocusedPaneId(focusPaneId);
+            }
+            if (showPaneIds.length > 0) {
+              applyMinimizedPaneIds(unminimizePaneIds(minimizedPaneIdsRef.current, showPaneIds));
+            }
+            return;
+          }
+          if (!profile) return;
+          const key = cachedKeyOf(profileId) ?? cacheKey(profile.workspaceId, profile.id);
+          const entry = profileLiveCacheRef.current.get(key);
+          const next = update(entry?.layout ?? null);
+          if (!next) return;
+          profileLiveCacheRef.current.set(key, {
+            layout: next,
+            focusedPaneId: focusPaneId ?? entry?.focusedPaneId ?? null,
+            minimizedPaneIds: (entry?.minimizedPaneIds ?? []).filter(
+              (id) => !showPaneIds.includes(id),
+            ),
+          });
+          const { workspaceId } = parseProfileCacheKey(key);
+          void persistProfile({ ...profile, workspaceId }, next);
+        },
+      };
+    },
+    [applyMinimizedPaneIds, cacheKey, cachedKeyOf, persistProfile, setFocusedPaneId, setLayout],
+  );
+
+  /** The profile being shown, up to date right after `await activateProfile` (before a render). */
+  const getActiveProfile = useCallback(() => activeProfileRef.current, []);
+
   const restoreLastProfile = useCallback(
     async (forest: ProfileForest) => {
       if (!migrationDone) return;
-      const visible = forestWithoutDefaultProfilesMirror(forest);
       const group =
-        visible.groups.find((g) => g.id === visible.lastActiveGroupId) ?? visible.groups[0];
+        forest.groups.find((g) => g.id === forest.lastActiveGroupId) ?? forest.groups[0];
       if (!group || group.profiles.length === 0) return;
       const profile =
-        group.profiles.find((p) => p.id === visible.lastActiveProfileId) ?? group.profiles[0]!;
+        group.profiles.find((p) => p.id === forest.lastActiveProfileId) ?? group.profiles[0]!;
       const r = await activateProfile(profile);
       return { profile, ...r };
     },
@@ -794,20 +931,6 @@ export function useProfileWorkspace(
     [applyMinimizedPaneIds, setFocusedPaneId, syncLiveCacheDisplay],
   );
 
-  /** Show only `paneId` in the main area (minimize all siblings). Used when adding a lone pane. */
-  const showPaneInDisplay = useCallback(
-    (profileId: string, paneId: string) => {
-      if (activeProfileRef.current?.id !== profileId) return;
-      const node = layoutRef.current;
-      if (!node || !findPane(node, paneId)) return;
-      const minimized = minimizedForSingleDisplay(node, paneId);
-      applyMinimizedPaneIds(minimizedSet(minimized));
-      setFocusedPaneId(paneId);
-      syncLiveCacheDisplay(profileId, paneId, minimized);
-    },
-    [applyMinimizedPaneIds, setFocusedPaneId, syncLiveCacheDisplay],
-  );
-
   const minimizePane = useCallback(
     (profileId: string, paneId: string) => {
       if (activeProfileRef.current?.id !== profileId) return;
@@ -893,7 +1016,9 @@ export function useProfileWorkspace(
   const closePaneInStashedProfile = useCallback(
     (paneId: string, resolveProfile: (workspaceId: string, profileId: string) => ProfileInfo | null) => {
       const active = activeProfileRef.current;
-      const activeKey = active ? cacheKey(active.workspaceId, active.id) : null;
+      // Mid switch the open profile's panes are still only in the cache.
+      const activeKey =
+        active && layoutRef.current ? cacheKey(active.workspaceId, active.id) : null;
       for (const [key, entry] of profileLiveCacheRef.current.entries()) {
         if (key === activeKey) continue;
         const victim = findPane(entry.layout, paneId);
@@ -925,7 +1050,9 @@ export function useProfileWorkspace(
       direction: SplitDirection = "horizontal",
     ): boolean => {
       const active = activeProfileRef.current;
-      const activeKey = active ? cacheKey(active.workspaceId, active.id) : null;
+      // Mid switch the open profile's panes are still only in the cache.
+      const activeKey =
+        active && layoutRef.current ? cacheKey(active.workspaceId, active.id) : null;
       for (const [key, entry] of profileLiveCacheRef.current.entries()) {
         if (key === activeKey || !findPane(entry.layout, anchorPaneId)) continue;
         const layoutNext = splitNextToPane(
@@ -959,7 +1086,9 @@ export function useProfileWorkspace(
       resolveProfile: (workspaceId: string, profileId: string) => ProfileInfo | null,
     ): boolean => {
       const active = activeProfileRef.current;
-      const activeKey = active ? cacheKey(active.workspaceId, active.id) : null;
+      // Mid switch the open profile's panes are still only in the cache.
+      const activeKey =
+        active && layoutRef.current ? cacheKey(active.workspaceId, active.id) : null;
       const normalized = normalizePaneTitle(title);
       for (const [key, entry] of profileLiveCacheRef.current.entries()) {
         if (key === activeKey || !findPane(entry.layout, paneId)) continue;
@@ -1016,6 +1145,8 @@ export function useProfileWorkspace(
     isRestoring,
     migrationDone,
     activateProfile,
+    getActiveProfile,
+    paneSpawnHost,
     restoreLastProfile,
     persistCurrentProfile: runPersist,
     flushPersistCurrentProfile,
@@ -1034,7 +1165,6 @@ export function useProfileWorkspace(
     displayLayout,
     isPaneMinimized,
     focusPaneInDisplay,
-    showPaneInDisplay,
     placePaneInDisplay,
     minimizePane,
     unminimizePanes,

@@ -4,7 +4,7 @@
 export async function fetchJson<T>(
   url: string,
   headers: Record<string, string>,
-  timeoutMs = 8_000
+  timeoutMs = 8_000,
 ): Promise<T | null> {
   try {
     const controller = new AbortController();

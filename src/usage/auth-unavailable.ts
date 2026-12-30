@@ -38,6 +38,12 @@ export function isProviderLoginUrl(href: string): boolean {
   return false;
 }
 
+/** A value from a provider response as text; `fallback` when it is null or missing. */
+export function responseText(value: unknown, fallback: string): string {
+  const text: unknown = value ?? fallback;
+  return String(text);
+}
+
 /** Text from provider errors that means the saved token or session cannot be queried. */
 export function isUsageAuthUnavailableMessage(message: string): boolean {
   const text = message.trim();

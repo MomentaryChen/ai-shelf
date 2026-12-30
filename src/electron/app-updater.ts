@@ -1,5 +1,5 @@
 import { app, type BrowserWindow } from "electron";
-import electronUpdater from "electron-updater";
+import electronUpdater, { type ProgressInfo, type UpdateInfo } from "electron-updater";
 import { verifyWindowsUpdateSignature } from "./windows-update-signature.js";
 
 const { autoUpdater } = electronUpdater;
@@ -105,6 +105,7 @@ function formatReleaseNotes(notes: unknown): string | null {
   return null;
 }
 
+// The payloads come from the update feed, so a field may be missing.
 function bindAutoUpdaterEvents(): void {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
@@ -114,7 +115,7 @@ function bindAutoUpdaterEvents(): void {
     state.error = null;
   });
 
-  autoUpdater.on("update-available", (info) => {
+  autoUpdater.on("update-available", (info: Partial<UpdateInfo>) => {
     state.status = "available";
     state.latestVersion = info.version ?? null;
     state.releaseNotes = formatReleaseNotes(info.releaseNotes);
@@ -126,7 +127,7 @@ function bindAutoUpdaterEvents(): void {
     notifyUpdateCheckSettled();
   });
 
-  autoUpdater.on("update-not-available", (info) => {
+  autoUpdater.on("update-not-available", (info: Partial<UpdateInfo>) => {
     state.status = "not-available";
     state.latestVersion = info.version ?? state.latestVersion;
     state.error = null;
@@ -136,7 +137,7 @@ function bindAutoUpdaterEvents(): void {
     notifyUpdateCheckSettled();
   });
 
-  autoUpdater.on("download-progress", (progress) => {
+  autoUpdater.on("download-progress", (progress: Partial<ProgressInfo>) => {
     state.status = "downloading";
     state.downloadPercent = Math.round(progress.percent ?? 0);
     sendToRenderer("app-update-progress", {
@@ -146,7 +147,7 @@ function bindAutoUpdaterEvents(): void {
     });
   });
 
-  autoUpdater.on("update-downloaded", (info) => {
+  autoUpdater.on("update-downloaded", (info: Partial<UpdateInfo>) => {
     state.status = "downloaded";
     state.latestVersion = info.version ?? state.latestVersion;
     state.downloadPercent = 100;

@@ -56,7 +56,7 @@ describe("CursorConversationProvider", () => {
   it("lists the agent transcript, skips subagents, and can resume it", async () => {
     const list = await provider.listSessions();
     assert.equal(list.length, 1);
-    const row = list[0]!;
+    const row = list[0];
     assert.equal(row.provider, "cursor");
     assert.equal(row.tool, "agent");
     assert.equal(row.sessionId, id);

@@ -349,9 +349,8 @@ export async function latestTaskRuns(): Promise<Record<string, TaskRunRecord>> {
     return {};
   }
   for (const taskId of taskIds) {
-    const ids = listRecordIds(taskId).sort();
-    for (let i = ids.length - 1; i >= 0; i--) {
-      const rec = liveRecord(taskId, ids[i]!) ?? readRecord(taskId, ids[i]!);
+    for (const id of listRecordIds(taskId).sort().reverse()) {
+      const rec = liveRecord(taskId, id) ?? readRecord(taskId, id);
       if (rec) {
         latest.push(rec);
         break;

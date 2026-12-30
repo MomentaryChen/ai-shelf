@@ -36,8 +36,7 @@ export const PTY_SHELL_PREFERENCE_VALUES = [
 /** Default preference: platform-aware cascade ($SHELL on Unix, pwsh-first on Windows). */
 export const DEFAULT_PTY_SHELL: PtyShellPreference = "auto";
 
-export const NO_SUITABLE_WINDOWS_SHELL_ERROR =
-  "No suitable shell found (pwsh / powershell / cmd)";
+export const NO_SUITABLE_WINDOWS_SHELL_ERROR = "No suitable shell found (pwsh / powershell / cmd)";
 
 export const NO_SUITABLE_UNIX_SHELL_ERROR =
   "No suitable shell found ($SHELL / bash / zsh / fish / sh)";
@@ -176,16 +175,9 @@ function windowsArgsForShell(
   }
   const inject = pwshIntegrationCommand?.trim() || "";
   if (interactive) {
-    return inject
-      ? ["-NoLogo", "-NoExit", "-Command", inject]
-      : ["-NoLogo", "-NoExit"];
+    return inject ? ["-NoLogo", "-NoExit", "-Command", inject] : ["-NoLogo", "-NoExit"];
   }
-  return [
-    "-NoLogo",
-    "-NoExit",
-    "-Command",
-    inject ? `${inject}; ${command}` : command,
-  ];
+  return ["-NoLogo", "-NoExit", "-Command", inject ? `${inject}; ${command}` : command];
 }
 
 /** Build the default Windows shell cascade (pwsh → powershell → cmd). */
@@ -195,10 +187,7 @@ export function buildWindowsPtyCandidates(
 ): PtyShellCandidate[] {
   return [
     ["pwsh.exe", windowsArgsForShell("pwsh.exe", command, pwshIntegrationCommand)],
-    [
-      "powershell.exe",
-      windowsArgsForShell("powershell.exe", command, pwshIntegrationCommand),
-    ],
+    ["powershell.exe", windowsArgsForShell("powershell.exe", command, pwshIntegrationCommand)],
     ["cmd.exe", windowsArgsForShell("cmd.exe", command)],
   ];
 }
@@ -267,11 +256,7 @@ function posixSingleQuote(value: string): string {
  * Args for a Unix shell candidate.
  * When `bashInitFile` is set, bash gets OSC 7 via `--init-file` / source; other shells stay plain.
  */
-export function unixShellArgs(
-  shellPath: string,
-  command: string,
-  bashInitFile?: string,
-): string[] {
+export function unixShellArgs(shellPath: string, command: string, bashInitFile?: string): string[] {
   const init = bashInitFile?.trim() || "";
   const isBash = shellBasename(shellPath) === "bash";
 
@@ -323,9 +308,7 @@ export function buildUnixPtyCandidates(
     for (const p of pathsForUnixFamily(family)) add(p);
   }
 
-  return files.map(
-    (file) => [file, unixShellArgs(file, command, bashInitFile)] as const,
-  );
+  return files.map((file) => [file, unixShellArgs(file, command, bashInitFile)] as const);
 }
 
 /** @deprecated Prefer {@link buildUnixPtyCandidates}; kept for callers that want a single target. */
@@ -350,8 +333,7 @@ export function buildPtyEnv(options?: {
   }
   merged.COLORTERM = "truecolor";
   merged.TERM_PROGRAM = "vscode";
-  merged.WT_SESSION =
-    env.WT_SESSION ?? options?.wtSessionFallback ?? DEFAULT_PTY_WT_SESSION;
+  merged.WT_SESSION = env.WT_SESSION ?? options?.wtSessionFallback ?? DEFAULT_PTY_WT_SESSION;
   return merged;
 }
 

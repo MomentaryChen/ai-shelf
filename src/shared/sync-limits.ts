@@ -15,7 +15,9 @@ export const FREE_TIER_HEADROOM_RATIO = 0.8;
 export const MAX_SYNC_REGISTERED_USERS = 300;
 
 /** 80% of Firestore 1 MiB document limit (metadata headroom included). */
-export const MAX_SYNC_BUNDLE_BYTES = Math.floor(SPARK_FIRESTORE_DOC_BYTES * FREE_TIER_HEADROOM_RATIO);
+export const MAX_SYNC_BUNDLE_BYTES = Math.floor(
+  SPARK_FIRESTORE_DOC_BYTES * FREE_TIER_HEADROOM_RATIO,
+);
 
 /** 80% of a practical per-user daily sync budget (30 → 24). */
 export const MAX_SYNC_OPS_PER_DAY = Math.floor(30 * FREE_TIER_HEADROOM_RATIO);
@@ -95,7 +97,9 @@ export function validateSyncBundle(bundle: SyncBundle): SyncLimitResult {
   }
 
   for (const layout of bundle.layouts) {
-    const paneCount = layout.snapshot.panes?.length ?? 0;
+    // The bundle can come from the cloud or an older version, so `panes` may be missing.
+    const panes = layout.snapshot.panes as unknown[] | null | undefined;
+    const paneCount = panes?.length ?? 0;
     if (paneCount > MAX_SYNC_PANES_PER_LAYOUT) {
       return {
         ok: false,
@@ -153,7 +157,9 @@ export function nextSyncDailyMeta(meta: SyncDailyMeta, now = new Date()): SyncDa
 }
 
 export function encodeSyncLimitError(code: SyncLimitCode, detail?: SyncLimitDetail): string {
-  return detail ? `${SYNC_LIMIT_PREFIX}${code}:${JSON.stringify(detail)}` : `${SYNC_LIMIT_PREFIX}${code}`;
+  return detail
+    ? `${SYNC_LIMIT_PREFIX}${code}:${JSON.stringify(detail)}`
+    : `${SYNC_LIMIT_PREFIX}${code}`;
 }
 
 export function parseSyncLimitError(

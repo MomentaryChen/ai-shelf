@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import {
   GroupLayoutMetaSchema,
   GroupLayoutSnapshotSchema,
+  MAX_LAYOUT_PANES,
   type GroupLayoutMeta,
   type GroupLayoutSnapshot,
 } from "../../models/group-layout.js";
@@ -70,7 +71,9 @@ export class GroupLayoutRepository {
 
     let savedCommands: GroupLayoutSnapshot["savedCommands"] = [];
     try {
-      savedCommands = JSON.parse(row.saved_commands_json ?? "[]") as GroupLayoutSnapshot["savedCommands"];
+      savedCommands = JSON.parse(
+        row.saved_commands_json ?? "[]",
+      ) as GroupLayoutSnapshot["savedCommands"];
     } catch {
       savedCommands = [];
     }
@@ -153,7 +156,7 @@ export class GroupLayoutRepository {
       let paneCount = 0;
       try {
         const panes = JSON.parse(row.panes_json) as unknown[];
-        paneCount = Array.isArray(panes) ? Math.min(panes.length, 4) : 0;
+        paneCount = Array.isArray(panes) ? Math.min(panes.length, MAX_LAYOUT_PANES) : 0;
       } catch {
         paneCount = 0;
       }

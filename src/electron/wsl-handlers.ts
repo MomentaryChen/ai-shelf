@@ -1,68 +1,83 @@
+import { spawn } from "node:child_process";
 import { ipcMain } from "electron";
 import { platform } from "node:os";
 import {
+  classifyWslListError,
+  countDistroPanes,
   decodeWslListOutput,
-  normalizeDistroName,
+  isValidWslDistroName,
   parseWslListVerbose,
-  type WslDistro,
+  type WslDistroStatus,
 } from "../shared/wsl-paths.js";
-import { runWsl } from "./wsl-exec.js";
+import { listRunningWslDistros, runWsl } from "./wsl-exec.js";
 
-async function listDistros(): Promise<
-  | { ok: true; distros: WslDistro[]; platformSupported: true }
-  | { ok: false; error: string; code?: "unsupported" | "missing" | "failed"; platformSupported: boolean }
+type WslErrorCode = "unsupported" | "missing" | "failed" | "invalid";
+type WslFailure = { ok: false; error: string; code: WslErrorCode };
+
+export type WslHandlerDeps = {
+  /** Shell tags of the running panes: `wsl:<distro>` or `wsl.exe` for the default distro. */
+  openPaneShells: () => string[];
+};
+
+const UNSUPPORTED: WslFailure = {
+  ok: false,
+  error: "WSL is only available on Windows.",
+  code: "unsupported",
+};
+
+async function listDistros(
+  deps: WslHandlerDeps,
+): Promise<
+  | { ok: true; distros: WslDistroStatus[]; platformSupported: true }
+  | (WslFailure & { platformSupported: boolean })
 > {
-  if (platform() !== "win32") {
-    return {
-      ok: false,
-      error: "WSL is only available on Windows.",
-      code: "unsupported",
-      platformSupported: false,
-    };
-  }
-
-  // Prefer UTF-8 listing when the host supports it; fall back to raw UTF-16LE.
-  const utf8 = await runWsl(["-l", "-v", "--utf8"], { encoding: "utf8" });
-  if (utf8.ok) {
-    const distros = parseWslListVerbose(String(utf8.stdout));
-    if (distros.length > 0) return { ok: true, distros, platformSupported: true };
-  }
-
-  const raw = await runWsl(["-l", "-v"], { encoding: "buffer" });
+  if (platform() !== "win32") return { ...UNSUPPORTED, platformSupported: false };
+  const [raw, running] = await Promise.all([
+    runWsl(["-l", "-v"], { encoding: "buffer" }),
+    listRunningWslDistros(),
+  ]);
   if (!raw.ok) {
-    const missing =
-      raw.code === "ENOENT" ||
-      /not (found|recognized)|WSL|subsystem/iu.test(raw.error);
-    return {
-      ok: false,
-      error: raw.error,
-      code: missing ? "missing" : "failed",
-      platformSupported: true,
-    };
+    const reason = classifyWslListError({
+      code: raw.code,
+      output: `${raw.error}\n${raw.stdout ?? ""}`,
+    });
+    if (reason === "no-distros") return { ok: true, distros: [], platformSupported: true };
+    return { ok: false, error: raw.error, code: reason, platformSupported: true };
   }
-
-  const text = decodeWslListOutput(raw.stdout as Buffer);
-  const distros = parseWslListVerbose(text);
+  const shells = deps.openPaneShells();
+  const distros = parseWslListVerbose(decodeWslListOutput(raw.stdout)).map((distro) => ({
+    ...distro,
+    running: running.includes(distro.name),
+    openPanes: countDistroPanes(shells, distro),
+  }));
   return { ok: true, distros, platformSupported: true };
 }
 
-async function distroIp(distro: unknown): Promise<
-  | { ok: true; ip: string; distro: string }
-  | { ok: false; error: string; code?: "unsupported" | "missing" | "failed" | "invalid" }
-> {
-  if (platform() !== "win32") {
-    return { ok: false, error: "WSL is only available on Windows.", code: "unsupported" };
+/** Accept only the name of a distro that is running right now, so no call starts one. */
+async function requireRunning(distro: unknown): Promise<{ ok: true; name: string } | WslFailure> {
+  if (platform() !== "win32") return UNSUPPORTED;
+  if (typeof distro !== "string" || !isValidWslDistroName(distro)) {
+    return { ok: false, error: "Invalid distro name.", code: "invalid" };
   }
-  const name = typeof distro === "string" ? normalizeDistroName(distro) : "";
-  if (!name) return { ok: false, error: "Distro name is required.", code: "invalid" };
+  if (!(await listRunningWslDistros()).includes(distro)) {
+    return { ok: false, error: `${distro} is not running.`, code: "failed" };
+  }
+  return { ok: true, name: distro };
+}
 
-  const result = await runWsl(["-d", name, "--", "hostname", "-I"], { encoding: "utf8" });
+async function distroIp(
+  distro: unknown,
+): Promise<{ ok: true; ip: string; distro: string } | WslFailure> {
+  const target = await requireRunning(distro);
+  if (!target.ok) return target;
+  const result = await runWsl(["-d", target.name, "--exec", "hostname", "-I"], {
+    encoding: "utf8",
+  });
   if (!result.ok) {
-    const missing = result.code === "ENOENT";
     return {
       ok: false,
       error: result.error,
-      code: missing ? "missing" : "failed",
+      code: result.code === "ENOENT" ? "missing" : "failed",
     };
   }
   const ip = String(result.stdout)
@@ -70,10 +85,47 @@ async function distroIp(distro: unknown): Promise<
     .split(/\s+/u)
     .find((part) => part.length > 0);
   if (!ip) return { ok: false, error: "No IP address reported.", code: "failed" };
-  return { ok: true, ip, distro: name };
+  return { ok: true, ip, distro: target.name };
 }
 
-export function registerWslHandlers(): void {
-  ipcMain.handle("wsl-list-distros", async () => listDistros());
+async function terminateDistro(distro: unknown): Promise<{ ok: true } | WslFailure> {
+  const target = await requireRunning(distro);
+  if (!target.ok) return target;
+  const result = await runWsl(["--terminate", target.name], { encoding: "buffer" });
+  return result.ok ? { ok: true } : { ok: false, error: result.error, code: "failed" };
+}
+
+function spawnDetached(file: string, args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn(file, args, { detached: true, stdio: "ignore", shell: false });
+    child.once("error", () => {
+      resolve(false);
+    });
+    child.once("spawn", () => {
+      child.unref();
+      resolve(true);
+    });
+  });
+}
+
+/** Open the distro's home in Windows Terminal, or in a console window without it. */
+async function openShell(distro: unknown): Promise<{ ok: true } | WslFailure> {
+  if (platform() !== "win32") return UNSUPPORTED;
+  if (typeof distro !== "string" || !isValidWslDistroName(distro)) {
+    return { ok: false, error: "Invalid distro name.", code: "invalid" };
+  }
+  const shell = ["wsl.exe", "-d", distro, "--cd", "~"];
+  const opened =
+    (await spawnDetached("wt.exe", ["new-tab", "--", ...shell])) ||
+    (await spawnDetached("cmd.exe", ["/d", "/c", "start", "", ...shell]));
+  return opened
+    ? { ok: true }
+    : { ok: false, error: "Could not open a terminal window.", code: "failed" };
+}
+
+export function registerWslHandlers(deps: WslHandlerDeps): void {
+  ipcMain.handle("wsl-list-distros", async () => listDistros(deps));
   ipcMain.handle("wsl-distro-ip", async (_event, distro: unknown) => distroIp(distro));
+  ipcMain.handle("wsl-terminate", async (_event, distro: unknown) => terminateDistro(distro));
+  ipcMain.handle("wsl-open-shell", async (_event, distro: unknown) => openShell(distro));
 }

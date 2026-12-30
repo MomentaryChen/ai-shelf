@@ -95,8 +95,8 @@ function isAbsoluteGitPath(path: string): boolean {
 /** Collapse `.` / `..` segments and use forward slashes; keeps a leading `/` or `C:`. */
 export function normalizeGitPath(path: string): string {
   const slashed = path.trim().replace(/\\/gu, "/");
-  const drive = /^([A-Za-z]):/u.exec(slashed);
-  const prefix = drive ? `${drive[1]!.toUpperCase()}:` : "";
+  const drive = /^([A-Za-z]):/u.exec(slashed)?.[1];
+  const prefix = drive ? `${drive.toUpperCase()}:` : "";
   const body = drive ? slashed.slice(2) : slashed;
   const rooted = body.startsWith("/");
   const out: string[] = [];
@@ -157,14 +157,14 @@ export type GitRevParseProbe = {
  * per line, the last two possibly relative to `cwd`).
  */
 export function parseRevParseProbe(stdout: string, cwd: string): GitRevParseProbe | null {
-  const lines = stdout
+  const [topLine, gitLine, commonLine] = stdout
     .split(/\r?\n/u)
     .map((l) => l.trim())
     .filter(Boolean);
-  if (lines.length < 3) return null;
-  const toplevel = normalizeGitPath(lines[0]!);
-  const gitDir = resolveGitPath(cwd, lines[1]!);
-  const commonDir = resolveGitPath(cwd, lines[2]!);
+  if (!topLine || !gitLine || !commonLine) return null;
+  const toplevel = normalizeGitPath(topLine);
+  const gitDir = resolveGitPath(cwd, gitLine);
+  const commonDir = resolveGitPath(cwd, commonLine);
   return {
     toplevel,
     gitDir,

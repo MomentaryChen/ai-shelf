@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain } from "electron";
-import type { CloudSyncStateDoc, SyncBundle, SyncMeta } from "../shared/sync-types.js";
+import type { SyncBundle } from "../shared/sync-types.js";
 import { getAuthStatePublic } from "./auth-service.js";
 import { pullRemoteSyncStateMain, pushRemoteSyncStateMain } from "./firestore-sync.js";
 import { applySyncBundle } from "./sync-apply.js";
@@ -38,7 +38,7 @@ export function registerSyncHandlers(): void {
     if (!partial || typeof partial !== "object") {
       return { ok: false as const, error: "Invalid meta" };
     }
-    const meta = writeSyncMeta(partial as Partial<SyncMeta>);
+    const meta = writeSyncMeta(partial);
     return { ok: true as const, meta };
   });
 
@@ -49,7 +49,7 @@ export function registerSyncHandlers(): void {
         return { ok: false as const, error: "not_signed_in" };
       }
       const state = await pullRemoteSyncStateMain(auth.user.uid);
-      return { ok: true as const, state: state as CloudSyncStateDoc | null };
+      return { ok: true as const, state: state };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return { ok: false as const, error: message };
@@ -58,7 +58,7 @@ export function registerSyncHandlers(): void {
 
   ipcMain.handle("sync-push-remote", async (_event, payload: unknown) => {
     try {
-      const row = payload as { bundle?: SyncBundle; revision?: number };
+      const row = payload as { bundle?: SyncBundle; revision?: number } | null | undefined;
       const auth = getAuthStatePublic(true);
       if (!auth.signedIn || !auth.user) {
         return { ok: false as const, error: "not_signed_in" };

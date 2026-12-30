@@ -53,7 +53,10 @@ describe("instruction files service", () => {
     writeFileSync(join(roots.projectDir!, ".github", "instructions", "ts.instructions.md"), "TS\n");
     writeFileSync(join(roots.projectDir!, ".github", "instructions", "notes.md"), "ignored\n");
 
-    assert.deepEqual(listCursorRules(join(roots.projectDir!, ".cursor", "rules")), ["a.mdc", "sub/b.md"]);
+    assert.deepEqual(listCursorRules(join(roots.projectDir!, ".cursor", "rules")), [
+      "a.mdc",
+      "sub/b.md",
+    ]);
 
     const scan = scanInstructionFiles(roots);
     const claude = scan.files.find((f) => f.kindId === "claude-global")!;
@@ -81,7 +84,8 @@ describe("instruction files service", () => {
     const roots = makeRoots("refuse");
     assert.equal(readInstructionFile("/etc/passwd", roots).success, false);
     assert.equal(
-      writeInstructionFile({ kindId: "cursor-rule", rulePath: "../../evil.mdc" }, "x", roots).success,
+      writeInstructionFile({ kindId: "cursor-rule", rulePath: "../../evil.mdc" }, "x", roots)
+        .success,
       false,
     );
     assert.equal(writeInstructionFile({ kindId: "nope" }, "x", roots).success, false);
@@ -138,7 +142,10 @@ describe("instruction files service", () => {
     );
     assert.equal(readFileSync(join(p, "AGENTS.md"), "utf-8"), "rules\n");
     assert.equal(readFileSync(join(p, "GEMINI.md"), "utf-8"), "edited meanwhile\n");
-    assert.match(readFileSync(join(p, ".cursor", "rules", "claude.mdc"), "utf-8"), /^---\n.*alwaysApply: true/s);
+    assert.match(
+      readFileSync(join(p, ".cursor", "rules", "claude.mdc"), "utf-8"),
+      /^---\n.*alwaysApply: true/s,
+    );
   });
 
   it("rejects apply when the source changed since preview", () => {
@@ -146,7 +153,10 @@ describe("instruction files service", () => {
     const p = roots.projectDir!;
     writeFileSync(join(p, "CLAUDE.md"), "v1\n");
     const source = { kindId: "claude-project" as const };
-    const preview = previewInstructionSync({ source, targets: [{ kindId: "agents-project" }] }, roots);
+    const preview = previewInstructionSync(
+      { source, targets: [{ kindId: "agents-project" }] },
+      roots,
+    );
     writeFileSync(join(p, "CLAUDE.md"), "v2\n");
     const res = applyInstructionSync(
       {

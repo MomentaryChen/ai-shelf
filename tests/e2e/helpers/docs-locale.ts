@@ -15,7 +15,10 @@ const SETTINGS_KEY = "ai-inventory-chat-settings";
 export async function forceDocsLocale(page: Page): Promise<void> {
   await page.evaluate(
     ({ locale, settingsKey }) => {
-      const stored = JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as Record<string, unknown>;
+      const stored = JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as Record<
+        string,
+        unknown
+      >;
       localStorage.setItem(settingsKey, JSON.stringify({ ...stored, locale }));
     },
     { locale: DOCS_SCREENSHOT_LOCALE, settingsKey: SETTINGS_KEY },

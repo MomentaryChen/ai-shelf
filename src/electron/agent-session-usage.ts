@@ -179,7 +179,7 @@ async function readTranscriptFiles(
     let next: number;
     try {
       next = await readAppended(path, cursor.offset, (text) => {
-        state!.acc.addText(text);
+        state.acc.addText(text);
       });
     } catch {
       if (path === paths[0]) {

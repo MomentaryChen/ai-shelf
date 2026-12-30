@@ -31,7 +31,6 @@ import {
   RemoteConnection,
   type ConnectionEnv,
   type ConnectionNotice,
-  type SocketLike,
   type StopReason,
 } from "../../remote-web/connection.js";
 import { nobleE2eeCrypto } from "../../remote-web/lib/e2ee-noble.js";
@@ -154,7 +153,7 @@ class Browser {
       ws.on("error", () => {});
       ws.on("close", (code) => this.closes.push(code));
       this.sockets.push(ws);
-      return ws as unknown as SocketLike;
+      return ws;
     },
     isOnline: () => true,
     listen: () => () => {},

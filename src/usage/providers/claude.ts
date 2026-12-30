@@ -1,5 +1,5 @@
 import type { UsageToolSnapshot } from "../types.js";
-import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
+import { rejectIfUsageAuthFailed, responseText } from "../auth-unavailable.js";
 import { fetchClaudeDashboardUsage } from "./claude-dashboard.js";
 
 const API_BASE = "https://api.anthropic.com";
@@ -15,7 +15,11 @@ function isoNow(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-async function anthropicGet(path: string, apiKey: string, params: Record<string, string>): Promise<unknown> {
+async function anthropicGet(
+  path: string,
+  apiKey: string,
+  params: Record<string, string>,
+): Promise<unknown> {
   const url = new URL(`${API_BASE}${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.append(k, v);
   const res = await fetch(url, {
@@ -25,10 +29,13 @@ async function anthropicGet(path: string, apiKey: string, params: Record<string,
     },
     signal: AbortSignal.timeout(30_000),
   });
-  const body = await res.json().catch(() => ({}));
+  const body: unknown = await res.json().catch(() => ({}));
   const msg =
     typeof body === "object" && body && "error" in body
-      ? String((body as { error?: { message?: string } }).error?.message ?? res.statusText)
+      ? responseText(
+          (body.error as { message?: unknown } | null | undefined)?.message,
+          res.statusText,
+        )
       : res.statusText;
   rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
@@ -37,7 +44,7 @@ async function anthropicGet(path: string, apiKey: string, params: Record<string,
 
 function parseCostBuckets(data: unknown): import("../types.js").UsageDayBucket[] {
   const buckets: import("../types.js").UsageDayBucket[] = [];
-  const rows = (data as { data?: unknown[] })?.data;
+  const rows = (data as { data?: unknown[] } | null | undefined)?.data;
   if (!Array.isArray(rows)) return buckets;
   for (const bucket of rows) {
     const startingAt = (bucket as { starting_at?: string }).starting_at;
@@ -46,7 +53,7 @@ function parseCostBuckets(data: unknown): import("../types.js").UsageDayBucket[]
     const results = (bucket as { results?: unknown[] }).results;
     if (Array.isArray(results)) {
       for (const row of results) {
-        const amount = (row as { amount?: string | number }).amount;
+        const amount = (row as { amount?: unknown }).amount;
         const n = typeof amount === "string" ? parseFloat(amount) : Number(amount ?? 0);
         if (Number.isFinite(n)) costCents += n;
       }
@@ -62,7 +69,7 @@ function parseUsageBuckets(data: unknown): {
 } {
   const daily = new Map<string, { input: number; output: number }>();
   const modelTotals = new Map<string, { input: number; output: number }>();
-  const rows = (data as { data?: unknown[] })?.data;
+  const rows = (data as { data?: unknown[] } | null | undefined)?.data;
   if (!Array.isArray(rows)) return { daily, byModel: [] };
 
   for (const bucket of rows) {
@@ -71,11 +78,17 @@ function parseUsageBuckets(data: unknown): {
     const results = (bucket as { results?: unknown[] }).results;
     if (!Array.isArray(results)) continue;
     for (const row of results) {
-      const model = String((row as { model?: string }).model ?? "unknown");
-      const uncached = Number((row as { uncached_input_tokens?: number }).uncached_input_tokens ?? 0);
-      const cacheRead = Number((row as { cache_read_input_tokens?: number }).cache_read_input_tokens ?? 0);
-      const cacheCreate = Number((row as { cache_creation_input_tokens?: number }).cache_creation_input_tokens ?? 0);
-      const output = Number((row as { output_tokens?: number }).output_tokens ?? 0);
+      const model = responseText((row as { model?: unknown }).model, "unknown");
+      const uncached = Number(
+        (row as { uncached_input_tokens?: unknown }).uncached_input_tokens ?? 0,
+      );
+      const cacheRead = Number(
+        (row as { cache_read_input_tokens?: unknown }).cache_read_input_tokens ?? 0,
+      );
+      const cacheCreate = Number(
+        (row as { cache_creation_input_tokens?: unknown }).cache_creation_input_tokens ?? 0,
+      );
+      const output = Number((row as { output_tokens?: unknown }).output_tokens ?? 0);
       const input = uncached + cacheRead + cacheCreate;
 
       const day = daily.get(date) ?? { input: 0, output: 0 };
@@ -97,7 +110,7 @@ function parseUsageBuckets(data: unknown): {
       inputTokens: t.input,
       outputTokens: t.output,
     }))
-    .sort((a, b) => (b.inputTokens ?? 0) - (a.inputTokens ?? 0));
+    .sort((a, b) => b.inputTokens - a.inputTokens);
 
   return { daily, byModel };
 }
@@ -106,7 +119,10 @@ export async function fetchClaudeAdminUsage(
   adminApiKey: string,
   days: number,
 ): Promise<
-  Pick<UsageToolSnapshot, "daily" | "byModel" | "totalCostUsd" | "totalInputTokens" | "totalOutputTokens">
+  Pick<
+    UsageToolSnapshot,
+    "daily" | "byModel" | "totalCostUsd" | "totalInputTokens" | "totalOutputTokens"
+  >
 > {
   const startingAt = isoDayStart(days);
   const endingAt = isoNow();
@@ -130,18 +146,16 @@ export async function fetchClaudeAdminUsage(
   const { daily: usageDaily, byModel } = parseUsageBuckets(usageData);
 
   const dateSet = new Set([...costDaily.map((d) => d.date), ...usageDaily.keys()]);
-  const daily = [...dateSet]
-    .sort()
-    .map((date) => {
-      const cost = costDaily.find((d) => d.date === date)?.costUsd ?? 0;
-      const usage = usageDaily.get(date);
-      return {
-        date,
-        costUsd: cost,
-        inputTokens: usage?.input,
-        outputTokens: usage?.output,
-      };
-    });
+  const daily = [...dateSet].sort().map((date) => {
+    const cost = costDaily.find((d) => d.date === date)?.costUsd ?? 0;
+    const usage = usageDaily.get(date);
+    return {
+      date,
+      costUsd: cost,
+      inputTokens: usage?.input,
+      outputTokens: usage?.output,
+    };
+  });
 
   const totalCostUsd = daily.reduce((s, d) => s + d.costUsd, 0);
   const totalInputTokens = daily.reduce((s, d) => s + (d.inputTokens ?? 0), 0);

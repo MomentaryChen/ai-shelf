@@ -82,7 +82,7 @@ describe("system-resume", () => {
     coalescer.arm();
     assert.equal(steps.length, 1);
     assert.equal(fired, 0);
-    steps[0]!();
+    steps[0]();
     assert.equal(fired, 1);
     coalescer.arm();
     assert.equal(steps.length, 2);

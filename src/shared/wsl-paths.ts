@@ -30,6 +30,12 @@ export type WslDistro = {
   isDefault: boolean;
 };
 
+export type WslDistroStatus = WslDistro & {
+  running: boolean;
+  /** AI Shelf terminals open in this distro. */
+  openPanes: number;
+};
+
 export type WslConvertOptions = {
   direction?: WslConvertDirection;
   distro?: string;
@@ -45,13 +51,18 @@ export function normalizeDistroName(name: string): string {
 }
 
 export function detectWslPathKind(input: string): WslPathKind {
-  const trimmed = input.trim().replace(/^["']|["']$/gu, "");
+  const trimmed = normalizeUncSlashes(input.trim().replace(/^["']|["']$/gu, ""));
   if (!trimmed) return "unknown";
   if (UNC_RE.test(trimmed)) return "win-unc";
   if (DRIVE_RE.test(trimmed)) return "win-drive";
   if (MNT_RE.test(trimmed)) return "wsl-mnt";
   if (trimmed.startsWith("/")) return "linux";
   return "unknown";
+}
+
+/** `//wsl$/Ubuntu/home` (Git Bash, editors) is the same UNC path as `\\\\wsl$\\Ubuntu\\home`. */
+function normalizeUncSlashes(path: string): string {
+  return /^\/\/(wsl\$|wsl\.localhost)\//iu.test(path) ? toWindowsSeparators(path) : path;
 }
 
 function stripQuotes(input: string): string {
@@ -75,8 +86,8 @@ function toWindowsSeparators(path: string): string {
 
 function winDriveToWsl(path: string): string | null {
   const m = path.match(DRIVE_RE);
-  if (!m) return null;
-  const drive = m[1]!.toLowerCase();
+  if (!m?.[1]) return null;
+  const drive = m[1].toLowerCase();
   const rest = toPosixSeparators(m[2] ?? "");
   if (!rest || rest === "/") return `/mnt/${drive}`;
   return `/mnt/${drive}${rest}`;
@@ -84,8 +95,8 @@ function winDriveToWsl(path: string): string | null {
 
 function wslMntToWinDrive(path: string): string | null {
   const m = path.match(MNT_RE);
-  if (!m) return null;
-  const drive = m[1]!.toUpperCase();
+  if (!m?.[1]) return null;
+  const drive = m[1].toUpperCase();
   const rest = m[2] ?? "";
   if (!rest || rest === "/") return `${drive}:\\`;
   return `${drive}:${toWindowsSeparators(rest)}`;
@@ -93,8 +104,8 @@ function wslMntToWinDrive(path: string): string | null {
 
 function winUncToLinux(path: string): { distro: string; linux: string } | null {
   const m = path.match(UNC_RE);
-  if (!m) return null;
-  const distro = m[2]!;
+  if (!m?.[2]) return null;
+  const distro = m[2];
   const rest = toPosixSeparators(m[3] ?? "");
   if (!rest || rest === "/") return { distro, linux: "/" };
   return { distro, linux: rest.startsWith("/") ? rest : `/${rest}` };
@@ -121,7 +132,7 @@ function resolveDirection(
 
 /** Convert a single path. Empty / unknown inputs return structured errors. */
 export function convertWslPath(input: string, options: WslConvertOptions = {}): WslConvertResult {
-  const path = stripQuotes(input);
+  const path = normalizeUncSlashes(stripQuotes(input));
   if (!path) return { ok: false, reason: "empty" };
 
   const kind = detectWslPathKind(path);
@@ -144,11 +155,8 @@ export function convertWslPath(input: string, options: WslConvertOptions = {}): 
         ? { ok: true, result: parsed.linux, kind, direction }
         : { ok: false, reason: "unsupported" };
     }
-    if (kind === "wsl-mnt" || kind === "linux") {
-      // Already a Linux path — keep as-is when forcing to-wsl.
-      return { ok: true, result: path, kind, direction };
-    }
-    return { ok: false, reason: "unsupported" };
+    // Already a Linux path — keep as-is when forcing to-wsl.
+    return { ok: true, result: path, kind, direction };
   }
 
   // to-windows
@@ -168,12 +176,8 @@ export function convertWslPath(input: string, options: WslConvertOptions = {}): 
     return result ? { ok: true, result, kind, direction } : { ok: false, reason: "unsupported" };
   }
 
-  if (kind === "win-drive" || kind === "win-unc") {
-    // Already Windows — keep as-is when forcing to-windows.
-    return { ok: true, result: path, kind, direction };
-  }
-
-  return { ok: false, reason: "unsupported" };
+  // Already Windows — keep as-is when forcing to-windows.
+  return { ok: true, result: path, kind, direction };
 }
 
 /** Convert each non-empty line; blank lines are preserved. */
@@ -204,8 +208,7 @@ export function decodeWslListOutput(buf: Buffer | string): string {
   if (buf.length >= 2) {
     const bomLe = buf[0] === 0xff && buf[1] === 0xfe;
     const bomBe = buf[0] === 0xfe && buf[1] === 0xff;
-    const looksUtf16Le =
-      bomLe || (!bomBe && buf.length >= 4 && buf[1] === 0 && buf[3] === 0);
+    const looksUtf16Le = bomLe || (!bomBe && buf.length >= 4 && buf[1] === 0 && buf[3] === 0);
     if (looksUtf16Le) {
       const start = bomLe ? 2 : 0;
       return buf.toString("utf16le", start).replace(/\0/gu, "");
@@ -214,13 +217,16 @@ export function decodeWslListOutput(buf: Buffer | string): string {
       // Rare; swap to LE then decode.
       const swapped = Buffer.alloc(buf.length - 2);
       for (let i = 2; i + 1 < buf.length; i += 2) {
-        swapped[i - 2] = buf[i + 1]!;
-        swapped[i - 1] = buf[i]!;
+        swapped[i - 2] = buf.readUInt8(i + 1);
+        swapped[i - 1] = buf.readUInt8(i);
       }
       return swapped.toString("utf16le").replace(/\0/gu, "");
     }
   }
-  return buf.toString("utf8").replace(/^\uFEFF/u, "").replace(/\0/gu, "");
+  return buf
+    .toString("utf8")
+    .replace(/^\uFEFF/u, "")
+    .replace(/\0/gu, "");
 }
 
 /** Parse `wsl -l -v` (or `--utf8`) textual table into distro rows. */
@@ -228,7 +234,7 @@ export function parseWslListVerbose(text: string): WslDistro[] {
   const cleaned = decodeWslListOutput(text);
   const lines = cleaned
     .split(/\r?\n/u)
-    .map((line) => line.replace(/\u0000/gu, "").trimEnd())
+    .map((line) => line.replace(/\0/gu, "").trimEnd())
     .filter((line) => line.trim().length > 0);
 
   const distros: WslDistro[] = [];
@@ -241,22 +247,27 @@ export function parseWslListVerbose(text: string): WslDistro[] {
     const isDefault = trimmed.startsWith("*");
     const body = isDefault ? trimmed.slice(1).trim() : trimmed;
     // Columns: NAME  STATE  VERSION — name may contain spaces rarely; split on 2+ spaces.
-    const parts = body.split(/\s{2,}/u).map((p) => p.trim()).filter(Boolean);
+    const parts = body
+      .split(/\s{2,}/u)
+      .map((p) => p.trim())
+      .filter(Boolean);
     if (parts.length < 2) {
       // Fallback: whitespace split when columns are single-spaced.
       const loose = body.split(/\s+/u).filter(Boolean);
       if (loose.length < 2) continue;
-      const version = /^\d+$/u.test(loose[loose.length - 1]!) ? loose.pop()! : "";
-      const state = loose.pop()!;
+      const version = /^\d+$/u.test(loose[loose.length - 1] ?? "") ? (loose.pop() ?? "") : "";
+      const state = loose.pop() ?? "";
       const name = loose.join(" ");
       if (!name) continue;
       distros.push({ name, state, version, isDefault });
       continue;
     }
 
-    const name = parts[0]!;
+    const name = parts[0] ?? "";
     const state = parts[1] ?? "";
     const version = parts[2] ?? "";
+    // A localized header row ("名稱  狀態  版本") has no numeric version.
+    if (version && !/^\d+$/u.test(version)) continue;
     distros.push({ name, state, version, isDefault });
   }
   return distros;
@@ -290,13 +301,45 @@ export function parseWslListQuiet(output: Buffer | string): string[] {
   return names;
 }
 
+/**
+ * Why `wsl -l -v` failed. A machine with WSL but no distro also exits non-zero;
+ * that message is localized, but always names the install command.
+ */
+export function classifyWslListError(failure: {
+  code?: string;
+  output: string;
+}): "missing" | "no-distros" | "failed" {
+  if (failure.code === "ENOENT") return "missing";
+  if (/WSL_E_DEFAULT_DISTRO_NOT_FOUND|--list --online|--install/iu.test(failure.output)) {
+    return "no-distros";
+  }
+  return "failed";
+}
+
+export function pickDefaultDistro(distros: WslDistro[]): string {
+  return (distros.find((d) => d.isDefault) ?? distros[0])?.name ?? "";
+}
+
+/**
+ * Count open panes per distro from their shell tags (`wsl:<name>`, or `wsl.exe`
+ * for a pane that uses the default distro).
+ */
+export function countDistroPanes(shells: string[], distro: WslDistro): number {
+  return shells.filter(
+    (shell) =>
+      shell === `wsl:${distro.name}` || (distro.isDefault && /^wsl(\.exe)?$/iu.test(shell)),
+  ).length;
+}
+
 /** Build everyday WSL helper commands from a path + distro. */
 export function buildWslSnippets(opts: {
   path: string;
   distro: string;
 }): Array<{ id: string; command: string }> {
-  const distro = normalizeDistroName(opts.distro) || "Ubuntu";
-  const path = stripQuotes(opts.path);
+  const distro = normalizeDistroName(opts.distro);
+  // Without a name, wsl.exe uses the default distro.
+  const wsl = distro ? `wsl.exe -d ${distro}` : "wsl.exe";
+  const path = normalizeUncSlashes(stripQuotes(opts.path));
   const kind = detectWslPathKind(path);
   const toWsl = convertWslPath(path, { direction: "to-wsl", distro });
   const linuxPath = toWsl.ok ? toWsl.result : kind === "linux" || kind === "wsl-mnt" ? path : "";
@@ -309,11 +352,11 @@ export function buildWslSnippets(opts: {
     const quoted = linuxPath.includes(" ") ? `"${linuxPath}"` : linuxPath;
     snippets.push({
       id: "shell",
-      command: `wsl.exe -d ${distro} --cd ${quoted}`,
+      command: `${wsl} --cd ${quoted}`,
     });
     snippets.push({
       id: "bash",
-      command: `wsl.exe -d ${distro} --cd ${quoted} -- bash -lc "exec bash"`,
+      command: `${wsl} --cd ${quoted} -- bash -lc "exec bash"`,
     });
   }
 
@@ -325,20 +368,20 @@ export function buildWslSnippets(opts: {
     });
     snippets.push({
       id: "wslpath",
-      command: `wsl.exe -d ${distro} -- wslpath -w ${linuxPath ? (linuxPath.includes(" ") ? `"${linuxPath}"` : linuxPath) : "."}`,
+      command: `${wsl} -- wslpath -w ${linuxPath ? (linuxPath.includes(" ") ? `"${linuxPath}"` : linuxPath) : "."}`,
     });
   }
 
   if (linuxPath) {
     snippets.push({
       id: "code",
-      command: `wsl.exe -d ${distro} --cd ${linuxPath.includes(" ") ? `"${linuxPath}"` : linuxPath} -- code .`,
+      command: `${wsl} --cd ${linuxPath.includes(" ") ? `"${linuxPath}"` : linuxPath} -- code .`,
     });
   }
 
   snippets.push({
     id: "ip",
-    command: `wsl.exe -d ${distro} -- hostname -I`,
+    command: `${wsl} -- hostname -I`,
   });
 
   return snippets;

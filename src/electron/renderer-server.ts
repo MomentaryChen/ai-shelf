@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
@@ -60,7 +60,7 @@ export async function startRendererServer(rendererRoot: string): Promise<string>
 
   const root = normalize(rendererRoot);
 
-  server = createServer(async (req, res) => {
+  const serve = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       let pathname = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
       if (pathname === "/") pathname = "/index.html";
@@ -90,13 +90,16 @@ export async function startRendererServer(rendererRoot: string): Promise<string>
       res.writeHead(500);
       res.end();
     }
+  };
+  server = createServer((req, res) => {
+    void serve(req, res);
   });
 
   const preferred = resolveRendererPort();
   try {
     await listenOnPort(server, preferred);
   } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException)?.code;
+    const code = (err as NodeJS.ErrnoException | null | undefined)?.code;
     if (!app.isPackaged && code === "EADDRINUSE") {
       console.warn(
         `[renderer-server] Port ${preferred} in use — dev mode falling back to an ephemeral port`,
@@ -125,6 +128,11 @@ export function getRendererPageUrl(hash?: string): string {
   if (!hash) return `${baseUrl}/index.html`;
   const normalized = hash.startsWith("#") ? hash : `#${hash}`;
   return `${baseUrl}/index.html${normalized}`;
+}
+
+/** Origin of the app's own pages, or null while the server is not running. */
+export function getRendererOrigin(): string | null {
+  return baseUrl;
 }
 
 export function stopRendererServer(): void {

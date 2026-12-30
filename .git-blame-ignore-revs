@@ -1,0 +1,5 @@
+# Commits that only change layout. GitHub reads this file; locally run:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format the repo and check it in CI (#359)
+8bfb2c35c7f069cd532b82416084571dea6f193c

@@ -131,11 +131,7 @@ export function classifyPaneAgentState(
 
   if (activeOutput || recentBusyMarkers) return "running";
 
-  if (
-    opts.stallTimeoutMs > 0 &&
-    state.wasRunning &&
-    msSinceOutput >= opts.stallTimeoutMs
-  ) {
+  if (opts.stallTimeoutMs > 0 && state.wasRunning && msSinceOutput >= opts.stallTimeoutMs) {
     return "stalled";
   }
 
@@ -146,11 +142,7 @@ function isActiveRunningStatus(status: PaneAgentStatus): boolean {
   return status === "running" || status === "stalled";
 }
 
-function withStatus(
-  prev: PaneAgentState,
-  status: PaneAgentStatus,
-  now: number,
-): PaneAgentState {
+function withStatus(prev: PaneAgentState, status: PaneAgentStatus, now: number): PaneAgentState {
   const active = isActiveRunningStatus(status);
   let runningSinceAt = prev.runningSinceAt;
   let lastRunningSpellMs = prev.lastRunningSpellMs;
@@ -236,10 +228,7 @@ export function tickPaneAgentState(
   const next = withStatus(prev, status, now);
   return {
     ...next,
-    wasRunning:
-      status === "running" ||
-      status === "stalled" ||
-      (prev.wasRunning && status !== "idle" && status !== "waiting_input"),
+    wasRunning: isActiveRunningStatus(status),
   };
 }
 

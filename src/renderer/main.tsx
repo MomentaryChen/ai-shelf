@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAppTheme } from "./app-theme";
 import { App } from "./App";
+import { RootErrorBoundary } from "./components/ErrorBoundaries";
 import { loadSettings } from "./chat-settings";
 import { syncMainProcessFromSettings } from "./system-tray-sync";
 import { LocaleProvider } from "./i18n/LocaleProvider";
@@ -9,6 +10,8 @@ import { isFirebaseConfigured } from "./firebase/config";
 import { completeGoogleRedirectSignIn, shouldHandleAuthRedirectOnLoad } from "./firebase/auth.js";
 import { ensureAuthSessionSync } from "./auth-session-sync.js";
 import { installOsResumeBridge } from "./os-resume";
+import type { MessageKey } from "./i18n/messages/en";
+import { ErrorBoundary } from "../shared/error-boundary";
 import "./index.css";
 
 const AuthBridge = lazy(() => import("./AuthBridge").then((m) => ({ default: m.AuthBridge })));
@@ -37,6 +40,14 @@ function parseAppRoute(): string {
   if (hash.startsWith("__/auth/")) return "auth-google";
   if (hash.includes("access_token") || hash.includes("id_token")) return "auth-google";
   return hash.split("?")[0] ?? "";
+}
+
+/** The main and chat windows start their terminals again on load; a view window attaches to them. */
+function reloadNote(): MessageKey | null {
+  const route = parseAppRoute();
+  if (route === "popout") return "errorBoundary.root.popoutNote";
+  if (route === "auth-google" || route === "settings") return null;
+  return "errorBoundary.root.terminalsNote";
 }
 
 function Root() {
@@ -94,14 +105,19 @@ async function bootstrap() {
 
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <LocaleProvider>
-        {isFirebaseConfigured() && (
-          <Suspense fallback={null}>
-            <AuthBridge />
-          </Suspense>
-        )}
-        <Root />
-      </LocaleProvider>
+      <RootErrorBoundary scope={`window ${parseAppRoute() || "main"}`} note={reloadNote}>
+        <LocaleProvider>
+          {isFirebaseConfigured() && (
+            // Draws nothing, so its failure is only logged.
+            <ErrorBoundary scope="auth bridge" fallback={() => null}>
+              <Suspense fallback={null}>
+                <AuthBridge />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+          <Root />
+        </LocaleProvider>
+      </RootErrorBoundary>
     </StrictMode>,
   );
 }

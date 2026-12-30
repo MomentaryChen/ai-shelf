@@ -6,12 +6,14 @@ AI Shelf 使用**同一個 SQLite 資料庫**（Windows：`%APPDATA%/ai-shelf/wo
 
 **Profile Group** 是最上層分類，底下再放 **Profile**：
 
-| 概念 | 說明 |
-|------|------|
-| **Profile Group** | 用來分割 Profile 的上層分類（工作/個人/客戶…） |
-| **Profile** | 具名環境：預設目錄、預設 AI 工具、強調色、是否廣播輸入 |
+| 概念              | 說明                                                          |
+| ----------------- | ------------------------------------------------------------- |
+| **Profile Group** | 用來分割 Profile 的上層分類（工作/個人/客戶…）                |
+| **Profile**       | 具名環境：預設目錄、預設 AI 工具、強調色、是否廣播輸入        |
 | **Pane / 終端機** | 一個內嵌終端機（工具 + cwd + 可選標題），每 Profile 最多 8 個 |
-| **Layout** | 每 Profile 持久化的分割窗格樹 |
+| **Layout**        | 每 Profile 持久化的分割窗格樹                                 |
+
+Profile 也會儲存終端機在哪裡執行：這台電腦、WSL 發行版（僅限 Windows）或 SSH 主機。
 
 建立與管理：
 
@@ -34,10 +36,10 @@ Pane 版面  →  group_layouts 快照（JSON）
 
 ## CLI session 與桌面 pane
 
-| 介面 | 執行中終端機 | 持久化 |
-|------|-------------|--------|
-| **桌面** | Electron main 的 `node-pty` | `group_layouts` 中的 pane 與 layout |
-| **CLI / TUI** | `SessionRuntime` PTY | `sessions` 表（以 Profile 名稱為 group） |
+| 介面          | 執行中終端機                | 持久化                                   |
+| ------------- | --------------------------- | ---------------------------------------- |
+| **桌面**      | Electron main 的 `node-pty` | `group_layouts` 中的 pane 與 layout      |
+| **CLI / TUI** | `SessionRuntime` PTY        | `sessions` 表（以 Profile 名稱為 group） |
 
 兩者共用 **Profile 中繼資料**（名稱、預設值、layout 快照）。桌面 pane 與 CLI 具名 session 是不同 runtime 路徑；對 CLI session 送指令請用 **`profile exec`**。
 

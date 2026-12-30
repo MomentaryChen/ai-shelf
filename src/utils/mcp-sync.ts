@@ -1,12 +1,20 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { MCP_SYNC_TOOL_IDS } from "../tools.js";
-import { backupFile, getMcpConfigPath, tryReadJson, writeJson } from "./config.js";
+import {
+  backupFile,
+  getMcpConfigPath,
+  objectForEdit,
+  readJsonForEdit,
+  tryReadJson,
+  writeJson,
+} from "./config.js";
 import {
   adaptMcpForCodex,
   adaptMcpFromCodex,
   appendCodexMcpServers,
   readCodexMcpServers,
+  readCodexMcpServersStrict,
   validateCodexConfig,
   type McpServerEntry,
 } from "./mcp-codex-toml.js";
@@ -104,11 +112,11 @@ export function writeMcpServers(
 
   try {
     if (isCodexTool(tool)) {
-      const existing = readCodexMcpServers(configPath);
+      const existing = readCodexMcpServersStrict(configPath);
       const additions: McpServersMap = {};
 
       for (const name of serverNames) {
-        if (existing[name]) {
+        if (Object.hasOwn(existing, name)) {
           skipped.push(name);
           continue;
         }
@@ -117,41 +125,39 @@ export function writeMcpServers(
         additions[name] = adaptMcpEntry(source, tool);
       }
 
-      if (Object.keys(additions).length > 0) backupFile(configPath);
       const written = appendCodexMcpServers(configPath, additions);
       added.push(...written);
       return { added, skipped };
     }
 
-    let data: Record<string, unknown> = {};
-    if (existsSync(configPath)) {
-      data = tryReadJson<Record<string, unknown>>(configPath) ?? {};
-    }
+    const data = readJsonForEdit(configPath);
+    const section = (key: string) =>
+      objectForEdit<McpServerEntry>(data[key], `"${key}" in ${configPath}`);
+    const existing = section("mcpServers");
 
     if (isOpenCodeTool(tool)) {
+      section(OPENCODE_MCP_KEY);
       // Fold any legacy `mcpServers` block (written by older versions) into `mcp`.
       const migrated = migrateOpenCodeLegacyMcp(data);
-      const existing = openCodeMcpEntries(data);
+      const openCode = openCodeMcpEntries(data);
       for (const name of serverNames) {
-        if (existing[name]) {
+        if (openCode[name]) {
           skipped.push(name);
           continue;
         }
         const source = allServers[name];
         if (!source) continue;
-        existing[name] = adaptMcpEntry(source, tool);
+        openCode[name] = adaptMcpEntry(source, tool);
         added.push(name);
       }
       if (added.length > 0 || migrated) {
         backupFile(configPath);
-        data[OPENCODE_MCP_KEY] = existing;
+        data[OPENCODE_MCP_KEY] = openCode;
         mkdirSync(dirname(configPath), { recursive: true });
         writeJson(configPath, data);
       }
       return { added, skipped };
     }
-
-    const existing = (data["mcpServers"] as McpServersMap) ?? {};
 
     for (const name of serverNames) {
       if (existing[name]) {
