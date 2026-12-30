@@ -74,8 +74,9 @@ function bundleFromDocument(doc: FirestoreDocument): CloudSyncStateDoc | null {
 
   if (bundleJson) {
     try {
-      const bundle = JSON.parse(bundleJson) as SyncBundle;
-      if (!bundle || typeof bundle !== "object") return null;
+      const parsed: unknown = JSON.parse(bundleJson);
+      if (!parsed || typeof parsed !== "object") return null;
+      const bundle = parsed as SyncBundle;
       return {
         version: (version ?? bundle.version) as CloudSyncStateDoc["version"],
         revision: revision ?? 0,

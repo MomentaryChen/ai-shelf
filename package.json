@@ -37,7 +37,7 @@
     "gen:docs-assets": "node scripts/gen-docs-assets.mjs",
     "verify:firebase": "node scripts/verify-firebase-env.mjs",
     "gen-icon": "node scripts/gen-icon.mjs",
-    "lint": "pnpm -r --if-present run lint",
+    "lint": "eslint src && pnpm -r --if-present run lint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "postinstall": "node scripts/rebuild-native.mjs",

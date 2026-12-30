@@ -55,10 +55,10 @@ describe("parseClaudeSettingsText", () => {
     assert.deepEqual(r.draft.permissions.allow, ["Bash(npm run test:*)", "Read(~/.zshrc)"]);
     assert.deepEqual(r.draft.permissions.ask, []);
     assert.equal(r.draft.hooks.length, 2);
-    assert.equal(r.draft.hooks[0]!.event, "PostToolUse");
-    assert.equal(r.draft.hooks[0]!.groups[0]!.matcher, "Edit|Write");
-    assert.equal(r.draft.hooks[0]!.groups[0]!.commands[0]!.timeout, 30);
-    assert.equal(r.draft.hooks[1]!.groups[0]!.matcher, "");
+    assert.equal(r.draft.hooks[0].event, "PostToolUse");
+    assert.equal(r.draft.hooks[0].groups[0].matcher, "Edit|Write");
+    assert.equal(r.draft.hooks[0].groups[0].commands[0].timeout, 30);
+    assert.equal(r.draft.hooks[1].groups[0].matcher, "");
   });
 });
 
@@ -73,7 +73,7 @@ describe("applyClaudeSettingsDraft", () => {
   it("preserves other keys, key order and unknown nested fields", () => {
     const draft = draftFromSettings(SAMPLE);
     draft.permissions.ask.push("Bash(git push:*)");
-    draft.hooks[0]!.groups[0]!.commands[0]!.command = "pnpm format";
+    draft.hooks[0].groups[0].commands[0].command = "pnpm format";
     const out = applyClaudeSettingsDraft(SAMPLE, draft);
     assert.deepEqual(Object.keys(out), Object.keys(SAMPLE));
     assert.deepEqual(out["env"], SAMPLE.env);
@@ -81,7 +81,7 @@ describe("applyClaudeSettingsDraft", () => {
     assert.equal(perms["disableBypassPermissionsMode"], "disable");
     assert.deepEqual(perms["ask"], ["Bash(git push:*)"]);
     const hooks = out["hooks"] as Record<string, Array<{ hooks: Record<string, unknown>[] }>>;
-    assert.deepEqual(hooks["PostToolUse"]![0]!.hooks[0], {
+    assert.deepEqual(hooks["PostToolUse"][0].hooks[0], {
       type: "command",
       command: "pnpm format",
       timeout: 30,
@@ -124,11 +124,11 @@ describe("applyClaudeSettingsDraft", () => {
 
   it("removes timeout when cleared", () => {
     const draft = draftFromSettings(SAMPLE);
-    draft.hooks[0]!.groups[0]!.commands[0]!.timeout = undefined;
+    draft.hooks[0].groups[0].commands[0].timeout = undefined;
     const out = applyClaudeSettingsDraft(SAMPLE, draft);
     const cmd = (out["hooks"] as Record<string, Array<{ hooks: Record<string, unknown>[] }>>)[
       "PostToolUse"
-    ]![0]!.hooks[0]!;
+    ][0].hooks[0];
     assert.equal("timeout" in cmd, false);
   });
 
@@ -261,7 +261,7 @@ describe("data the draft cannot express", () => {
   it("leaves the permissions section untouched on a hooks-only edit", () => {
     const parsed = parseClaudeSettingsText(text);
     assert.ok(parsed.ok);
-    parsed.draft.hooks[0]!.groups[0]!.commands[1]!.command = "./log2.sh";
+    parsed.draft.hooks[0].groups[0].commands[1].command = "./log2.sh";
     const out = JSON.parse(renderClaudeSettingsEdit(text, parsed.draft)) as Record<string, unknown>;
     assert.deepEqual(out["permissions"], RAW.permissions);
   });
@@ -269,15 +269,15 @@ describe("data the draft cannot express", () => {
   it("passes prompt / agent hooks through a hooks edit", () => {
     const parsed = parseClaudeSettingsText(text);
     assert.ok(parsed.ok);
-    parsed.draft.hooks[0]!.groups[0]!.commands[1]!.command = "./log2.sh";
+    parsed.draft.hooks[0].groups[0].commands[1].command = "./log2.sh";
     const out = JSON.parse(renderClaudeSettingsEdit(text, parsed.draft)) as {
       hooks: Record<string, Array<{ hooks: unknown[] }>>;
     };
-    assert.deepEqual(out.hooks["PreToolUse"]![0]!.hooks, [
+    assert.deepEqual(out.hooks["PreToolUse"][0].hooks, [
       { type: "prompt", prompt: "Is this safe? $ARGUMENTS" },
       { type: "command", command: "./log2.sh" },
     ]);
     assert.deepEqual(out.hooks["PermissionRequest"], RAW.hooks.PermissionRequest);
-    assert.equal(validateHookCommand(parsed.draft.hooks[0]!.groups[0]!.commands[0]!), null);
+    assert.equal(validateHookCommand(parsed.draft.hooks[0].groups[0].commands[0]), null);
   });
 });

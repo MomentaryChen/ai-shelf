@@ -467,7 +467,7 @@ export class RemoteHubConnection {
     if (!a) return;
     const now = this.sizeOf(sessionId);
     // A size this connection did not set came from the desktop since: hand that one back.
-    const changedSince = !a.sizeSet || now?.cols !== a.sizeSet.cols || now?.rows !== a.sizeSet.rows;
+    const changedSince = !a.sizeSet || now?.cols !== a.sizeSet.cols || now.rows !== a.sizeSet.rows;
     const before = now && changedSince ? { cols: now.cols, rows: now.rows } : a.sizeBefore;
     const phoneSized = !before || before.cols !== cols || before.rows !== rows;
     if (!this.bridge.resize(sessionId, cols, rows, phoneSized)) {

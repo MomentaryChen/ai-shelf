@@ -8,13 +8,13 @@ export async function chromiumFetch(
   if (!cached) {
     try {
       const { net, session } = await import("electron");
-      cached = ((url: RequestInfo | URL, options?: RequestInit) => {
+      cached = (url: RequestInfo | URL, options?: RequestInit) => {
         const target = typeof url === "string" ? url : url instanceof URL ? url.toString() : url;
         return net.fetch(target, {
           ...options,
           session: session.defaultSession,
         } as Parameters<typeof net.fetch>[1]);
-      }) as typeof fetch;
+      };
     } catch {
       cached = fetch;
     }

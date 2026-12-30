@@ -84,7 +84,7 @@ async function mapLimit<T, R>(
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (next < items.length) {
       const i = next++;
-      out[i] = await fn(items[i]);
+      out[i] = await fn(items[i] as T);
     }
   });
   await Promise.all(workers);
@@ -227,13 +227,13 @@ export class ClaudeConversationProvider implements ConversationProvider {
     });
     const unknown = [...cwds].filter((c) => !this.cwdExists.has(c));
     const exists = await mapLimit(unknown, SCAN_CONCURRENCY, dirExists);
-    unknown.forEach((c, i) => this.cwdExists.set(c, exists[i]));
+    unknown.forEach((c, i) => this.cwdExists.set(c, exists[i] === true));
     const cwdExists = this.cwdExists;
     // Drop files whose head has no conversation at all (e.g. only bookkeeping records).
-    return files
-      .map((f, i) => ({ f, h: heads[i] }))
-      .filter(({ h }) => h.title || h.cwds.length > 0)
-      .map(({ f, h }) => this.toSummary(f, h, cwdExists));
+    return files.flatMap((f, i) => {
+      const h = heads[i];
+      return h && (h.title || h.cwds.length > 0) ? [this.toSummary(f, h, cwdExists)] : [];
+    });
   }
 
   async listSessions(opts: { refresh?: boolean } = {}): Promise<ConversationSummary[]> {

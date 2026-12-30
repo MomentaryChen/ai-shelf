@@ -71,8 +71,7 @@ function setEntry(
 
 function deleteEntry(map: AttentionInboxMap, paneId: string): AttentionInboxMap {
   if (!(paneId in map)) return map;
-  const next = { ...map };
-  delete next[paneId];
+  const { [paneId]: _removed, ...next } = map;
   return next;
 }
 
@@ -174,7 +173,7 @@ export function lastMeaningfulLine(tail: string, maxChars = MAX_LINE_CHARS): str
   if (!tail) return "";
   const lines = tail.split(/\r?\n|\r/);
   for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const cleaned = lines[i]! // Strip leading/trailing box frame characters (TUI boxes: "│ text │").
+    const cleaned = (lines[i] ?? "") // Strip leading/trailing box frame characters (TUI boxes: "│ text │").
       .replace(/^[\s─-╿]+|[\s─-╿]+$/g, "")
       .replace(/\s+/g, " ")
       .trim();

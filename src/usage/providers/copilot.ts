@@ -1,5 +1,5 @@
 import type { UsageDayBucket, UsageModelBreakdown, UsageToolSnapshot } from "../types.js";
-import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
+import { rejectIfUsageAuthFailed, responseText } from "../auth-unavailable.js";
 
 const API_BASE = "https://api.github.com";
 const API_VERSION = "2026-03-10";
@@ -11,21 +11,22 @@ interface ReportLinks {
   report_end_day?: string;
 }
 
+// Numbers in the report are not trusted: they are read through Number().
 interface CliTokenUsage {
-  prompt_tokens_sum?: number;
-  output_tokens_sum?: number;
+  prompt_tokens_sum?: unknown;
+  output_tokens_sum?: unknown;
 }
 
 interface DayAggregate {
   day?: string;
   totals_by_cli?: { token_usage?: CliTokenUsage };
-  totals_by_language_model?: Array<{ model?: string; code_generation_activity_count?: number }>;
-  totals_by_model_feature?: Array<{ model?: string; code_generation_activity_count?: number }>;
+  totals_by_language_model?: Array<{ model?: string; code_generation_activity_count?: unknown }>;
+  totals_by_model_feature?: Array<{ model?: string; code_generation_activity_count?: unknown }>;
 }
 
 interface UserDayRow {
   day?: string;
-  ai_credits_used?: number;
+  ai_credits_used?: unknown;
 }
 
 function githubHeaders(pat: string): Record<string, string> {
@@ -50,10 +51,10 @@ async function githubGet(
     headers: githubHeaders(pat),
     signal: AbortSignal.timeout(30_000),
   });
-  const body = await res.json().catch(() => ({}));
+  const body: unknown = await res.json().catch(() => ({}));
   const msg =
     typeof body === "object" && body && "message" in body
-      ? String((body as { message?: string }).message ?? res.statusText)
+      ? responseText(body.message, res.statusText)
       : res.statusText;
   rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
@@ -177,7 +178,7 @@ function aggregateOrgDays(dayRecords: DayAggregate[]): {
       inputTokens: count,
       outputTokens: undefined,
     }))
-    .sort((a, b) => (b.inputTokens ?? 0) - (a.inputTokens ?? 0));
+    .sort((a, b) => b.inputTokens - a.inputTokens);
 
   const totalInputTokens = daily.reduce((s, d) => s + (d.inputTokens ?? 0), 0);
   const totalOutputTokens = daily.reduce((s, d) => s + (d.outputTokens ?? 0), 0);

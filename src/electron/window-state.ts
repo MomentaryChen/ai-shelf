@@ -131,7 +131,7 @@ function ensureOnScreen(win: BrowserWindow): void {
   if (isTitleBarVisible(bounds, areas)) return;
   const target = pickWorkArea(bounds, areas);
   if (!target) return;
-  const [minWidth, minHeight] = win.getMinimumSize();
+  const [minWidth, minHeight] = win.getMinimumSize() as [number, number];
   win.setBounds(
     resolveInitialBounds({
       saved: bounds,

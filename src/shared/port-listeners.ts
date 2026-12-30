@@ -293,8 +293,8 @@ export function parseSsListen(stdout: string, options: ParseSsOptions = {}): Por
     const loc = splitHostPort(stripScopeId(local));
     if (!loc) continue;
     // Optional capture groups are undefined at runtime when they did not match.
-    const netid = (m[1] as string | undefined)?.toLowerCase();
-    const state = (m[2] as string | undefined)?.toUpperCase();
+    const netid = m[1]?.toLowerCase();
+    const state = m[2]?.toUpperCase();
     const protocol: PortProtocol = netid
       ? netid.startsWith("udp")
         ? "udp"

@@ -45,7 +45,7 @@ describe("tool skill roots", () => {
     mkdirSync(project, { recursive: true });
     for (const key of ENV_KEYS) {
       savedEnv[key] = process.env[key];
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     }
     process.env["HOME"] = fakeHome;
     process.env["USERPROFILE"] = fakeHome;
@@ -56,7 +56,7 @@ describe("tool skill roots", () => {
   afterEach(() => {
     process.chdir(savedCwd);
     for (const key of ENV_KEYS) {
-      if (savedEnv[key] === undefined) delete process.env[key];
+      if (savedEnv[key] === undefined) Reflect.deleteProperty(process.env, key);
       else process.env[key] = savedEnv[key];
     }
   });

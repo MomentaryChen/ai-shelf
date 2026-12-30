@@ -65,6 +65,12 @@ function formatFor(tool: string, configPath: string): McpConfigFormat {
   return "unknown";
 }
 
+/** Remove a key from a config map. Uses `delete` so the key is gone from the saved file. */
+function dropKey(map: Record<string, unknown>, key: string): void {
+  // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- server names are only known at run time
+  delete map[key];
+}
+
 function readJsonMaps(
   configPath: string,
   tool = "",
@@ -77,8 +83,8 @@ function readJsonMaps(
     ? (tryReadJson<Record<string, unknown>>(configPath) ?? {})
     : {};
   if (tool === "opencode") return readOpenCodeMaps(data);
-  const enabled = (data["mcpServers"] as Record<string, McpServerEntry>) ?? {};
-  const disabled = (data[DISABLED_KEY] as Record<string, McpServerEntry>) ?? {};
+  const enabled = (data["mcpServers"] as Record<string, McpServerEntry> | null | undefined) ?? {};
+  const disabled = (data[DISABLED_KEY] as Record<string, McpServerEntry> | null | undefined) ?? {};
   return { data, enabled, disabled };
 }
 
@@ -93,20 +99,24 @@ function readOpenCodeMaps(data: Record<string, unknown>): {
 } {
   const legacyDisabled = data[DISABLED_KEY] as Record<string, McpServerEntry> | undefined;
   migrateOpenCodeLegacyMcp(data);
-  const mcp = { ...((data[OPENCODE_MCP_KEY] as Record<string, McpServerEntry>) ?? {}) };
+  // Values come from the user's file, so an entry can be anything.
+  const mcp: Record<string, unknown> = {
+    ...((data[OPENCODE_MCP_KEY] as Record<string, unknown> | null | undefined) ?? {}),
+  };
   if (legacyDisabled && typeof legacyDisabled === "object") {
     for (const [name, entry] of Object.entries(legacyDisabled)) {
       if (!(name in mcp)) mcp[name] = adaptMcpForOpenCode(entry, false);
     }
   }
-  delete data[DISABLED_KEY];
+  dropKey(data, DISABLED_KEY);
 
   const enabled: Record<string, McpServerEntry> = {};
   const disabled: Record<string, McpServerEntry> = {};
   for (const [name, entry] of Object.entries(mcp)) {
     if (!entry || typeof entry !== "object") continue;
-    if (isOpenCodeMcpEnabled(entry)) enabled[name] = adaptMcpFromOpenCode(entry);
-    else disabled[name] = adaptMcpFromOpenCode(entry);
+    const server = entry as McpServerEntry;
+    if (isOpenCodeMcpEnabled(server)) enabled[name] = adaptMcpFromOpenCode(server);
+    else disabled[name] = adaptMcpFromOpenCode(server);
   }
   return { data, enabled, disabled };
 }
@@ -126,11 +136,11 @@ function writeJsonMaps(
       mcp[name] = adaptMcpForOpenCode(entry, false);
     data[OPENCODE_MCP_KEY] = mcp;
     delete data["mcpServers"];
-    delete data[DISABLED_KEY];
+    dropKey(data, DISABLED_KEY);
   } else {
     data["mcpServers"] = enabled;
     if (Object.keys(disabled).length > 0) data[DISABLED_KEY] = disabled;
-    else delete data[DISABLED_KEY];
+    else dropKey(data, DISABLED_KEY);
   }
   if (existsSync(configPath)) backupFile(configPath);
   mkdirSync(dirname(configPath), { recursive: true });
@@ -181,7 +191,9 @@ export function upsertMcpServer(
   const configPath = getMcpConfigPath(tool);
   if (!configPath) return { success: false, error: "Unknown tool" };
   if (!name || !name.trim()) return { success: false, error: "Server name is required" };
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+  // The entry arrives over IPC, so check it despite its type.
+  const received: unknown = entry;
+  if (!received || typeof received !== "object" || Array.isArray(received)) {
     return { success: false, error: "Server config must be a JSON object" };
   }
 
@@ -196,8 +208,8 @@ export function upsertMcpServer(
     if (format !== "json") return { success: false, error: "Unsupported config format" };
 
     const { data, enabled: enabledMap, disabled: disabledMap } = readJsonMaps(configPath, tool);
-    delete enabledMap[serverName];
-    delete disabledMap[serverName];
+    dropKey(enabledMap, serverName);
+    dropKey(disabledMap, serverName);
     if (enabled) enabledMap[serverName] = entry;
     else disabledMap[serverName] = entry;
     writeJsonMaps(configPath, data, enabledMap, disabledMap, tool);
@@ -226,8 +238,8 @@ export function deleteMcpServer(tool: string, name: string): McpEditResult {
     if (!(name in enabledMap) && !(name in disabledMap)) {
       return { success: false, error: `Server "${name}" not found` };
     }
-    delete enabledMap[name];
-    delete disabledMap[name];
+    dropKey(enabledMap, name);
+    dropKey(disabledMap, name);
     writeJsonMaps(configPath, data, enabledMap, disabledMap, tool);
     return { success: true };
   } catch (err) {
@@ -253,8 +265,8 @@ export function setMcpServerEnabled(tool: string, name: string, enabled: boolean
     const { data, enabled: enabledMap, disabled: disabledMap } = readJsonMaps(configPath, tool);
     const entry = enabledMap[name] ?? disabledMap[name];
     if (!entry) return { success: false, error: `Server "${name}" not found` };
-    delete enabledMap[name];
-    delete disabledMap[name];
+    dropKey(enabledMap, name);
+    dropKey(disabledMap, name);
     if (enabled) enabledMap[name] = entry;
     else disabledMap[name] = entry;
     writeJsonMaps(configPath, data, enabledMap, disabledMap, tool);

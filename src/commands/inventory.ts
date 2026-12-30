@@ -3,7 +3,7 @@ import { detectAll, detectTool } from "../inventory/index.js";
 type Options = { json: boolean };
 
 export async function runInventory(args: string[], opts: Options) {
-  const [sub, ...rest] = args;
+  const [sub] = args;
 
   if (!sub) {
     return showOverview(opts);

@@ -1,5 +1,5 @@
 import type { UsageDayBucket, UsageModelBreakdown } from "../types.js";
-import { rejectIfUsageAuthFailed } from "../auth-unavailable.js";
+import { rejectIfUsageAuthFailed, responseText } from "../auth-unavailable.js";
 
 const API_BASE = "https://api.openai.com";
 
@@ -22,10 +22,13 @@ async function openaiAdminGet(
       Authorization: `Bearer ${adminApiKey}`,
     },
   });
-  const body = await res.json().catch(() => ({}));
+  const body: unknown = await res.json().catch(() => ({}));
   const msg =
     typeof body === "object" && body && "error" in body
-      ? String((body as { error?: { message?: string } }).error?.message ?? res.statusText)
+      ? responseText(
+          (body.error as { message?: unknown } | null | undefined)?.message,
+          res.statusText,
+        )
       : res.statusText;
   rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) throw new Error(msg || `HTTP ${res.status}`);
@@ -38,26 +41,26 @@ function parseCostBuckets(data: unknown): {
 } {
   const daily: UsageDayBucket[] = [];
   const modelTotals = new Map<string, number>();
-  const rows = (data as { data?: unknown[] })?.data;
+  const rows = (data as { data?: unknown[] } | null | undefined)?.data;
   if (!Array.isArray(rows)) return { daily, byModel: [] };
 
   for (const bucket of rows) {
-    const start = Number((bucket as { start_time?: number }).start_time ?? 0);
+    const start = Number((bucket as { start_time?: unknown }).start_time ?? 0);
     const date = start ? new Date(start * 1000).toISOString().slice(0, 10) : "unknown";
     let costUsd = 0;
     const results = (bucket as { results?: unknown[] }).results;
     if (Array.isArray(results)) {
       for (const row of results) {
-        const amount = (row as { amount?: { value?: string | number } | string | number }).amount;
+        const amount = (row as { amount?: unknown }).amount;
         let value = 0;
         if (typeof amount === "object" && amount && "value" in amount) {
-          value = parseFloat(String(amount.value ?? 0));
+          value = parseFloat(responseText(amount.value, "0"));
         } else {
-          value = parseFloat(String(amount ?? 0));
+          value = parseFloat(responseText(amount, "0"));
         }
         if (Number.isFinite(value)) costUsd += value;
 
-        const lineItem = String((row as { line_item?: string }).line_item ?? "");
+        const lineItem = responseText((row as { line_item?: unknown }).line_item, "");
         const modelMatch = /model[:\s]+([^\s,]+)/i.exec(lineItem);
         const model = modelMatch?.[1] ?? (lineItem || "other");
         if (value > 0) modelTotals.set(model, (modelTotals.get(model) ?? 0) + value);

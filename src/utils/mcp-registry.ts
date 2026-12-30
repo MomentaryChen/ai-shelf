@@ -128,9 +128,9 @@ function pickRemote(remotes: RegistryRemote[] | undefined): RegistryRemote | und
 
 function mapEnvVars(vars: RegistryArgDef[] | undefined): McpRegistryEnvVar[] {
   return (vars ?? [])
-    .filter((v) => v.name)
+    .filter((v): v is RegistryArgDef & { name: string } => !!v.name)
     .map((v) => ({
-      name: v.name!,
+      name: v.name,
       description: v.description,
       isRequired: v.isRequired,
       isSecret: v.isSecret,
@@ -193,7 +193,7 @@ function buildStdioEntry(pkg: RegistryPackage): McpServerEntry {
 }
 
 function buildRemoteEntry(remote: RegistryRemote): McpServerEntry {
-  return { url: remote.url! };
+  return { url: remote.url };
 }
 
 function summarizeServer(server: RegistryServerJson): McpRegistryServerItem | null {
@@ -218,7 +218,6 @@ function buildInstallPreview(
 ): McpRegistryInstallPreview | null {
   const stdioPkg = pickStdioPackage(server.packages);
   const remote = pickRemote(server.remotes);
-  if (!stdioPkg && !remote) return null;
 
   let entry: McpServerEntry;
   let envVars: McpRegistryEnvVar[] = [];
@@ -230,9 +229,11 @@ function buildInstallPreview(
     envVars = mapEnvVars(stdioPkg.environmentVariables);
     packageArgs = mapPackageArgs(stdioPkg.packageArguments);
     transport = "stdio";
-  } else {
-    entry = buildRemoteEntry(remote!);
+  } else if (remote) {
+    entry = buildRemoteEntry(remote);
     transport = "remote";
+  } else {
+    return null;
   }
 
   return {

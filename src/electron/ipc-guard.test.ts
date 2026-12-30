@@ -87,7 +87,7 @@ describe("installIpcGuard", () => {
       ipc.emit("b", REMOTE);
     }
     assert.equal(warnings.length, 2);
-    assert.match(warnings[0]!, /"a" from https:\/\/accounts\.google\.com$/);
+    assert.match(warnings[0], /"a" from https:\/\/accounts\.google\.com$/);
   });
 
   it("stops logging when a page makes up channel names", () => {

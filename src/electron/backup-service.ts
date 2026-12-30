@@ -48,7 +48,8 @@ function removeWalShm(dbPath: string): void {
   for (const suffix of ["-wal", "-shm"]) rmSync(dbPath + suffix, { force: true });
 }
 
-function validateManifest(manifest: BackupManifest): void {
+/** A backup file may hold any version, not only the one the type names. */
+function validateManifest(manifest: { formatVersion: number }): void {
   if (manifest.formatVersion !== BACKUP_FORMAT_VERSION) {
     throw new Error(`Unsupported backup format version: ${manifest.formatVersion}`);
   }

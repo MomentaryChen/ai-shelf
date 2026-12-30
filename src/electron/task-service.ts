@@ -61,8 +61,10 @@ function takenIds(): Set<string> {
 }
 
 export function saveTask(input: TaskInput): TaskSaveResult {
-  const name = input.name?.trim() ?? "";
-  const prompt = input.prompt?.trim() ?? "";
+  // The renderer sends this over IPC, so a field may be missing.
+  const raw: Partial<TaskInput> = input;
+  const name = raw.name?.trim() ?? "";
+  const prompt = raw.prompt?.trim() ?? "";
   if (!name) return { ok: false, error: "name-required" };
   if (!prompt) return { ok: false, error: "prompt-required" };
 
@@ -172,7 +174,7 @@ export function initTaskService(): void {
   } catch (err) {
     console.warn("[tasks] flow migration failed:", err);
   }
-  void removeLegacyFlowDueJob().catch((err) => {
+  void removeLegacyFlowDueJob().catch((err: unknown) => {
     console.warn("[tasks] legacy scheduler cleanup failed:", err);
   });
 }

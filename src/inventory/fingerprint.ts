@@ -128,6 +128,8 @@ export function sameFileStamps(a: readonly FileStamp[], b: readonly FileStamp[])
   for (let i = 0; i < a.length; i++) {
     const left = a[i];
     const right = b[i];
+    // Never true: the lengths match. Tells the compiler both exist.
+    if (left === undefined || right === undefined) return false;
     if (left.path !== right.path || left.mtimeMs !== right.mtimeMs || left.size !== right.size) {
       return false;
     }

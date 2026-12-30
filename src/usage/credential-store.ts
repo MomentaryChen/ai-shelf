@@ -23,11 +23,14 @@ function readStore(): StoredFile {
   try {
     const path = filePath();
     if (!existsSync(path)) return { version: 1, tools: {} };
-    const parsed = JSON.parse(readFileSync(path, "utf-8")) as StoredFile;
+    const parsed = JSON.parse(readFileSync(path, "utf-8")) as {
+      version?: unknown;
+      tools?: unknown;
+    } | null;
     if (parsed?.version !== 1 || typeof parsed.tools !== "object") {
       return { version: 1, tools: {} };
     }
-    return parsed;
+    return parsed as StoredFile;
   } catch {
     return { version: 1, tools: {} };
   }
@@ -161,8 +164,8 @@ export function clearUsageCredentialField(
   const store = readStore();
   const tools = { ...store.tools };
   const fields = { ...(tools[toolId] ?? {}) };
-  delete fields[fieldKey];
-  if (Object.keys(fields).length === 0) delete tools[toolId];
+  Reflect.deleteProperty(fields, fieldKey);
+  if (Object.keys(fields).length === 0) Reflect.deleteProperty(tools, toolId);
   else tools[toolId] = fields;
   writeStore({ version: 1, tools });
   return { ok: true };
@@ -171,7 +174,7 @@ export function clearUsageCredentialField(
 export function clearUsageCredentials(toolId: UsageToolId): { ok: true } {
   const store = readStore();
   const tools = { ...store.tools };
-  delete tools[toolId];
+  Reflect.deleteProperty(tools, toolId);
   writeStore({ version: 1, tools });
   return { ok: true };
 }

@@ -187,8 +187,8 @@ describe("ClaudeFullCollector", () => {
     }
     assert.equal(full.messageCount, 3);
     assert.equal(full.messages.length, 2);
-    assert.equal(full.messages[0]!.text, "first…");
-    assert.equal(full.messages[1]!.role, "assistant");
+    assert.equal(full.messages[0].text, "first…");
+    assert.equal(full.messages[1].role, "assistant");
     assert.equal(full.truncated, true);
   });
 });
@@ -282,7 +282,7 @@ describe("groupByProject", () => {
         ["", ["4"]],
       ],
     );
-    const key = groups[0]!.key;
+    const key = groups[0].key;
     assert.deepEqual(
       filterByProject([s("1", "D:\\work\\a", 1), s("3", "/x", 2)], key).map((x) => x.sessionId),
       ["1"],

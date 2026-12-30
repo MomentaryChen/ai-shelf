@@ -39,7 +39,7 @@ import {
 } from "../inventory/index.js";
 import type { ProviderEntry } from "../inventory/types.js";
 import { sortProviderEntries } from "../tool-sort.js";
-import { canonicalToolId, TOOL_LAUNCH_CMD, TOOL_UPDATE } from "../tools.js";
+import { canonicalToolId, TOOL_UPDATE } from "../tools.js";
 import { resolveToolLaunchCommand } from "../tool-launch.js";
 import { testSshConnection } from "./ssh-test.js";
 import {
@@ -68,7 +68,6 @@ import { formatGitBuildLabel, readGitBuildInfoCached } from "../utils/git-build-
 import { fetchRemoteLatestVersion, resolveToolLatestVersion } from "../utils/latest-version.js";
 import {
   getMcpConfigPath,
-  tryReadJson,
   backupFile,
   writeJson,
   parseJsonLoose,
@@ -640,7 +639,7 @@ function createWindow() {
   if (isMaximized && !isHeadless()) mainWindow.maximize();
   trackWindowState(mainWindow, "main");
 
-  mainWindow.loadURL(getRendererPageUrl());
+  void mainWindow.loadURL(getRendererPageUrl());
   attachWindow(mainWindow, "AI Shelf");
   bindMinimizeToTray(mainWindow);
 
@@ -674,7 +673,7 @@ function createChatWindow(opener?: BrowserWindow | null) {
   // maximize() would show a hidden window.
   if (isMaximized && !isHeadless()) chatWindow.maximize();
   trackWindowState(chatWindow, "chat");
-  chatWindow.loadURL(getRendererPageUrl("chat"));
+  void chatWindow.loadURL(getRendererPageUrl("chat"));
   attachWindow(chatWindow, "AI Terminal");
   bindMinimizeToTray(chatWindow);
   chatWindow.on("closed", () => {
@@ -742,13 +741,13 @@ ipcMain.handle("clear-inventory-cache", () => {
 });
 
 /** Shared: run doctor checks for a single inventory entry */
-async function runDoctorForEntry(entry: Awaited<ReturnType<typeof detectAll>>[number]) {
+function runDoctorForEntry(entry: Awaited<ReturnType<typeof detectAll>>[number]) {
   return runChecksForEntry(entry);
 }
 
 ipcMain.handle("run-doctor", async () => {
   const entries = await inventory.load();
-  return Promise.all(entries.map(runDoctorForEntry));
+  return entries.map(runDoctorForEntry);
 });
 
 ipcMain.handle("doctor-tool", async (_event, tool: string) => {
@@ -1170,14 +1169,12 @@ ipcMain.handle("get-app-update-impact", () => {
 
 // --- MCP Sync ---
 
-ipcMain.handle("get-mcp-raw", async () => {
-  const rows = await Promise.all(
-    SYNC_TOOLS.map(async (tool) => ({
-      tool,
-      servers: readMcpServers(tool),
-      configPath: getMcpConfigPath(tool),
-    })),
-  );
+ipcMain.handle("get-mcp-raw", () => {
+  const rows = SYNC_TOOLS.map((tool) => ({
+    tool,
+    servers: readMcpServers(tool),
+    configPath: getMcpConfigPath(tool),
+  }));
   return Object.fromEntries(
     rows.map(({ tool, servers, configPath }) => [tool, { servers, configPath }]),
   );
@@ -1185,7 +1182,7 @@ ipcMain.handle("get-mcp-raw", async () => {
 
 ipcMain.handle(
   "sync-mcp",
-  async (
+  (
     _event,
     opts: {
       serverNames: string[];
@@ -1345,14 +1342,12 @@ ipcMain.handle("set-health-monitor-prefs", (_event, partial: unknown) => {
 
 // --- Skills Sync ---
 
-ipcMain.handle("get-skills-raw", async () => {
-  const rows = await Promise.all(
-    SYNC_SKILL_TOOLS.map(async (tool) => ({
-      tool,
-      skills: readSkillsForTool(tool),
-      writeRoot: getSkillWriteRoot(tool),
-    })),
-  );
+ipcMain.handle("get-skills-raw", () => {
+  const rows = SYNC_SKILL_TOOLS.map((tool) => ({
+    tool,
+    skills: readSkillsForTool(tool),
+    writeRoot: getSkillWriteRoot(tool),
+  }));
   return Object.fromEntries(
     rows.map(({ tool, skills, writeRoot }) => [tool, { skills, writeRoot }]),
   );
@@ -1360,7 +1355,7 @@ ipcMain.handle("get-skills-raw", async () => {
 
 ipcMain.handle(
   "sync-skills",
-  async (
+  (
     _event,
     opts: {
       skillNames: string[];
@@ -1386,7 +1381,7 @@ ipcMain.handle(
 /** Align missing MCP/skills from source of truth onto targets (missing-only). */
 ipcMain.handle(
   "align-config-from-source",
-  async (
+  (
     _event,
     opts?: {
       mcpSourceTool?: string;
@@ -1768,7 +1763,7 @@ function initPtyLogGc(): void {
 
 ipcMain.handle("get-pty-log-retention", () => readPtyLogRetentionPrefs());
 
-ipcMain.handle("set-pty-log-retention", async (_event, partial: unknown) => {
+ipcMain.handle("set-pty-log-retention", (_event, partial: unknown) => {
   if (!partial || typeof partial !== "object") {
     return { ok: false, prefs: readPtyLogRetentionPrefs() };
   }
@@ -1979,7 +1974,7 @@ function clipboardTextMatches(expected: string): boolean {
 // the clipboard open (clipboard history managers, RDP, Office). Verify the
 // write landed and retry with backoff; report failure so the renderer can
 // fall back instead of assuming the copy succeeded.
-ipcMain.handle("clipboard-write-text", async (_event, text: string) => {
+ipcMain.handle("clipboard-write-text", async (_event, text: string | null | undefined) => {
   const value = text ?? "";
   // Clipboard History / RDP / Office often hold the lock longer than a short
   // burst of retries; give Windows more chances before the renderer falls back.
@@ -2057,7 +2052,7 @@ ipcMain.handle(
     const shellOnly = tool === PLAIN_SHELL_TOOL_ID;
     // SSH remote profile: never fall back to a local shell (see resolvePtySpawnPlan).
     const hasRemote = spawnOptions?.remote !== undefined && spawnOptions.remote !== null;
-    const remote = hasRemote ? normalizeRemoteSshConfig(spawnOptions?.remote) : null;
+    const remote = hasRemote ? normalizeRemoteSshConfig(spawnOptions.remote) : null;
     if (hasRemote && !remote) {
       return { success: false, error: "Invalid SSH remote configuration" };
     }
@@ -2543,7 +2538,7 @@ ipcMain.handle(
   (
     _event,
     sessionId: string,
-    query: string,
+    query: string | null | undefined,
     opts?: {
       caseSensitive?: boolean;
       wholeWord?: boolean;
@@ -2878,7 +2873,7 @@ ipcMain.handle(
         }).unref();
       } else {
         const bashCmd = `${cdPrefix}${cmd}`;
-        const linuxTerms = [
+        const linuxTerms: [string, ...string[]][] = [
           ["gnome-terminal", "--", "bash", "-c", `${bashCmd}; exec bash`],
           ["xfce4-terminal", "-e", `bash -c '${bashCmd}; exec bash'`],
           ["konsole", "-e", `bash -c '${bashCmd}; exec bash'`],
@@ -3070,6 +3065,7 @@ ipcMain.handle("ws-group-layout-set-active", (_e, workspaceId: string, groupId: 
 
 ipcMain.handle("profile-get-tree", () => {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the preload still exposes profileGetTree
     return { success: true, tree: getProfileTree() };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
@@ -3293,7 +3289,7 @@ ipcMain.handle("config-snapshot-list", () => {
   }
 });
 
-ipcMain.handle("config-snapshot-create", async (_event, label: string) => {
+ipcMain.handle("config-snapshot-create", async (_event, label: string | null | undefined) => {
   try {
     const entries = await inventoryForSnapshot();
     const manifest = createConfigSnapshot(entries, label ?? "", app.getVersion());
@@ -3404,7 +3400,13 @@ ipcMain.handle("get-pty-buffer-max-chars", () => ({
 
 ipcMain.handle(
   "show-pane-agent-notification",
-  (_event, payload: { title?: string; body?: string; paneId?: string; silent?: boolean }) => {
+  (
+    _event,
+    payload:
+      | { title?: string; body?: string; paneId?: string; silent?: boolean }
+      | null
+      | undefined,
+  ) => {
     const title = typeof payload?.title === "string" ? payload.title : "AI Shelf";
     const body = typeof payload?.body === "string" ? payload.body : "";
     return showPaneAgentNotification(
@@ -3474,7 +3476,7 @@ ipcMain.handle("tasks-open-dir", () => {
   return shell.openPath(dir);
 });
 
-app.whenReady().then(async () => {
+async function startApp(): Promise<void> {
   if (!gotSingleInstanceLock) return;
   await startRendererServer(RENDERER_DIR);
 
@@ -3525,7 +3527,14 @@ app.whenReady().then(async () => {
   initTaskService();
   initTaskRunStore();
   onAppUpdateCheckSettled(() => onAppUpdateStateChanged());
-});
+}
+
+app
+  .whenReady()
+  .then(startApp)
+  .catch((err: unknown) => {
+    console.error("[main] startup failed:", err);
+  });
 
 /** Longest wait on quit for closed terminals; the windows are gone by then. */
 const QUIT_PTY_GRACE_MS = 1_000;

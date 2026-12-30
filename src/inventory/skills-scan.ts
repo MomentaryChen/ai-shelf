@@ -58,7 +58,7 @@ export function parseSkillFrontmatter(content: string): { name?: string; descrip
   const descLines: string[] = [];
   let inDescription = false;
 
-  for (const line of match[1].split("\n")) {
+  for (const line of (match[1] ?? "").split("\n")) {
     if (inDescription) {
       if (/^\S/.test(line) && !line.startsWith(" ")) {
         inDescription = false;
@@ -70,7 +70,7 @@ export function parseSkillFrontmatter(content: string): { name?: string; descrip
 
     const nameMatch = line.match(/^name:\s*(.+)$/);
     if (nameMatch) {
-      result.name = stripQuotes(nameMatch[1].trim());
+      result.name = stripQuotes((nameMatch[1] ?? "").trim());
       continue;
     }
 
@@ -81,7 +81,7 @@ export function parseSkillFrontmatter(content: string): { name?: string; descrip
 
     const descMatch = line.match(/^description:\s*(.+)$/);
     if (descMatch) {
-      result.description = stripQuotes(descMatch[1].trim());
+      result.description = stripQuotes((descMatch[1] ?? "").trim());
     }
   }
 

@@ -68,7 +68,8 @@ function pacificOffsetMs(instantMs: number): number {
  */
 export function pacificQuotaDay(now: Date = new Date()): { start: Date; resetAt: Date } {
   const nowMs = now.getTime();
-  const [y, m, d] = new Intl.DateTimeFormat("en-CA", {
+  // A missing part becomes NaN, which gives an invalid date.
+  const [y = NaN, m = NaN, d = NaN] = new Intl.DateTimeFormat("en-CA", {
     timeZone: PACIFIC_TZ,
     year: "numeric",
     month: "2-digit",

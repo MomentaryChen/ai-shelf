@@ -85,7 +85,7 @@ describe("createWslIdentityLookup", () => {
     const lookup = createWslIdentityLookup({
       hostPlatform: "win32",
       now: () => now,
-      run: async () => results[calls++]!,
+      run: async () => results[calls++],
     });
     assert.equal(await lookup("Ubuntu"), null);
     now += 9_000;

@@ -103,7 +103,8 @@ export function run(
       file,
       argv,
       { timeout, windowsHide: true, shell: false, env },
-      (err, stdout, stderr) => {
+      // Kept optional: the output comes from a child process.
+      (err, stdout: string | undefined, stderr: string | undefined) => {
         resolve({
           stdout: (stdout ?? "").trim(),
           stderr: (stderr ?? "").trim(),

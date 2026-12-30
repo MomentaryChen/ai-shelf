@@ -21,8 +21,8 @@ function sessionFilePath(): string {
 
 function isStoredSession(value: unknown): value is StoredSession {
   if (!value || typeof value !== "object") return false;
-  const row = value as StoredSession;
-  return Boolean(row.user && typeof row.user.uid === "string");
+  const row = value as { user?: { uid?: unknown } | null };
+  return typeof row.user?.uid === "string";
 }
 
 function hydrateFromDisk(): void {

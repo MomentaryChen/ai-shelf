@@ -210,7 +210,7 @@ describe("front-matter", () => {
     const text = "---\r\ndescription: x\r\nglobs: *.ts\r\n---\r\nBody\r\n";
     const s = splitFrontMatter(text);
     assert.equal(s.frontMatter, "---\r\ndescription: x\r\nglobs: *.ts\r\n---\r\n");
-    assert.equal(s.frontMatter! + s.body, text);
+    assert.equal(s.frontMatter + s.body, text);
   });
 
   it("keeps a BOM with the front-matter", () => {
@@ -303,8 +303,8 @@ describe("planInstructionSync", () => {
         ["blocked", "duplicate-target"],
       ],
     );
-    assert.equal(plan[0]!.nextContent, "same\n");
-    assert.equal(plan[1]!.currentContent, "other\n");
+    assert.equal(plan[0].nextContent, "same\n");
+    assert.equal(plan[1].currentContent, "other\n");
   });
 
   it("treats a CRLF-only difference as a change", () => {
@@ -312,7 +312,7 @@ describe("planInstructionSync", () => {
       ...base,
       targets: [{ ref: { kindId: "agents-project" }, path: "/p/AGENTS.md", content: "same\r\n" }],
     });
-    assert.equal(plan[0]!.action, "overwrite");
+    assert.equal(plan[0].action, "overwrite");
   });
 
   it("compares paths case-insensitively when asked", () => {
@@ -321,7 +321,7 @@ describe("planInstructionSync", () => {
       caseInsensitive: true,
       targets: [{ ref: { kindId: "claude-project" }, path: "/P/claude.md", content: "x" }],
     });
-    assert.equal(plan[0]!.action, "blocked");
+    assert.equal(plan[0].action, "blocked");
   });
 });
 

@@ -188,8 +188,8 @@ function walkFiles(root: string): { rel: string; abs: string }[] {
   if (!existsSync(root)) return out;
 
   const stack: { dir: string; prefix: string }[] = [{ dir: root, prefix: "" }];
-  while (stack.length > 0) {
-    const { dir, prefix } = stack.pop()!;
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const { dir, prefix } = next;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const abs = join(dir, entry.name);
       const rel = prefix ? join(prefix, entry.name) : entry.name;
@@ -271,6 +271,7 @@ function buildBundleZip(manifest: ConfigSnapshotManifest): Buffer {
     }
     const skillFiles = walkFiles(entry.absolutePath);
     for (const { rel, abs } of skillFiles) {
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- collectSnapshotTargets names every skill entry
       const key = archiveKeyForSkill(entry.skillName!, rel);
       files[key] = new Uint8Array(readFileSync(abs));
     }
@@ -281,8 +282,10 @@ function buildBundleZip(manifest: ConfigSnapshotManifest): Buffer {
 
 function parseManifest(raw: string): ConfigSnapshotManifest {
   const manifest = JSON.parse(raw) as ConfigSnapshotManifest;
-  if (manifest.formatVersion !== CONFIG_SNAPSHOT_FORMAT_VERSION) {
-    throw new Error(`Unsupported config snapshot format: ${manifest.formatVersion}`);
+  // The file may hold any version, not only the one the type names.
+  const formatVersion: number = manifest.formatVersion;
+  if (formatVersion !== CONFIG_SNAPSHOT_FORMAT_VERSION) {
+    throw new Error(`Unsupported config snapshot format: ${formatVersion}`);
   }
   if (!manifest.id || !Array.isArray(manifest.entries)) {
     throw new Error("Invalid config snapshot manifest");

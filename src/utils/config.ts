@@ -55,8 +55,8 @@ export function opencodeConfigDir(...segments: string[]): string {
  * `opencode.jsonc`, defaulting to `opencode.json` when neither exists.
  */
 export function opencodeConfigPath(): string {
-  const candidates = [opencodeConfigDir("opencode.json"), opencodeConfigDir("opencode.jsonc")];
-  return candidates.find((p) => existsSync(p)) ?? candidates[0]!;
+  const json = opencodeConfigDir("opencode.json");
+  return [json, opencodeConfigDir("opencode.jsonc")].find((p) => existsSync(p)) ?? json;
 }
 
 export function findExistingPaths(candidates: string[]): string[] {
@@ -73,11 +73,11 @@ function stripJsonComments(text: string): string {
   let inString = false;
 
   while (i < text.length) {
-    const ch = text[i];
+    const ch = text.charAt(i);
 
     if (inString) {
       if (ch === "\\") {
-        result += ch + text[i + 1];
+        result += ch + text.charAt(i + 1);
         i += 2;
         continue;
       }
@@ -110,6 +110,7 @@ function stripJsonComments(text: string): string {
   return result.replace(/,(\s*[}\]])/g, "$1");
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- callers name the shape they expect
 export function tryReadJson<T = unknown>(filePath: string): T | null {
   try {
     if (!existsSync(filePath)) return null;

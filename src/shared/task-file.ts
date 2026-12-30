@@ -46,12 +46,12 @@ function str(value: unknown): string | undefined {
 }
 
 function splitFrontmatter(content: string): { meta: Record<string, unknown>; body: string } {
-  const text = content.replace(/^﻿/, "");
+  const text = content.replace(/^\uFEFF/, "");
   const match = FRONTMATTER_RE.exec(text);
   if (!match) return { meta: {}, body: text };
   let meta: unknown;
   try {
-    meta = parseYaml(match[1]);
+    meta = parseYaml(match[1] ?? "");
   } catch {
     meta = {};
   }
@@ -100,8 +100,10 @@ export function taskFromLegacyFlow(content: string, fallbackId: string): TaskDef
 
   const lines = body.replace(/^\s+/, "").split(/\r?\n/);
   let name: string | undefined;
-  if (lines[0]?.startsWith("# ")) {
-    name = lines.shift()!.slice(2).trim() || undefined;
+  const heading = lines[0];
+  if (heading?.startsWith("# ")) {
+    lines.shift();
+    name = heading.slice(2).trim() || undefined;
   }
   const prompt = lines
     .join("\n")

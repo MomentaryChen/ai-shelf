@@ -55,7 +55,7 @@ export function exportLocalSyncBundle(deviceId: string): SyncBundle {
       panes_json: string;
       broadcast_input: number;
       accent_color: string | null;
-      saved_commands_json: string;
+      saved_commands_json: string | null;
       remote_json: string | null;
       updated_at: string;
     }[];

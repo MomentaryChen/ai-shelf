@@ -1,5 +1,9 @@
 import type { UsageQuotaWindow, UsageToolSnapshot } from "../types.js";
-import { rejectIfUsageAuthFailed, UsageAuthUnavailableError } from "../auth-unavailable.js";
+import {
+  rejectIfUsageAuthFailed,
+  responseText,
+  UsageAuthUnavailableError,
+} from "../auth-unavailable.js";
 
 const DASHBOARD_BASE = "https://claude.ai";
 interface UsageWindow {
@@ -99,10 +103,10 @@ async function dashboardGetViaNet(cookies: ParsedCookies, path: string): Promise
     headers: dashboardHeaders(cookies),
     signal: AbortSignal.timeout(30_000),
   });
-  const payload = await res.json().catch(() => ({}));
+  const payload: unknown = await res.json().catch(() => ({}));
   const msg =
     typeof payload === "object" && payload && "error" in payload
-      ? String((payload as { error?: string }).error ?? res.statusText)
+      ? responseText(payload.error, res.statusText)
       : res.statusText;
   rejectIfUsageAuthFailed(res, msg);
   if (!res.ok) {
@@ -124,7 +128,7 @@ async function dashboardGet(cookies: ParsedCookies, path: string): Promise<unkno
       path,
     );
   } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException)?.code;
+    const code = (err as NodeJS.ErrnoException | null | undefined)?.code;
     if (code === "ERR_MODULE_NOT_FOUND") {
       return dashboardGetViaNet(cookies, path);
     }
@@ -244,7 +248,7 @@ export async function fetchClaudeDashboardUsage(creds: ClaudeDashboardCreds): Pr
   let totalCostUsd = 0;
   const extra = data.extra_usage;
   if (extra?.used_credits != null && Number.isFinite(extra.used_credits)) {
-    totalCostUsd = Number(extra.used_credits) / 100;
+    totalCostUsd = extra.used_credits / 100;
   }
 
   return {

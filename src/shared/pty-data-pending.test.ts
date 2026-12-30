@@ -114,13 +114,13 @@ describe("pty-data-pending", () => {
     assert.deepEqual(sent, [{ data: "abcd", endSeq: 4 }]);
     assert.equal(done, false);
     assert.equal(steps.length, 1);
-    steps[0]!();
+    steps[0]();
     assert.deepEqual(sent, [
       { data: "abcd", endSeq: 4 },
       { data: "efgh", endSeq: 8 },
     ]);
     assert.equal(done, false);
-    steps[1]!();
+    steps[1]();
     assert.deepEqual(sent, [
       { data: "abcd", endSeq: 4 },
       { data: "efgh", endSeq: 8 },
