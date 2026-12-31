@@ -560,6 +560,23 @@ export function bindTerminalClipboard(
 
   const isFirefox = /firefox/i.test(navigator.userAgent);
 
+  /**
+   * With mouse reporting on, xterm sends the right button to the program too. Claude
+   * Code then pastes by itself (it only holds back when it sees TERM_PROGRAM=vscode,
+   * which does not reach WSL or SSH), so one click pasted twice. While right-click is
+   * ours, keep the press from xterm; it reports a release only after a press.
+   * The copy starts above xterm, so the pane shell still gets its click-to-focus.
+   */
+  const hideRightPressFromProgram = (ev: MouseEvent) => {
+    const rightClickPaste = options.getRightClickPaste?.() ?? true;
+    if (!rightClickPaste || ev.shiftKey || ev.target === container) return;
+    // As xterm does: the default action would blur its textarea.
+    ev.preventDefault();
+    ev.stopPropagation();
+    // An Event reads as its own init dictionary (button, clientX…).
+    container.dispatchEvent(new MouseEvent(ev.type, ev as unknown as MouseEventInit));
+  };
+
   const onMouseDown = (ev: MouseEvent) => {
     if (ev.button === 0) {
       // A fresh drag / click: whatever search selected no longer owns it.
@@ -567,6 +584,7 @@ export function bindTerminalClipboard(
       term.focus();
       return;
     }
+    if (ev.button === 2) hideRightPressFromProgram(ev);
     // Firefox: contextmenu alone is unreliable; other platforms use contextmenu only
     // (calling paste on mousedown + contextmenu would paste twice).
     if (isFirefox && ev.button === 2) onPointerPaste(ev);
