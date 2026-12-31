@@ -9,10 +9,16 @@ GitHub Releases use the matching `## [x.y.z]` section here as the release descri
 
 ## [Unreleased]
 
+## [6.1.1] - 2026-12-31
+
+Fixes for right-click paste and for terminals handed back from a phone.
+
 ### Fixed
 
 - **Remote access** — When a phone handed a terminal back, the pane on the computer could stay scrambled until it was reloaded.
 - **Right-click pasted twice in WSL and SSH terminals** — With **Right-click to paste** on, Claude Code also saw the click and pasted again. The click now stays with AI Shelf. Turn the setting off to let programs use the right button.
+
+[6.1.1]: https://github.com/MomentaryChen/ai-shelf/releases/tag/v6.1.1
 
 ## [6.1.0] - 2026-12-30
 
