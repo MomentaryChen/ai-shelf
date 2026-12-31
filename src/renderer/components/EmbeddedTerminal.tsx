@@ -801,8 +801,9 @@ function EmbeddedTerminalInner({
       return true;
     };
 
-    const setPhoneGrid = (grid: { cols: number; rows: number } | null) => {
-      if (grid) {
+    /** Follow a PTY size set elsewhere: a phone's own fit, or the size handed back. */
+    const followPtyGrid = (grid: { cols: number; rows: number }, phoneSized: boolean) => {
+      if (phoneSized) {
         if (!phoneGrid) {
           // A pane still mounting or parked has no settled box; its first fit records one.
           const target = replayed && !parkedRef.current ? containerRef.current : null;
@@ -814,19 +815,20 @@ function EmbeddedTerminalInner({
               : null;
         }
         phoneGrid = grid;
-        // The PTY has this size now, so taking it back must send ours again.
-        window.clearTimeout(ptySizeTimer);
-        ptySizeTimer = 0;
-        sentCols = grid.cols;
-        sentRows = grid.rows;
-        // At once, parked or not: output for the new width is right behind.
-        if (replayed && (term.cols !== grid.cols || term.rows !== grid.rows)) {
-          paintTerminalGrid(term, "resize", grid.cols, grid.rows);
-        }
       } else {
         phoneGrid = null;
         phoneBox = null;
         setTermFontSize(fontSizeRef.current);
+      }
+      // The PTY has this size now, so a different fit here must send ours again.
+      window.clearTimeout(ptySizeTimer);
+      ptySizeTimer = 0;
+      sentCols = grid.cols;
+      sentRows = grid.rows;
+      // At once, parked or not, in both directions: the program's redraw for the new
+      // width is right behind, and waiting for the fit would wrap it on the old grid.
+      if (replayed && (term.cols !== grid.cols || term.rows !== grid.rows)) {
+        paintTerminalGrid(term, "resize", grid.cols, grid.rows);
       }
       scheduleFit(true);
     };
@@ -994,12 +996,10 @@ function EmbeddedTerminalInner({
       if (meta.sessionId !== sessionId || cancelled) return;
       if (meta.phoneSized && meta.alive) {
         if (phoneGrid?.cols === meta.cols && phoneGrid.rows === meta.rows) return;
-        setPhoneGrid({ cols: meta.cols, rows: meta.rows });
+        followPtyGrid({ cols: meta.cols, rows: meta.rows }, true);
       } else if (phoneGrid) {
         // Handed back (or resized by another window): fill the pane again.
-        sentCols = meta.cols;
-        sentRows = meta.rows;
-        setPhoneGrid(null);
+        followPtyGrid({ cols: meta.cols, rows: meta.rows }, false);
       }
     });
 
@@ -1046,7 +1046,7 @@ function EmbeddedTerminalInner({
       term.write("", () => commandMarks.setLive(true));
       replayed = true;
       if (r.alive && r.phoneSized && r.cols && r.rows) {
-        setPhoneGrid({ cols: r.cols, rows: r.rows });
+        followPtyGrid({ cols: r.cols, rows: r.rows }, true);
       } else {
         phoneGrid = null;
         scheduleFit(true);

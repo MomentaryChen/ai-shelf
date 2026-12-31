@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
+## [Unreleased]
+
+### Fixed
+
+- **Remote access** — When a phone handed a terminal back, the pane on the computer could stay scrambled until it was reloaded.
+
 ## [6.1.0] - 2026-12-30
 
 Safer config edits, terminals that stay in step with your profiles, and easier Ports, System and WSL tools.
