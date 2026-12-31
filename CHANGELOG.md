@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 GitHub Releases use the matching `## [x.y.z]` section here as the release description (see `scripts/release-notes.mjs` and `.github/workflows/release.yml`).
 
+## [Unreleased]
+
+## [6.1.1] - 2026-12-31
+
+Fixes for right-click paste and for terminals handed back from a phone.
+
+### Fixed
+
+- **Remote access** — When a phone handed a terminal back, the pane on the computer could stay scrambled until it was reloaded.
+- **Right-click pasted twice in WSL and SSH terminals** — With **Right-click to paste** on, Claude Code also saw the click and pasted again. The click now stays with AI Shelf. Turn the setting off to let programs use the right button.
+
+[6.1.1]: https://github.com/MomentaryChen/ai-shelf/releases/tag/v6.1.1
+
 ## [6.1.0] - 2026-12-30
 
 Safer config edits, terminals that stay in step with your profiles, and easier Ports, System and WSL tools.
