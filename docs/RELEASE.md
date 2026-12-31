@@ -55,8 +55,8 @@ git tag -a v1.0.0 -m "AI Shelf 1.0.0"
 git push origin v1.0.0
 ```
 
-1. Open **Actions** → **Release** workflow on the tag commit (`publish-npm`, `create-release`, then `release-windows` / `release-mac` / `release-linux`)
-2. When desktop jobs are green, open **Releases** on GitHub
+1. Open **Actions** → **Release** workflow on the tag commit (`publish-npm`, `create-release`, then `release-windows` / `release-mac` / `release-linux`, then `publish-release`)
+2. The release stays a **draft** until all three desktop jobs succeed, then `publish-release` makes it public. If a desktop job fails, re-run the failed jobs; until then users keep seeing the previous version. When `publish-release` is green, open **Releases** on GitHub
 3. Confirm release assets include:
    - Windows: **`AI-Shelf-Setup-<version>.exe`**, **`latest.yml`**, **`*.blockmap`**
    - macOS: **`AI-Shelf-<version>-arm64.dmg`**, **`AI-Shelf-<version>-x64.dmg`**, matching **`.zip`**, **`latest-mac.yml`**

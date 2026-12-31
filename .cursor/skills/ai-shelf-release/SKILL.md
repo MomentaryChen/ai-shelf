@@ -156,10 +156,11 @@ git push origin vX.Y.Z
 
 Pushing **`v*`** triggers [.github/workflows/release.yml](../../../.github/workflows/release.yml):
 
-- **create-release** — Release body from CHANGELOG (no binaries yet).
+- **create-release** — **Draft** release with the body from CHANGELOG (no binaries yet).
 - **release-windows** — NSIS installer; attaches **`AI-Shelf-Setup-*.exe`**, **`latest.yml`**, **`*.blockmap`**.
 - **release-mac** — unsigned DMG/ZIP (`arm64` + `x64`); attaches **`AI-Shelf-*.dmg`**, **`.zip`**, **`latest-mac.yml`**.
 - **release-linux** — unsigned AppImage; attaches **`AI-Shelf-*.AppImage`**, **`latest-linux.yml`**.
+- **publish-release** — makes the draft public once all three desktop jobs succeed.
 - **publish-npm** — publishes **`ai-shelf`** from `packages/cli` to npm via **Trusted Publishing (OIDC)** and/or repo secret **`NPM_TOKEN`** (version synced from tag via [scripts/sync-version-from-tag.mjs](../../../scripts/sync-version-from-tag.mjs)). See [docs/RELEASE.md](../../../docs/RELEASE.md).
 
 See [docs/RELEASE.md](../../../docs/RELEASE.md).
@@ -184,7 +185,7 @@ Optional cleanup: delete `release/vX.Y.Z` locally/remotely after merge (`git pus
 
 Tell the user to open **Actions → Release** and then **Releases**. Confirm:
 
-- Desktop jobs succeeded (**create-release**, **release-windows**, **release-mac**, **release-linux**) plus **publish-npm**
+- Desktop jobs succeeded (**create-release**, **release-windows**, **release-mac**, **release-linux**, **publish-release**) plus **publish-npm**
 - Windows: **`AI-Shelf-Setup-X.Y.Z.exe`**, **`latest.yml`**, **`*.blockmap`**
 - macOS: **`AI-Shelf-X.Y.Z-{arm64,x64}.dmg`** (+ zip) and **`latest-mac.yml`**
 - Linux: **`AI-Shelf-X.Y.Z.AppImage`** and **`latest-linux.yml`**

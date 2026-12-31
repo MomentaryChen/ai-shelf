@@ -96,8 +96,10 @@ jobs:
           npm publish --access public
 
   # Create the GitHub Release once so platform jobs can attach assets without racing.
+  # It stays a draft until publish-release: installed apps check the latest public
+  # release for updates, and fail with a 404 if latest*.yml is not uploaded yet.
   create-release:
-    name: Create GitHub Release
+    name: Create draft GitHub Release
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
@@ -116,11 +118,17 @@ jobs:
       - name: Build release notes from CHANGELOG
         run: node scripts/release-notes.mjs
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          body_path: release-notes.md
-          generate_release_notes: false
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # On a re-run the release already exists; only refresh its notes.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes-file release-notes.md
+          fi
 
   release-windows:
     needs: create-release
@@ -212,11 +220,13 @@ jobs:
           echo "::notice::Installer was signed using repository CSC_LINK / CSC_KEY_PASSWORD secrets."
 
       - name: Upload Windows assets
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/AI-Shelf-Setup-*.exe
-            release/latest.yml
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            release/AI-Shelf-Setup-*.exe \
+            release/latest.yml \
             release/*.blockmap
 
   release-mac:
@@ -254,12 +264,14 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
       - name: Upload macOS assets
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/AI-Shelf-*.dmg
-            release/AI-Shelf-*.zip
-            release/latest-mac.yml
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            release/AI-Shelf-*.dmg \
+            release/AI-Shelf-*.zip \
+            release/latest-mac.yml \
             release/*.blockmap
 
   release-linux:
@@ -299,8 +311,24 @@ jobs:
         run: pnpm exec electron-builder --linux --publish never
 
       - name: Upload Linux assets
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/AI-Shelf-*.AppImage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            release/AI-Shelf-*.AppImage \
             release/latest-linux.yml
+
+  # Go public only when every platform's assets are attached. If a platform job
+  # fails, the release stays a draft; re-run the failed jobs to finish it.
+  publish-release:
+    name: Publish GitHub Release
+    needs: [release-windows, release-mac, release-linux]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
