@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 import type { ElectronApplication, Page } from "@playwright/test";
+import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { prepareDocsSession } from "./helpers/docs-demo-workspace.js";
 import { launchDocsElectron } from "./helpers/launch-docs-electron.js";
 import { waitForTerminalPane } from "./helpers/docs-locale.js";
@@ -37,6 +39,7 @@ const sendMeta = (
 
 test("a pane draws the phone's grid, then fills its space again", async () => {
   let app: ElectronApplication | undefined;
+  const tui = join(tmpdir(), `ai-shelf-e2e-redraw-${process.pid}.cjs`);
   try {
     app = await launchDocsElectron();
     const page = await app.firstWindow();
@@ -108,6 +111,44 @@ test("a pane draws the phone's grid, then fills its space again", async () => {
     await expect.poll(ptySize).toBe(desktopSize);
     expect(Math.round((await screenBox(page)).width)).toBe(Math.round(full.width));
 
+    // A full-screen program redraws the moment its terminal changes size. On hand-back
+    // that frame must land on the desktop's grid, not wrap on the phone's.
+    writeFileSync(
+      tui,
+      `const draw = () => {
+        const w = process.stdout.columns;
+        const row = (n, c) => "\\x1b[" + n + ";1H" + c.repeat(w);
+        process.stdout.write("\\x1b[2J" + row(1, "A") + row(2, "B") + row(3, "C"));
+      };
+      process.stdout.on("resize", draw);
+      draw();
+      setInterval(() => {}, 1000);`,
+    );
+    const shownRows = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".warp-pane-body .xterm-rows > div")]
+          .map((row) => row.textContent!.trim())
+          .filter(Boolean),
+      );
+    const frame = (width: number) => ["A", "B", "C"].map((c) => c.repeat(width));
+    await page.evaluate(
+      ([id, file]) => window.api.ptyWrite(id!, `node "${file}"\r`),
+      [sessionId, tui],
+    );
+    await expect.poll(shownRows).toEqual(frame(cols));
+    await page.evaluate((p) => window.api.ptyResize(p.sessionId, p.cols, p.rows), phone);
+    await sendMeta(app, { ...phone, phoneSized: true });
+    await expect
+      .poll(async () => Math.round((await screenBox(page)).width / cell))
+      .toBe(phone.cols);
+    await page.waitForTimeout(300);
+    await page.evaluate((p) => window.api.ptyResize(p.sessionId, p.cols, p.rows), {
+      sessionId,
+      cols,
+      rows,
+    });
+    await expect.poll(shownRows).toEqual(frame(cols));
+
     // Resizing the window here takes the size back from the phone.
     await sendMeta(app, { ...phone, phoneSized: true });
     await expect
@@ -122,5 +163,6 @@ test("a pane draws the phone's grid, then fills its space again", async () => {
     expect(await ptySize()).not.toBe(`${phone.cols}x${phone.rows}`);
   } finally {
     await app?.close();
+    rmSync(tui, { force: true });
   }
 });
